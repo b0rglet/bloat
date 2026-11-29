@@ -78,7 +78,8 @@
       "Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Apple Silicon macOS), after a code review at xhigh effort of the Windows fixes 698700a..25ba5f2. One Rust pass changed the markup budget (attributes per tag, exact comments, implied end tags), sticker previews and the media fetcher, the verification inbox, streamed saves, index retirement logging and the C header, with an unreadable-row regression; all nine native targets were then rebuilt and verified here. App fixes: F006, F057, F068, F076, F159, F064 (token withdrawal; remainder wontfix), F103 (wontfix), the sticker and viewer feedback, room-switcher ranking and a phone layout overflow. Linux fixes F072, F073, F077, F078, F079, Windows fixes for F154 and reserved names, and tooling fixes F091, F096, F100 and F101 were made in separate worktrees and merged. New findings F185 to F198, all fixed. A second code review at xhigh effort of this pass found nine problems in its own changes, in F026, F057, F077, F154, F186, F187, F189 (two) and F195; all were fixed before the final rebuild. Checks on macOS: Rust core 222, every vendored SDK suite in tool/check.sh, app 1,646, Matrix package and wire interop, plugin, Glass, tooling 356, the headless macOS native suite, the Linux native suites under Nix, the Windows cross-compile for both CPUs, SDK patch reconstruction and the licence check; the Rust and app fixes, F096 and F154 had removal checks. Not run: anything on a Linux desktop or on Windows, physical iPhones and production APNs.",
       "Windows-host check of the Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64) at c54e6d5. The full Windows validator passed (11 native fixtures, analysis, app, plugin, tooling, installer, Matrix package, wire interop, Glass, the Release build through a drive letter, packaging and the candidate), both Windows dnix.lock entries matched independent rebuilds, 23 of the 24 Rust commands in tool/check.sh passed natively, all seven SDK patches reconstruct and the licence check passes. F154 was saved through the plugin onto a volume without named streams (the WSL 9P share), and F193's names were checked against Windows 11 build 26300. Reopened F194: CMake's compiler check reaches MSBuild's limit 11 characters before the fixtures, so checkouts of about 82 to 92 characters still failed. New F199: the matrix-sdk-ui markup parse-time test failed on this host. Both were then fixed on this host: F199 in e14008c and 3e7eaa2 (the Dart half failed in the validator's app suite) and F194 in 02594a3. The purple app icon from slop/app-icon was then merged (685f78d) and checked on Windows.",
       "Android merge on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64): slop/android-support merged in db8583b before its lock was complete, as agreed, so each target is built once. 77b4a05 fixes the C header for ABI 38 (F201); 6e71561 builds the Windows x64, Windows ARM64, Android arm64 and Android x86_64 entries once, and F128 is reopened for the Apple and Linux entries and the verification. On Windows: every Rust command in tool/check.sh, analysis, the app suite (1,663), desktop_services, tooling, installer, the Matrix package with wire interop, Glass and its showcase, and the 11 native fixtures pass; the Windows Release build and packaging were not rerun. On Android: both release APKs build, the JVM tests pass, and on the Android 17 x86_64 emulator android_chat_test (with the notification permission granted, F203) and android_services_test pass; the push test was not run. New: F202 (release APKs ship stripped copies of the verified library) and F203.",
-      "Windows-host follow-up on slop/project-review-ce2842 (2026-11-28) after merging the remote hover actions and F200 (e12fc21). F203 fixed in 271f00d with tool/android_integration_test.dart. room_sync_recovery_test's notification case was found to catch a real double count (F204, about 1 run in 15), left failing rather than loosened. verify_native.dart: Windows x64 and both Android entries match; Windows ARM64 does not reproduce (F205). In the release APK the stripped x86_64 library's 23 allocated sections are identical to the verified library's (F202)."
+      "Windows-host follow-up on slop/project-review-ce2842 (2026-11-28) after merging the remote hover actions and F200 (e12fc21). F203 fixed in 271f00d with tool/android_integration_test.dart. room_sync_recovery_test's notification case was found to catch a real double count (F204, about 1 run in 15), left failing rather than loosened. verify_native.dart: Windows x64 and both Android entries match; Windows ARM64 does not reproduce (F205). In the release APK the stripped x86_64 library's 23 allocated sections are identical to the verified library's (F202).",
+      "Master review at 3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6 (2026-11-29, Windows 11 x86_64 host): nine independent reviewers read origin/master by area (Rust core and C ABI; Rust data paths and SDK patches; the Dart package and native build tooling; app core; timeline and composer; rooms, auth, shell and Glass; Windows; Linux; Apple and Android natives), reading only, each checking this tracker first. Each area's 30 candidates in all then went to a second reviewer told to refute them: 1 refuted, 29 kept (some corrected). The kept ones are F218 to F246 (2 P1, 7 P2, 20 P3), all open. Refuted and not added: \"Any Windows accent or colour change resets the window caption's dark-mode flag to the system setting, overriding Bloat's chosen theme.\" (The code path is real (the template handler clears DWMWA_USE_IMMERSIVE_DARK_MODE under the light app setting and Dart does not reapply), but the claimed visible effect does not occur on Windows 11 build 26300: a scratch window with the dark flag plus DWMWA_CAPTION_COLOR #2b2b2e, captured with PrintWindow before and after clearing the flag, was byte-identical; DWM takes text and button contrast from the caption colour once it is set.). Nothing was built or run except small Windows experiments by the Windows verifier in a scratch directory, noted in the entries they support."
     ],
     "not_covered": [
       "Native Windows and Linux desktop runtime behavior on this Apple host.",
@@ -121,7 +122,7 @@
       "native_lock_commit": "3112182a43e30662b0cfb38be9a7cec27850176d"
     }
   },
-  "next_id": "F218",
+  "next_id": "F247",
   "findings": [
     {
       "id": "F001",
@@ -12395,6 +12396,1293 @@
           "date": "2026-11-29",
           "by": "Kotlin unit tests on the Apple Silicon host",
           "note": "Found when running the Kotlin unit tests for F206 to F215 on macOS."
+        }
+      ]
+    },
+    {
+      "id": "F218",
+      "title": "Room summaries and timeline messages carry lists that other users or servers can make unbounded, but the Dart reader rejects any list over 100,000 items, so one crafted room can stop an account's sync or make a room unopenable.",
+      "severity": "P1",
+      "kind": "security",
+      "area": "adapter/wire",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Shared Rust and Dart code; every platform is affected. The account-wide case needs the account to be joined to a space whose state the attacker can write: one created by a hostile server or user that the user joins by invite or link, or an already-joined space whose admins (or a server whose users hold the m.space.child power level) add the events later. The single-room case needs only a server with at least one user joined to a room the user is in.",
+      "where": [
+        "packages/bloat_matrix/rust/src/api/rooms.rs:138",
+        "packages/bloat_matrix/rust/src/api/rooms.rs:163",
+        "packages/bloat_matrix/rust/src/api/presentation.rs:391",
+        "packages/bloat_matrix/rust/src/wire.rs:26",
+        "packages/bloat_matrix/lib/src/ffi/wire.dart:88",
+        "packages/bloat_matrix/lib/src/ffi/transport.dart:128",
+        "packages/bloat_matrix/rust/src/api/session.rs:261",
+        "apps/bloat/lib/core/chat_controller.dart:1053",
+        "apps/bloat/lib/core/chat_controller.dart:939",
+        "apps/bloat/lib/core/chat_controller.dart:2292"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "RoomSummary.space_children is built from every m.space.child state event that has a non-empty via (rooms.rs:138). RoomSummary.unread_threads lists every unread thread in the local thread store (rooms.rs:163). TimelineMessage.read_by maps every read receipt the SDK placed on an event (presentation.rs:391), and the SDK timeline does not filter receipts by room membership. None of these is capped, unlike typing users (16), reaction keys (50) and senders (16), and Wire for Vec writes any length. WireReader.list throws once a list exceeds 100,000 items. The transport then fails the stream and calls bloat_cancel, which also stops the native watch_rooms sync loop. The app's room-sync onError sets the connection to stopped and schedules no retry, and the timeline onError shows an error.",
+      "scenario": "(1) A hostile homeserver creates a space with 100,001 m.space.child state events (via [\"evil.example\"]) and invites the user. After the user accepts, the next RoomUpdate carries 100,001 space_children, the Dart decode throws 'Too many elements', and the native sync is cancelled. The account shows 'The native Matrix reply could not be read.' and stops syncing for every room. Restarting repeats it, because sync_rooms publishes the cached snapshot before its first /sync, and the user cannot leave the space from Bloat's empty room list; leaving from another client does not reliably help, since the leave would have to be synced in the moment before Dart cancels the stream. (2) A hostile server already in a room with the user sends m.receipt EDUs for 100,001 made-up users on its own domain, all pointing at one event. That message's read_by passes the limit, so the room's timeline fails every time it is opened until about 500 newer messages push the event out of the window; before the error arrives, the SDK adds each loaded receipt by cloning the event's whole receipt map, so opening the room probably also stalls for a long time (not measured). Below the limit, the same floods make every RoomUpdate or TimelineUpdate megabytes long, decoded each time anything changes.",
+      "evidence": "traced",
+      "evidence_note": "Read the producers: rooms.rs:138 space_children (no cap, unlike room_discovery.rs:149), rooms.rs:163 unread_threads (the thread store query at vendor/matrix-sdk-sqlite/src/event_cache_store.rs:512 has no limit) and presentation.rs:391 read_by. Read Wire for Vec, WireReader.list (n > 100000 throws), the transport's catch block (_fail then bloat_cancel, dropping sync_rooms and search maintenance), the first cached publish at session.rs:261, and the app's room onError (a storage error becomes 'stopped'; _canRetryRoomSync requires a rejection). SDK: SyncSettings::default has no filter; the sqlite receipt query, handle_explicit_read_receipts and load_read_receipts_for_event have no limit or membership filter, and add_new_receipt clones the receipt map per receipt. Synapse (develop): _received_remote_receipt checks only origin membership and the user's domain; get_new_events applies no limit. Not run. Synapse's delivery of a 100,001-event state on join was not tested, and how the thread store fills was not traced, so unread_threads has no scenario. Tracker: no entry.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Re-read the whole path. rooms.rs:138 puts every m.space.child with a non-empty via into the summary with no cap (the discovery path caps children_state at 10,000, room_discovery.rs:149). presentation.rs:391 maps every SDK receipt minus your own, and the SDK timeline and the sqlite receipt query have no limit and no membership filter. WireReader.list throws above 100,000. The transport's catch block calls bloat_cancel, which drops sync_rooms. sync_rooms publishes the cached snapshot before its first /sync (session.rs:261), so every launch fails again. The app's onError sets 'stopped', and _canRetryRoomSync requires a rejection, so nothing retries. Synapse's _received_remote_receipt (develop) checks only that the origin is in the room and that each user is on the origin's domain, never membership, and get_new_events applies no limit. Defect and P1 stand; corrected the scope note, where lines and evidence."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Rust core (C ABI, session lifecycle, auth, crypto) reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F219",
+      "title": "The macOS bundle audit looks for the hook's cached source build at a path the hook stopped using, so every macOS app build through tool/run.sh and every alpha package fails its audit.",
+      "severity": "P1",
+      "kind": "bug",
+      "area": "bloat_matrix/native-build",
+      "platforms": [
+        "macos"
+      ],
+      "windows_only": false,
+      "platform_note": "Affects the macOS developer run workflow (tool/run.sh -> desktop_build.dart) and macOS alpha packaging (package_alpha.dart). Plain `flutter run` is unaffected.",
+      "where": [
+        "packages/bloat_matrix/tool/audit_bundle.dart:415",
+        "packages/bloat_matrix/tool/audit_bundle.dart:427",
+        "packages/bloat_matrix/tool/native_build.dart:442",
+        "packages/bloat_matrix/tool/test_audit_bundle.dart:266",
+        "tool/lib/macos_artifact.dart:87",
+        "tool/package_alpha.dart:117"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "Commit e43998cd (F202) moved the hook's verified cache file from .dart_tool/dnix-source/<target>/<sourceId>/libbloat_core.dylib to .dart_tool/dnix-source/<target>/<sourceId>/lib/libbloat_core.dylib (native_build.dart:442). auditBundle still lists the <sourceId> directories one level deep and reads <sourceId>/libbloat_core.dylib (audit_bundle.dart:427). It therefore never finds the locked source build and fails with 'No local source build matches dnix.lock'. The macOS hashes changed afterwards (0a75487), so no file in the old layout can match the current lock. test_audit_bundle.dart:266 still seeds the old layout, so the unit test passes while the real path is broken, and test_macos_artifact stubs the audit.",
+      "scenario": "On an Apple Silicon Mac at 3a8bb42, run `bash tool/run.sh -d macos` or `dart tool/package_alpha.dart`. flutter build macos succeeds and the hook caches the verified dylib under .../<sourceId>/lib/. buildMacosArtifact then runs audit_bundle.dart (or package_alpha --audit-app), which throws NativeAuditFailure('No local source build matches dnix.lock; rebuild through the mandatory hook.'). The app is never launched or packaged, and rebuilding does not help.",
+      "evidence": "read",
+      "evidence_note": "Read native_build.dart buildVerified (cache path line 442, unchanged write at 497), audit_bundle.dart auditBundle (lines 415-443), and git show e43998cd for the moved path. Traced the callers: tool/run.sh:15 -> desktop_build.dart -> macos_artifact.dart:80-88, and package_alpha.dart:117. Checked dnix.lock history: aarch64-apple-darwin changed at 0a75487, after e43998cd. Grepped every 'dnix-source' user; there are no others. Searched findings.json: F202, F128, F198, F081 and F126 cover other aspects; nothing covers the audit lookup. Regression introduced by the F202 fix. No build was run.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "native_build.dart:442 writes the cache to <sourceId>/lib/libbloat_core.dylib since e43998cd. audit_bundle.dart:415-427, unchanged since ff96dcd, lists only the <sourceId> directories and reads <sourceId>/libbloat_core.dylib. No code copies between layouts, and the 0a75487 lock change means no old-layout file can match, so the audit throws 'No local source build matches dnix.lock'. Debug runs through tool/run.sh (macos_artifact.dart:87) and package_alpha (package_alpha.dart:117 via auditApplication) both reach this. test_audit_bundle.dart:266 seeds the old layout and test_macos_artifact only checks the command list. P1 is defensible: README.md:25 gives `bash tool/run.sh -d macos` as the way to run Bloat on macOS, and package_alpha is the only audited macOS packager."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the bloat_matrix Dart package and native build tooling reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F220",
+      "title": "A dropped file that no composer accepts is never closed, so its native read handle leaks for the rest of the session.",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "app/composer",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "windows_only": false,
+      "platform_note": "Windows opens each dropped file with FILE_SHARE_READ only, so the leaked file cannot be renamed, deleted or edited until Bloat exits. Linux caps open sources at 64, after which every pick, paste and drop fails. macOS keeps the read transaction and security scope open.",
+      "where": [
+        "apps/bloat/lib/features/composer/message_composer.dart:516",
+        "apps/bloat/lib/features/composer/message_composer.dart:524",
+        "apps/bloat/lib/features/composer/message_composer.dart:565",
+        "apps/bloat/lib/core/chat_controller.dart:1667",
+        "apps/bloat/lib/features/threads/conversation_panes.dart:113",
+        "packages/desktop_services/linux/linux_files.cpp:636",
+        "packages/desktop_services/windows/windows_files.cpp:143"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "DesktopFilesDropped carries streamed DesktopFile objects whose native sources stay open until close() is called. Every composer listens to the broadcast. A composer that rejects the event (inactive, not the attachmentComposer target, or a stale drop context/epoch) returns without closing event.files, and nothing else closes them; only _stage, the accepting path, closes files it refuses. A drop can be accepted natively and then rejected by every composer. One deterministic case: the compact inspector covers the conversation, which makes the main composer inactive, but showInspector and _syncFocus leave attachmentComposer on the main room, so the native drop context stays set.",
+      "scenario": "In a desktop window narrower than 780 px, open Room details (or Media, or the Threads overview). The inspector covers the conversation and the main composer becomes inactive. Drag a file onto Bloat: native accepts the drop for the main room's context, the composer returns on !widget.active, and the handle is never closed. Nothing is attached and no notice appears. On Windows the file stays locked against rename or delete until Bloat quits; on Linux, after 64 leaked files every attach attempt fails. The same leak happens when a room switch bumps the epoch between drop and delivery.",
+      "evidence": "read",
+      "evidence_note": "Followed the event from desktop_services (_decodeFiles builds streamed files with closeRead) through the composer listener (message_composer.dart:516-541) and AttachmentDropState.accepts. ConversationPanes passes visible:!open||!compact into ConversationView (the composer's active flag). showInspector never changes attachmentComposer. Native registries: Linux kMaxOpenSources=64; Windows DiskFileSource FILE_SHARE_READ; macOS reads[id] kept until closeRead. media_test.dart:364-394 checks stale drops with in-memory files, so the missing close is untested. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "A rejected event returns without closing event.files, and no other listener of desktop.events closes files. Only _stage closes refused files. The compact inspector never calls obscureConversation, and showInspector and _syncFocus leave attachmentComposer on the main room while ConversationPanes makes the main composer inactive. Native code discards only when the context changed before completion; no timeout or close-on-next-drop. kMaxOpenSources=64 and FILE_SHARE_READ-only CreateFileW as stated."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the timeline, composer, media and threads UI reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F221",
+      "title": "Password sign-in sends the password to the homeserver in the form, even when the user typed a full Matrix ID on a different server.",
+      "severity": "P2",
+      "kind": "security",
+      "area": "app/auth",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "apps/bloat/lib/features/auth/login_screen.dart:52",
+        "apps/bloat/lib/features/auth/login_screen.dart:153",
+        "apps/bloat/lib/features/auth/login_screen.dart:364",
+        "apps/bloat/lib/features/auth/login_screen.dart:399",
+        "packages/bloat_matrix/rust/src/api/session.rs:160",
+        "packages/bloat_matrix/rust/src/api/client_setup.rs:257"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "The homeserver field is prefilled with https://matrix.org, and the username field is labelled 'Username or Matrix ID'. _submit only checks that the fields are not empty, then passes both values to signIn. ChatSession.login builds the client from the entered homeserver and calls login_username with whatever was typed. The vendored SDK sends that as an m.id.user identifier with no discovery from the ID's server name. Nothing compares the server part of a full Matrix ID with the homeserver before the password is sent.",
+      "scenario": "A user of @alice:example.org types '@alice:example.org' and her password, leaving the homeserver at its default, and presses Sign in. Bloat POSTs /login with her example.org password to matrix.org's client API. The attempt fails with an invalid-credentials error, but a third-party server operator has already received the password.",
+      "evidence": "read",
+      "evidence_note": "Read login_screen _submit and validators, NativeBackend.login, NativeAccountOpening.login, Rust ChatSession::login and build_client, and the vendored MatrixAuth::login_username (UserIdentifier::Matrix, no discovery). Tracker: only unrelated entries (F011, F034, F191).",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "The homeserver field starts as https://matrix.org (login_screen.dart:52) and _submit only validates non-empty fields (line 153). NativeAccountOpening.login -> ChatSession::login -> build_client on the typed homeserver (session.rs:160; discovery only from that field, client_setup.rs:257) -> login_username. The vendored MatrixAuth::login_username wraps the input in UserIdentifier::Matrix and LoginBuilder::send POSTs /login to client.homeserver() with no discovery from the ID's server name. No app code, doc or test compares the ID's server with the homeserver. P2 fits the tracker's practice for security-kind entries."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F222",
+      "title": "Clicking a Bloat notification while Bloat is closed does nothing, because COM starts bloat.exe with -Embedding twice and the runner rejects that command line.",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "windows/notifications",
+      "platforms": [
+        "windows"
+      ],
+      "windows_only": true,
+      "platform_note": "",
+      "where": [
+        "packages/desktop_services/windows/windows_shell.cpp:382",
+        "packages/desktop_services/windows/windows_shell.cpp:586",
+        "apps/bloat/windows/runner/startup_arguments.cpp:7",
+        "apps/bloat/windows/runner/startup_arguments.cpp:16",
+        "apps/bloat/windows/runner/main.cpp:76",
+        "apps/bloat/windows/runner/main.cpp:77",
+        "packages/desktop_services/windows/test/startup_arguments_test.cpp:11"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "WindowsShell registers the toast activator's LocalServer32 command as \"<exe>\" -Embedding. Microsoft's LocalServer32 documentation says COM appends \" -Embedding\" to that value when it starts the server, so the process gets [-Embedding, -Embedding]. ParseStartupArguments accepts -Embedding only as the single argument; any other two-argument list that does not start with --bloat-callback returns nullopt, and wWinMain then exits with EXIT_FAILURE before the primary registers its class object, so COM's activation fails and the click is lost. The unit test asserts only the single-flag form, and no committed test starts the activator through COM.",
+      "scenario": "Bloat posts a toast and the user quits Bloat; delivered toasts stay in Action Center. The user later clicks the toast. COM runs bloat.exe -Embedding -Embedding, which exits at once with code 1. No window opens and the room is not shown. Clicks while Bloat is running still work.",
+      "evidence": "traced",
+      "evidence_note": "Read the registration string, the argument parser, main.cpp's exit path and GetCommandLineArguments. The appended \" -Embedding\" is from Microsoft's LocalServer32 documentation. The x64 toast record covers only an isolated activation with no cold launch, and the windows-support guide lists cold clicks as outstanding acceptance. Tracker: F070 and F162 are about registration ownership and elevation.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Microsoft's LocalServer32 page says COM appends \" -Embedding\" to the default value. Bloat already registers \"<exe>\" -Embedding (windows_shell.cpp:382), so the process gets [-Embedding, -Embedding]; ParseStartupArguments returns nullopt and main.cpp:77 exits before StartupHost::Start reaches CoRegisterClassObject (REGCLS_MULTIPLEUSE, so clicks while Bloat runs work). Windows keeps delivered cards on quit: _withdrawOnSuspend applies only to Linux and clearAll runs only on logout. F070 and F162 differ."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Windows plugin, runner and packaging reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F223",
+      "title": "A slow file read, chunk write or save commit blocks Bloat's UI thread whenever a dialog, paste or drop finishes at the same time, because both share one lock held during file I/O.",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "windows/files",
+      "platforms": [
+        "windows"
+      ],
+      "windows_only": true,
+      "platform_note": "",
+      "where": [
+        "packages/desktop_services/windows/windows_files.cpp:1267",
+        "packages/desktop_services/windows/windows_files.cpp:1272",
+        "packages/desktop_services/windows/windows_files.cpp:1280",
+        "packages/desktop_services/windows/windows_files.cpp:1298",
+        "packages/desktop_services/windows/windows_files.cpp:607",
+        "packages/desktop_services/windows/windows_files.cpp:1374"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "Background file reads and save writes run in one lane and dialogs, pastes and drops in another (split for F072). On the background lane, ReadSource and UpdateSave hold saves->mutex for the whole operation: a chunk read, a chunk write, or a save commit (flush, stream copies, rename). WindowsFiles::Poll runs on the UI thread and calls RegisterFiles for every finished operation that has a reply; RegisterFiles takes the same mutex first, even with no files to register. So when the other lane finishes during slow background I/O, the UI thread waits until that I/O ends.",
+      "scenario": "(a) The user streams a large OneDrive online-only file or a file on an unresponsive network share as an attachment; during a chunk read that waits, the user pastes a screenshot or picks another file, and Bloat stops repainting until the read returns. (b) A large streamed save to a USB stick reaches commit; a Save or Pick that finishes meanwhile freezes the window for the rest of the flush.",
+      "evidence": "read",
+      "evidence_note": "Traced Poll (StartupHost::Poll on the UI thread) into RegisterFiles' lock_guard, and the background lane's lock scope around DiskFileSource::Read, WriteFile and CommitExport. Tracker: F072 covered only dialogs blocking the background lane.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "ReadSource holds saves->mutex across DiskFileSource::Read (synchronous ReadFile up to 256 KiB, lines 1267/1272); UpdateSave holds it across WriteFile and CommitExport (MarkDownloaded, KeepStreams, FlushFileBuffers, rename; 1280/1298). WindowsFiles::Poll runs on the UI thread and calls RegisterFiles (1374), whose first statement is lock_guard(saves->mutex) (607), even with no files. F072 only split dialogs from transfers. P2 stands: the result is a Not Responding window."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Windows plugin, runner and packaging reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F224",
+      "title": "The Linux installer never asks the session bus to reload, so on dbus-broker desktops an install that creates the per-user D-Bus service directory cannot be started from GNOME Shell until the user logs out.",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "linux/installer",
+      "platforms": [
+        "linux"
+      ],
+      "windows_only": false,
+      "platform_note": "Affects session buses run by dbus-broker (Fedora Workstation default; current Arch default) with GIO-based launchers such as GNOME Shell, but only when $share/dbus-1/services (by default ~/.local/share/dbus-1/services) did not exist when the user's bus last started or reloaded, typically the first per-user D-Bus service installed on the account. dbus-broker-launch watches existing service directories with inotify, so a file added to a directory that already existed is picked up automatically. dbus-daemon rescans every configured service directory on an unknown name, so Debian/Ubuntu dbus-daemon sessions are not affected.",
+      "where": [
+        "apps/bloat/linux/dev.slopbot.bloat.desktop:17",
+        "tool/linux/install.sh:55",
+        "tool/linux/install.sh:141",
+        "tool/linux/install.sh:142",
+        "tool/linux/install.sh:152",
+        "tool/linux/uninstall.sh:47",
+        "docs/linux-support.md:169"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "The desktop entry sets DBusActivatable=true, so GLib launches Bloat from GIO launchers (GNOME Shell's app grid, gio launch) only through org.freedesktop.Application.Activate/Open on dev.slopbot.bloat, with no fallback to Exec. install.sh creates $share/dbus-1/services with mkdir -p (line 55) and publishes dev.slopbot.bloat.service there by rename, but never calls org.freedesktop.DBus.ReloadConfig. dbus-broker-launch watches each service directory with inotify, but launcher_load_service_dir skips a directory that does not exist (ENOENT) before adding the watch, and nothing watches its parent. A service directory created during the session therefore stays unknown to the running broker until the next ReloadConfig, SIGHUP or change in another watched service directory. The docs promise cold D-Bus activation, but the recorded installed-package checks used a private dbus-daemon bus, which rescans on unknown names.",
+      "scenario": "On Fedora Workstation (GNOME, dbus-broker user bus), a user who has no ~/.local/share/dbus-1/services directory runs ./install.sh while logged in, then clicks Bloat in GNOME Shell's app grid. GLib calls Activate on dev.slopbot.bloat and the broker replies ServiceUnknown; shell_app_launch still returns TRUE, so nothing starts and no error is shown. Launching from the desktop starts working after logging out and back in, after a ReloadConfig call, or after any later change in another watched service directory. Running bloat from a terminal still works. One ReloadConfig call (gdbus or busctl) in install.sh and uninstall.sh after publishing or removing the service file fixes it on both bus implementations.",
+      "evidence": "traced",
+      "evidence_note": "Read install.sh and uninstall.sh (no ReloadConfig, gdbus, busctl or dbus-send in tool/linux), the desktop entry and linux-support.md:169-171. Upstream sources read: GLib gio/gdesktopappinfo.c (D-Bus branch, no spawn fallback); GNOME Shell src/shell-app.c; dbus-broker src/launch/launcher.c (launcher_load_service_dir returns on ENOENT before dirwatch_add; launcher_on_dirwatch reloads) and src/util/dirwatch.c; dbus-daemon bus/activation.c (rescan on miss). Not run. Whether the directory is usually absent on a fresh Fedora account is unverified. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Confirmed in the repo: the desktop entry sets DBusActivatable=true, and install.sh/uninstall.sh never reload the bus. Confirmed upstream: GLib's g_desktop_app_info_launch_uris_internal takes the D-Bus branch when session_bus && app_id with no Exec fallback; GNOME Shell reports an error only when shell_app_launch returns FALSE, which the D-Bus branch never does; dbus-daemon rescans on a miss. The candidate's dbus-broker mechanism was wrong: dbus-broker-launch watches existing service directories with inotify (since 2018). The bug survives only because launcher_load_service_dir returns on ENOENT before dirwatch_add and no parent is watched, so a directory created by install.sh:55 during the session is never seen. No tracker entry or documented caveat."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Linux plugin and packaging reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F225",
+      "title": "A UnifiedPush REGISTRATION_FAILED makes Bloat send REGISTER again at once, so a distributor that keeps failing gets REGISTER/REGISTRATION_FAILED broadcasts back and forth without pause.",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "unifiedpush flavour only",
+      "where": [
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushReceiver.kt:35",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:142",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:119",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:95",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:147",
+        "apps/bloat/android/app/src/main/kotlin/dev/slopbot/bloat/push/MobilePush.kt:58",
+        "apps/bloat/lib/app/bloat_app.dart:711",
+        "apps/bloat/lib/core/mobile_push.dart:151"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "registrationFailed() clears the token and sets failed, and the receiver then calls MobilePush.registrationChanged(). Dart answers with refresh(request: false) for every account. FlavourTransport.registration() calls register() whenever the endpoint is null and never looks at failed. registrationToken() mints a fresh token and clears failed, so the `registering == token && !request` guard does not apply and a new REGISTER goes out immediately. The reply snapshot then carries no failed flag, so Dart also cancels its backoff timer. The AND_3.1.0 spec says to retry after NETWORK when the network is back, after ACTION_REQUIRED when the user returns, and to tell the user on VAPID_REQUIRED; Bloat ignores the reason. F207 fixed this pattern for gateway lookups but not for registration.",
+      "scenario": "Install a distributor that answers every REGISTER with REGISTRATION_FAILED (needs sign-in: ACTION_REQUIRED; offline: NETWORK; or tool/android/push_test_distributor before CONFIGURE, which replies INTERNAL_ERROR). With Bloat's activity alive and notifications on, each round costs two broadcasts, a Dart refresh of every account and several protected-store reads, and the rounds repeat without pause. The status stays 'Waiting for UnifiedPush notification registration.' and never offers a retry.",
+      "evidence": "read",
+      "evidence_note": "Followed UnifiedPushReceiver -> UnifiedPushState.registrationFailed -> MobilePush.registrationChanged -> _refreshMobilePush (request false) -> MobilePushAccount.refresh -> MobilePush.registration -> FlavourTransport.registration/register -> registrationToken, plus the snapshot and Dart's retry rule (mobile_push.dart:335). Spec AND_3.1.0. Test distributor sends REGISTRATION_FAILED when unconfigured (DistributorReceiver.java:40). Not run. Tracker: F207 covers the lookup loop; F208/F213 adjacent.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Traced UnifiedPushReceiver.kt:35 -> registrationFailed (State:142-146) -> MobilePush.registrationChanged -> bloat_app.dart:711 _refreshMobilePush (request false) -> MobilePushAccount.refresh -> FlavourTransport.registration:95-96 -> register, where registrationToken (State:119-120) mints a new token and clears failed, so the `registering == token && !request` guard at :147 never fires, and the snapshot lacks failed, so mobile_push.dart:335-341 cancels the timer instead of scheduling a retry. The loop runs while the activity exists, even in the background, with no backoff. AND_3.1.0: wait for the network after NETWORK and for the user after ACTION_REQUIRED, and a distributor MUST send ACTION_REQUIRED when an immediate retry would fail. Not a duplicate of F207 (gateway lookups) or F208 (link screen)."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Apple and Android native code reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F226",
+      "title": "Once the UnifiedPush connector has an endpoint it never sends REGISTER again, so a distributor that lost Bloat's registration leaves notifications silently dead with no way to recover in-app.",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "unifiedpush flavour only",
+      "where": [
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:94",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:72",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:119"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "FlavourTransport.registration() sends REGISTER only while the stored endpoint is null; with an endpoint it at most looks up the gateway. The AND_3.1.0 spec says the connector should register again from time to time, 'like every time the application starts', with the token it already has. Without that, Bloat cannot notice a distributor that dropped the registration without sending UNREGISTERED (storage cleared, reinstalled while Bloat is not running). The installed-distributor check at line 72 resets state only if Bloat runs while the distributor is absent. The homeserver pusher keeps the stale endpoint and Dart keeps reporting the account as registered.",
+      "scenario": "Use ntfy with an account showing 'On for this account'. Clear ntfy's storage, or reinstall it without opening Bloat in between. ntfy no longer subscribes to the old topic, so no alert arrives, while the homeserver keeps posting to the old endpoint. Bloat still shows 'On for this account'; retrying or toggling notifications re-registers the same dead endpoint because no REGISTER is sent.",
+      "evidence": "traced",
+      "evidence_note": "Read registration() branches at lines 94-99; register() is the only REGISTER sender. Re-registration guidance from AND_3.1.0. Not confirmed on a device that ntfy's gateway keeps accepting posts for a topic its app no longer subscribes to. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "register() is called only at FlavourTransport.kt:95-96 when the endpoint is null. With an endpoint, app start, resume, retries and toggling never send REGISTER, contrary to AND_3.1.0 section 3. Toggling off deletes the pusher but does not call native unregister, so toggling on posts the same stale endpoint again. No tracker entry."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Apple and Android native code reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F227",
+      "title": "Reply and large-sticker thumbnails download the sender-chosen thumbnail file with the 16 MiB attachment limit instead of the 1 MiB preview limit.",
+      "severity": "P3",
+      "kind": "security",
+      "area": "adapter/media",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "packages/bloat_matrix/rust/src/api/media.rs:973",
+        "packages/bloat_matrix/rust/src/api/media.rs:988",
+        "packages/bloat_matrix/rust/src/api/media.rs:991",
+        "packages/bloat_matrix/rust/src/api/media.rs:1064",
+        "packages/bloat_matrix/rust/src/api/media.rs:226",
+        "packages/bloat_matrix/rust/src/api/media.rs:276",
+        "apps/bloat/lib/features/media/attachment_view.dart:1072",
+        "apps/bloat/lib/features/media/attachment_view.dart:1121",
+        "apps/bloat/lib/features/media/attachment_view.dart:153"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "reply_image_thumbnail builds its request from the event's info.thumbnail_url or thumbnail_file with MediaFormat::File. It calls get_media_content without with_file_limit, so BoundedMediaFetcher falls back to MAX_MEDIA_BYTES (16 MiB); the 1 MiB cap applies only to MediaFormat::Thumbnail. The 1 MiB check runs only after the whole file has been downloaded and written to the SDK media cache. F195 bounded this for the sticker picker through with_file_limit, but this path, used automatically for quoted images and for timeline stickers declared over 16 MiB, was left out.",
+      "scenario": "A room member sends an m.image whose info.thumbnail_url points to a 16 MiB mxc file and replies to it, or sends an m.sticker that declares a size over 16 MiB with such a thumbnail. Every Bloat viewer with inline images on (the default) runs replyImageThumbnail for the quote or sticker tile, downloads and caches up to 16 MiB, then discards it. The quote then also downloads the original if it declares at most 16 MiB. Each later mount reads the 16 MiB back from the cache only to discard it. This is no larger than an ordinary 16 MiB image, which inline previews already download whole, but the 1 MiB preview bound is not enforced and the bytes are wasted.",
+      "evidence": "read",
+      "evidence_note": "Followed AttachmentView._startPendingPreview -> loadThumbnail -> ChatSession::reply_image_thumbnail -> attachment_request (thumbnail_source => MediaFormat::File) -> Media::get_media_content (use_cache) -> BoundedMediaFetcher::fetch (FILE_LIMIT unset => 16 MiB). Only test uses a small thumbnail. Tracker: F182/F195 fixed only stickers.rs.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "attachment_request (media.rs:1064-1068) reads a sender-chosen thumbnail_source as MediaFormat::File with FILE_LIMIT unset, so BoundedMediaFetcher caps it at 16 MiB instead of 1 MiB; the SDK media cache (20 MiB max_file_size, 256 MiB quota) stores it before media.rs:991 discards it. Called automatically for quotes and large stickers with showInlineImages on by default. Softened: inline previews already download whole images up to 16 MiB, so the cost is one wasted bounded download and cache entry per quote."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Rust data paths and SDK patches reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F228",
+      "title": "Sticker-widget packs are kept and cloned as unfiltered JSON values, so the 2 MiB-per-file cap does not bound memory.",
+      "severity": "P3",
+      "kind": "security",
+      "area": "adapter/stickers",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "packages/bloat_matrix/rust/src/api/widget_stickers.rs:82",
+        "packages/bloat_matrix/rust/src/api/widget_stickers.rs:155",
+        "packages/bloat_matrix/rust/src/api/widget_stickers.rs:171",
+        "packages/bloat_matrix/rust/src/api/widget_stickers.rs:195",
+        "packages/bloat_matrix/rust/src/api/widget_stickers.rs:212",
+        "packages/bloat_matrix/rust/src/api/stickers.rs:340"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "Each widget pack file of up to 2 MiB is parsed into serde_json::Value, and parse_widget_pack clones the whole `stickers` array without limiting its length or element type. That array is stored in WidgetPack and kept in the process-wide cache, which never evicts: entries stay until the process exits, and the TTL only decides when to refetch. A Value is 32 bytes (preserve_order is off), so a dense array such as `[0,0,...]` grows about 16x: one 2 MiB file becomes about 32 MiB, one widget's 64 packs about 2 GiB, four widgets about 8 GiB. The cache deep-clones a widget's packs on insert and on every lookup, even an expired one. One widget therefore peaks at about 4 GiB on a load or cache hit and about 6 GiB on a refresh, and four widgets at about 10 GiB. Only the first 500 valid images per pack are ever used. The module docs and native-ffi.md describe the fetch as bounded in size and count.",
+      "scenario": "The user has an m.stickerpicker widget hosted by a third party. The host serves packs/index.json listing 64 pack files, each a 2 MiB {\"stickers\":[0,0,0,...]}. Opening the sticker picker, loading a cold preview index or sending any sticker either fetches and builds about 2 GiB of Values or deep-clones them from the cache. On iOS and Android the peak of about 4 GiB exceeds the per-app memory limit and the app is killed (jetsam on iOS). On a desktop, 2 GiB stays resident for the rest of the session and each picker open or send briefly adds another 2 GiB.",
+      "evidence": "read",
+      "evidence_note": "Read fetch_json, parse_widget_pack, widget_packs (cache get/insert) and convert_widget_pack. serde_json preserve_order is off, so Value is 32 bytes. Not run. Tracker: no widget-sticker entries.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "widget_stickers.rs:82 clones an unbounded stickers array of Values; serde_json 1.0.154 without indexmap, so Value is 32 bytes. The 2 MiB file, 64 pack and 4 widget limits are enforced, but nothing bounds the parsed size, and the cache never evicts (TTL only triggers a refetch); line 171 deep-clones even an expired entry and line 212 clones on insert. One widget peaks at about 4 GiB on a load or hit, about 6 GiB on a refresh; four widgets about 10 GiB. P3 matches F055 and F183, since the attacker must control the widget host the user chose."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Rust data paths and SDK patches reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F229",
+      "title": "Uploaded JPEG width and height ignore EXIF orientation, so rotated phone photos are sent with w and h swapped.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "adapter/media",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "packages/bloat_matrix/rust/src/api/media_transfer.rs:39",
+        "packages/bloat_matrix/rust/src/api/media.rs:855",
+        "packages/bloat_matrix/rust/src/api/media_transfer.rs:170"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "image_upload_info fills BaseImageInfo.width/height from imagesize::blob_size. For JPEG, imagesize 0.15 returns the SOF frame size and never reads the EXIF Orientation tag. Matrix defines w/h as the intended display size. For Orientation 5-8 Bloat publishes the transposed size, while clients display the image rotated. Follow-up to F178, whose fix added these dimensions.",
+      "scenario": "A user attaches a portrait phone photo: a 4032x3024 JPEG with EXIF Orientation 6. Bloat sends m.image with w=4032, h=3024. Clients that size the image from info.w/h reserve a landscape tile for a portrait photo and show it letterboxed or with a layout jump.",
+      "evidence": "traced",
+      "evidence_note": "Read image_upload_info, staged_image_info and both send paths, plus imagesize-0.15.0 jpeg.rs (SOF only). Receiving clients' rendering not checked. Tracker: F178 only added the dimensions.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "image_upload_info (media_transfer.rs:39) takes width and height from imagesize::blob_size; imagesize 0.15.0's jpeg.rs returns SOF dimensions and never reads EXIF. Both send paths use it (media.rs:855, media_transfer.rs:170). Nothing normalizes orientation; iOS loadFileRepresentation and Android ACTION_OPEN_DOCUMENT upload photos as-is. Follow-up to F178."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Rust data paths and SDK patches reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F230",
+      "title": "The media gallery lists stickers in encrypted rooms but never in unencrypted rooms, because its server filter omits m.sticker.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "adapter/media",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "packages/bloat_matrix/rust/src/api/media.rs:704",
+        "packages/bloat_matrix/rust/src/api/media.rs:533",
+        "packages/bloat_matrix/rust/src/api/media.rs:773"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "room_media asks /messages only for m.room.message and m.room.encrypted events. In an E2EE room a sticker arrives as m.room.encrypted, so the SDK decrypts it and canonical_media's sticker branch lists it as an image item. In a plaintext room the sticker's type stays m.sticker, the server filter drops it, and it never reaches canonical_media. The sticker branch computes thread_root, which only room_media consumes, so listing stickers in the gallery is intended.",
+      "scenario": "In an unencrypted room, a user sends several stickers and opens the room's Media history. None appear. In an encrypted room with the same messages, they do appear.",
+      "evidence": "read",
+      "evidence_note": "Read room_media -> canonical_media (sticker branch) -> attachment. No test lists a sticker. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "room_media filters /messages to m.room.message and m.room.encrypted (media.rs:704). Room::messages decrypts encrypted events, so an encrypted sticker reaches canonical_media's sticker branch (media.rs:533) and is listed; a plaintext m.sticker is dropped by the server filter. thread_root is consumed only at media.rs:773. No gallery test lists a sticker."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Rust data paths and SDK patches reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F231",
+      "title": "A sticker send re-fetches every sticker-widget pack once the widget cache has expired, so a slow or unreachable widget host also delays sends of room-pack and personal-pack stickers.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "adapter/stickers",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "packages/bloat_matrix/rust/src/api/stickers.rs:508",
+        "packages/bloat_matrix/rust/src/api/stickers.rs:341",
+        "packages/bloat_matrix/rust/src/api/widget_stickers.rs:118",
+        "packages/bloat_matrix/rust/src/api/widget_stickers.rs:195",
+        "packages/bloat_matrix/rust/src/api/stickers.rs:433"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "send_sticker re-resolves the selection through collect_packs, which runs widget_packs for every configured widget whatever pack_id was chosen. Once the cache entry expires (10 min after success, 60 s after failure), that means a fresh index fetch plus up to 64 sequential pack fetches per widget, each with a 10 s connect and 20 s total timeout. It gates queuing stickers that do not come from the widget at all.",
+      "scenario": "The user's sticker-widget host drops packets. Opening the picker waits about 10 s per widget before any pack, including the room's, appears. If the user then picks a sticker from the room's m.room.image_pack more than a minute later, after the cached failure has expired, the send waits another 10 s for the widget connect timeout before queuing. A host that answers the index and then stalls each of 64 pack files just under the 20 s request timeout makes a picker load block for about 21 minutes per widget. Any send made more than 10 minutes after that load blocks the same way.",
+      "evidence": "read",
+      "evidence_note": "Read send_sticker, collect_packs, widget_packs, fetch_json and the reqwest timeouts. Not reproduced. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "send_sticker calls collect_packs (stickers.rs:509), which awaits widget_packs for every widget (341) before reading any room pack, with 10 s connect and 20 s total timeouts and sequential pack fetches; no timeout in the FFI dispatch or coreCall. But the cache keeps a success for 10 minutes and a failure for 60 s, so the delay only hits sends after the entry expired."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Rust data paths and SDK patches reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F232",
+      "title": "The Windows guide still says dnix.lock holds nine native targets, but it now holds eleven, including both Android targets and their unstripped libraries.",
+      "severity": "P3",
+      "kind": "docs",
+      "area": "docs/native-build",
+      "platforms": [
+        "windows",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Documentation only. It misstates which targets a Windows maintainer must rebuild and verify after native changes; the WSL handoff builds Android as well as Windows.",
+      "where": [
+        "docs/windows-support.md:227"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "The guide says reference hashes for 'all nine native targets (macOS, iOS, Linux and both Windows architectures)' live in dnix.lock. Since b80c993/e43998cd the lock also has aarch64-linux-android and x86_64-linux-android, plus their symbols/ entries, and the Windows host builds those through WSL. This is the sentence F197 corrected; it went stale again when Android was added.",
+      "scenario": "A Windows maintainer changes Rust source and reads the guide's list of locked targets, which names macOS, iOS, Linux and both Windows architectures but not Android. Of those, a Windows host can build only the two Windows targets, so the maintainer rebuilds and verifies them and leaves the two Android entries and their symbols/ entries stale, even though the next sentence says to rebuild every locked target. Android builds then fail the hook's check until the lock is updated.",
+      "evidence": "read",
+      "evidence_note": "Compared docs/windows-support.md:227 with dnix.lock (13 entries, 11 targets) and wsl_build.dart wslTargets. F197's 'where' names this exact line, so this follows up that fixed entry.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "docs/windows-support.md:227 lists nine targets; dnix.lock at 3a8bb42 has 13 entries for 11 targets. The guide's next sentence already says to rebuild 'every locked target', so the scenario overstated the risk; the problem is a target list that leaves out Android. Not a duplicate: F197 (fixed in 907adaf) was fixed on a branch that did not yet have b80c993's Android lock entries."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the bloat_matrix Dart package and native build tooling reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F233",
+      "title": "Mark as read leaves the room's delivered notifications in the OS unless their event is the room's latest event.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/notifications",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Mark as read exists only in the desktop RoomSidebar. On iOS and Android only the remote-read half applies, because MobilePushService.clearViewed uses the same locallyViewed check. On Android, a count-only push that reports nothing unread for the account clears all of its alerts (PushMessages.message -> PushAlerts.clear), so there the alerts stay only while other rooms remain unread, or when the FCM gateway sets send_badge_counts: false as docs/android.md recommends; that guide's 'stay until Bloat opens' overstates what opening does. Thread cards are out of scope: Mark as read sends main-scope receipts and leaves threads unread.",
+      "where": [
+        "apps/bloat/lib/core/read_state.dart:940",
+        "apps/bloat/lib/core/read_state.dart:970",
+        "apps/bloat/lib/core/read_state.dart:1024",
+        "apps/bloat/lib/core/read_state.dart:750",
+        "apps/bloat/lib/core/notification_coordinator.dart:460",
+        "apps/bloat/lib/core/notification_coordinator.dart:486",
+        "apps/bloat/lib/core/mobile_push.dart:180",
+        "apps/bloat/lib/platform/desktop_services.dart:347"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "ReadTracker.markRead records seen/fullyRead/clearedLatest at room.latestEventId with an empty viewed list and drops the room's cached window when it does not contain that event (read_state.dart:968-971). For a room that is not open this is the normal case, because only the active timeline calls timelineUpdate. viewedEvents(room) then contains only the latest event ID, and locallyViewed is true only for it. NotificationCoordinator._clearViewedEvents withdraws only markers in viewedEvents, every desktop adapter's markViewed removes only exact marker matches, and _roomsChanged clears a whole room only when it is departed or newly muted. So a delivered main-timeline card whose marker is an earlier event stays in the OS notification list after the room has been explicitly marked read. A remote read changes progress only through _reconcile, which needs a loaded window holding the new marker, so reads on another device withdraw nothing for rooms without one: on desktop through clearEvents, and on mobile through MobilePushService.clearViewed.",
+      "scenario": "Desktop with the mentions-only preference: a mention M notifies, then ordinary messages arrive while another room is open. The user picks Mark as read for that room in the sidebar. The receipt is sent and the badge clears, but the card for M stays in the OS notification list until another alert for the room replaces it or the room is opened with M in its loaded window. On any platform, alerts for main-timeline messages that were read on another device likewise stay until the room is opened in Bloat.",
+      "evidence": "read",
+      "evidence_note": "Followed RoomSidebar -> chat_controller.markRead -> ReadTracker.markRead (window removal) -> NotificationCoordinator._readsChanged/_clearViewedEvents -> viewedEvents/locallyViewed -> 'clearEvents' -> os markViewed(target, markers), with exact-marker matching in the Windows, macOS and Linux adapters. MobilePushAccount._readsChanged -> clearViewed uses locallyViewed; Android's count-only Clear is the only room-independent withdrawal. advance_read_state uses a main-scope timeline. Tracker: F066 covers alerts for events viewed on this device; no entry covers explicit mark-read or remote reads.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Confirmed: markRead (read_state.dart:940) puts seen/fullyRead/clearedLatest at the latest event with viewed empty and drops a window that lacks it (:968-971). Only the active timeline calls timelineUpdate, so a room that is not open has a stale window, and viewedEvents then yields only the latest ID. The Windows (desktop_services_windows.cpp:359), macOS (NotificationGate.removalFilter) and Linux (notifications.cpp:672) markViewed handlers remove only exact markers, and _roomsChanged clears only departed or newly muted rooms. Corrected: Mark as read sends main-scope receipts (read_state.rs:170-190, hide_threaded_events: true, F028), so thread cards are meant to remain; Android's count-only push clears all of an account's alerts once nothing is unread."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the app core logic reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F234",
+      "title": "A Remove saved sign-in that is finished at the next launch skips clearing the account's mobile alerts and never withdraws the push token when it was the last account.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/accounts",
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "On desktop the restore path calls _forgetNotificationScope, so the platform forgets that account's delivery records.",
+      "where": [
+        "apps/bloat/lib/core/native_account_opening.dart:161",
+        "apps/bloat/lib/core/native_account_opening.dart:309",
+        "apps/bloat/lib/app/bloat_app.dart:1142",
+        "apps/bloat/lib/app/bloat_app.dart:1160",
+        "apps/bloat/lib/app/bloat_app.dart:1655",
+        "apps/bloat/lib/app/bloat_app.dart:1666"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "_removeLocalSignIn writes remove-sign-in.intent.v1 first, so an interrupted removal is finished by NativeAccountOpening.restore at the next launch; restore then returns null. In that case _restoreAccount only refreshes archives, drops _savedAccounts[id] and calls _forgetNotificationScope. The normal removal path (_removeAccount) also calls _mobilePush.clear(id), and _mobilePush.unregister() when no saved or open account is left (the F064 token withdrawal from e8bf1f3). The resumed path does neither. Local removal never removes the pusher from the homeserver, so the device token stays registered.",
+      "scenario": "iOS, one account. The user taps Remove saved sign-in. The intent file is written, but preserveStoreKey or delete fails or the process is killed, and the user relaunches. At launch the removal completes silently and the account disappears, but its delivered alerts stay. The APNs token is never unregistered, so the homeserver keeps the pusher and the OS keeps showing generic 'New message' alerts for an account no longer in Bloat.",
+      "evidence": "read",
+      "evidence_note": "Read native_account_opening.restore (intent check at :161 -> _removeLocalSignIn -> return null), _restoreAccount's null branch (:1158-1162) and _removeAccount (:1652-1667). No other caller of MobilePushService.clear or unregister exists. remove_saved_signin_test covers the intended restore-time resumption but not mobile push. Tracker: F064 (wontfix remainder) and F212 cover only the direct removal path. Needs an interrupted or failed removal, followed by a relaunch or a Retry sign-in in the same session.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Confirmed: restore (native_account_opening.dart:161) finishes _removeLocalSignIn and returns null; _restoreAccount's null branch (bloat_app.dart:1158-1162) only refreshes archives, removes _savedAccounts[id] and calls _forgetNotificationScope, while _mobilePush.clear(id) and unregister() are called only from _removeAccount (:1655, :1666), contradicting docs/ios.md. Retry sign-in in the same session reaches the same branch, not only a relaunch. Desktop is correctly excluded, because setScopes drops delivered cards of unregistered scopes."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the app core logic reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F235",
+      "title": "A bidi override character in an HTML link's label reverses the host Bloat appends, so a link can display a trusted-looking host it does not open.",
+      "severity": "P3",
+      "kind": "security",
+      "area": "app/timeline",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "apps/bloat/lib/features/timeline/message_text.dart:188",
+        "apps/bloat/lib/features/timeline/message_text.dart:199",
+        "apps/bloat/lib/features/timeline/message_text.dart:309",
+        "apps/bloat/lib/features/timeline/message_text.dart:401",
+        "apps/bloat/lib/core/native_model_adapters.dart:388"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "The anti-spoofing measure for named links is to render '$label (${web.host})' (and '$label ($destination)' for Matrix links) in the same TextSpan as the label. _anchorText only collapses whitespace, so U+202E/U+2067 and other direction controls in the sender's label survive. Under UAX#9 an unterminated RLO in the label carries into the appended ' (host)' text, which is drawn reversed with mirrored parentheses. The tap still opens the real target, so the displayed host and the opened host differ. The app already strips these controls from attachment names (native_model_adapters.dart:388) but not from link labels.",
+      "scenario": "An attacker who owns evil.net sends formatted_body <a href=\"https://moc.elgoog.evil.net/login\">Sign in &#x202E;</a>&#x202C; to keep your account. Bloat renders 'Sign in (ten.live.google.com) to keep your account', which reads as a google.com host. Clicking opens https://moc.elgoog.evil.net/login.",
+      "evidence": "read",
+      "evidence_note": "Read _link, _anchorText and the whitespace regex, which does not match U+202A-202E or U+2066-2069. presentation.rs passes formatted_body through unchanged, and package:html decodes &#x202E;. The web link is a plain TextSpan in one Text.rich paragraph, so an RLO in the label covers the appended host. The inline 'Load preview from homeserver · host' button (message_text.dart:721) shows the real host, but only for the message's first web link (_previewTarget ??=), so an earlier benign link moves it to another host. Rendering not reproduced; relies on SkParagraph/ICU bidi. F057 added the destination suffix and F035 strips bidi controls only from file names; the tracker rated both P3.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Real: _link builds '$label (${web.host})' as one plain TextSpan in a single Text.rich paragraph, _anchorText only collapses whitespace, and nothing strips U+202A-202E or U+2066-2069 outside _attachmentName. Severity P3 to match F035 and F057. The inline 'Load preview from homeserver · host' button shows the real host, but only for the first web link."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the timeline, composer, media and threads UI reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F236",
+      "title": "Rich-text ordered lists ignore the `start` attribute, so a list that begins at 3 is shown numbered from 1.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/timeline",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "",
+      "where": [
+        "apps/bloat/lib/features/timeline/message_text.dart:375",
+        "apps/bloat/lib/features/timeline/message_text.dart:382"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "_node numbers each li by counting li siblings from 1 (listOrdinal) and never reads the parent ol's start attribute. The Matrix spec and ruma-html's sanitizer allow start on ol. CommonMark emits <ol start=\"N\"> whenever a list does not begin at 1, including from Bloat's own composer.",
+      "scenario": "A user sends '3. Restart the server', or a markdown list interrupted by a paragraph so its second part becomes <ol start=\"2\">. Bloat displays '1. Restart the server' or restarts the second part at 1.",
+      "evidence": "read",
+      "evidence_note": "Read the li/ol branch in _node; ruma-html 0.9.0 clean.rs allows ol start. formatted_messages_test.dart covers only lists starting at 1. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "li numbering comes only from listOrdinal (message_text.dart:375-394); nothing reads ol start. ruma-html 0.9.0 allows ol start; the composer sends through text_markdown and pulldown-cmark emits <ol start=\"N\">. The only ol test starts at 1."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the timeline, composer, media and threads UI reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F237",
+      "title": "Button labels inside timeline rows are selectable, so copying a multi-message selection includes UI text such as reaction chips, 'All reactions...', 'Load preview', 'Save...' and 'Retry send'.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/timeline",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Mainly desktop, where drag-select and Select All plus Copy across rows are the normal path.",
+      "where": [
+        "apps/bloat/lib/features/timeline/irc_message_row.dart:375",
+        "apps/bloat/lib/features/timeline/irc_message_row.dart:426",
+        "apps/bloat/lib/features/timeline/irc_message_row.dart:504",
+        "apps/bloat/lib/features/media/attachment_view.dart:809",
+        "apps/bloat/lib/features/timeline/poll_card.dart:190",
+        "apps/bloat/lib/features/timeline/reply_quote.dart:188",
+        "packages/glass/lib/src/glass_button.dart:165",
+        "apps/bloat/lib/features/timeline/conversation_view.dart:648"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "TimelineSelectionArea makes every Text in a row selectable unless it sits under SelectionContainer.disabled. The history control, code-block chrome, link-preview button, avatars, readers and search header are excluded, and a test checks that 'Load earlier messages' is not copied. Several row controls are not excluded: reaction chips and 'All reactions...', the thread-replies button, 'Retry send', the attachment buttons, the poll buttons and 'Retry quote'. GlassButton leaves its label selectable.",
+      "scenario": "Select a range of messages, or use Select All, where one message has reactions and another has an attachment, then press Cmd/Ctrl+C. The clipboard contains UI text such as '👍 3', 'All reactions…', '2 replies in thread', '12.0 KiB', 'Save…' and 'Retry send' run together with the message bodies, because Flutter joins the selected fragments with no separator.",
+      "evidence": "read",
+      "evidence_note": "Read the row widget tree and every SelectionContainer.disabled use in features/timeline and media, plus GlassButton/GlassTooltip. Copy tests assert only bodies included and the history button excluded. Clipboard contents not reproduced. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Real. SelectionContainer.disabled appears only around the search header, the New messages divider, the history control, code-block chrome, the link preview and avatars or readers; the listed buttons aren't excluded. The GlassButton line is 165, not 163, and Flutter joins selected fragments with no separator."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the timeline, composer, media and threads UI reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F238",
+      "title": "Incoming verification requests are shown only for the active desktop account and nowhere in the iOS/Android shell.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/account",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Desktop: requests for accounts other than the active one are hidden. Mobile: no request is surfaced outside Settings > Accounts.",
+      "where": [
+        "apps/bloat/lib/features/rooms/room_sidebar.dart:1424",
+        "apps/bloat/lib/features/account/account_panel.dart:447",
+        "apps/bloat/lib/app/mobile_shell.dart:645",
+        "apps/bloat/lib/app/mobile_shell.dart:1075"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "Only two widgets read ChatController.verificationOffers: the sidebar's 'Review verification requests (n)' button, which listens to the active account only, and AccountContent, which exists only inside Settings for the account selected there. MobileShell never reads the offers, and no OS notification is posted for them. A request addressed to a non-active desktop account, or to any account on a phone, is invisible during the offer lifetime unless the user opens that account's Settings.",
+      "scenario": "Signed in on an iPhone, the user clicks Verify on the new Bloat session in Element desktop. Element waits, but Bloat's Chats and Account pages show nothing. An open conversation shows only the generic 'Set up recovery or verify this device' banner, which does not mention the waiting request, and the request expires. On desktop with accounts A (active) and B, a request for B gives no indication in the sidebar.",
+      "evidence": "read",
+      "evidence_note": "Grep for verificationOffers outside core finds only room_sidebar.dart:1425 (the active account) and account_panel.dart:450 (Settings). MobileShell and the multi-account sidebar never read them; every account controller subscribes in start() (bloat_app.dart:791). DeviceVerificationNotice (desktop_shell.dart:525; mobile_shell.dart:1077, only with a room open) reports only that this device is unverified; its button opens Settings > Accounts, is indirect, does not name the request, and is absent for requests to a verified device or from another user. Notification code has no verification handling. Tracker: F026, F148, F216 are different issues.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Only room_sidebar.dart:1425 (active controller) and AccountContent (account_panel.dart:450) read verificationOffers; every account controller subscribes in start() (bloat_app.dart:791). DeviceVerificationNotice shows a generic unverified-device banner whose button opens Settings > Accounts, an indirect path that does not name the request and is absent for requests to a verified device or from another user."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F239",
+      "title": "Opening a pinned message from another account's Room details navigates that hidden account, so nothing visible happens.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/rooms",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "windows_only": false,
+      "platform_note": "Desktop multi-account sidebar only.",
+      "where": [
+        "apps/bloat/lib/features/rooms/room_sidebar.dart:345",
+        "apps/bloat/lib/features/rooms/room_dialogs.dart:459",
+        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:44",
+        "apps/bloat/lib/core/account_navigation.dart:128",
+        "apps/bloat/lib/features/rooms/room_sidebar.dart:408"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "For a room of a non-active account, 'Room details...' opens RoomDetailsDialog with that account's controller. Its 'Pinned messages' link calls showConversationTool, which runs controller.navigateToCachedEvent on the hidden controller and closes the dialog. AccountNavigation reveals a selection change only for the active account, so nothing visible changes. The highlights path in the same file (lines 408-415) handles this by calling navigation.openRoom with the account id; the pins path does not.",
+      "scenario": "Two accounts with grouped rooms, A active. Right-click a room of B, Room details..., Pinned messages, click a pin. Both dialogs close and A's conversation stays on screen; B's hidden controller has jumped to the event.",
+      "evidence": "read",
+      "evidence_note": "Traced _roomMenu 'details', RoomDetailsDialog pins row and onOpenedPin, showConversationTool's navigateToCachedEvent, AccountNavigation.updateAccounts (_revealRoom only for the active account). Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Room details for another account's room use that account's controller (room_sidebar.dart:345-353); the pins row calls showConversationTool -> navigateToCachedEvent on the hidden controller, then pops. AccountNavigation reveals changes only for the active account; _showHighlights (408-415) instead calls navigation.openRoom with the account id. No test covers pins across accounts."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F240",
+      "title": "Sign-out never marks the account as removing, so the UI shows no progress and Settings stays usable while the session is revoked.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/accounts",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Two-window overlap applies to the macOS Settings window.",
+      "where": [
+        "apps/bloat/lib/app/bloat_app.dart:1258",
+        "apps/bloat/lib/app/bloat_app.dart:900",
+        "apps/bloat/lib/app/bloat_app.dart:1633",
+        "apps/bloat/lib/app/settings_panel.dart:121",
+        "apps/bloat/lib/app/settings_panel.dart:133",
+        "apps/bloat/lib/app/desktop_shell.dart:427"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "_logoutAccount adds the id to _signingOut but does not call setState(_syncViews) until the logout has finished or failed. AccountView.removing is derived from _signingOut only inside _syncViews, so it stays false through the intent write, flushes, pusher withdrawal and network revocation. _removeAccount syncs views right after adding to _signingOut. SettingsPanel relies on removing to replace account controls with 'Account cleanup is in progress...', and the shells' _signOut show no busy state.",
+      "scenario": "The server is slow. The user confirms Sign out. For several seconds nothing changes: rooms, menus and Settings controls stay live. Choosing Sign out again shows another confirmation and is silently ignored. On macOS the Settings window still offers 'Change recovery key'; if the user rotates the key during revocation, logout completion force-pops the 'Save your recovery key' dialog through popUntil, bypassing its PopScope, and the new key is never shown.",
+      "evidence": "read",
+      "evidence_note": "Read _logoutAccount 1256-1340 (no _syncViews before the first await), _syncViews, _removeAccount, SettingsPanel._updateAccount and _clearPreviousAccountDialogs, DesktopShell._signOut and MobileShell._signOut. Tracker: F004, F047, F050 cover failure handling.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "_logoutAccount adds to _signingOut (bloat_app.dart:1258) and calls _syncViews only after success (1318) or in finally (1338); _removeAccount syncs right after adding (1639). AccountView.removing is computed only in _syncViews, yet SettingsPanel, message_link_dialog and cached_search_dialog check it on live accounts. Both shells' _signOut have no busy state; at completion _clearPreviousAccountDialogs calls popUntil, which ignores PopScope."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F241",
+      "title": "Glass and Bloat icon buttons put the same text in both the semantics label and the tooltip, so iOS VoiceOver and Windows screen readers get it twice.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "glass",
+      "platforms": [
+        "windows",
+        "ios"
+      ],
+      "windows_only": false,
+      "platform_note": "iOS joins the label and tooltip into one accessibilityLabel. Windows appends the tooltip to the MSAA name and repeats it as UIA HelpText. Android passes the tooltip separately as tooltipText, so any repetition depends on TalkBack and is unconfirmed. The macOS and Linux bridges do not expose tooltips.",
+      "where": [
+        "apps/bloat/lib/app/glass_widgets.dart:124",
+        "apps/bloat/lib/app/glass_widgets.dart:138",
+        "apps/bloat/lib/app/native_menu.dart:430",
+        "apps/bloat/lib/app/native_menu.dart:439",
+        "packages/glass/lib/src/glass_button.dart:395",
+        "packages/glass/lib/src/glass_tooltip.dart:41"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "BloatIconButton, BloatMenuButton and GlassIconButton set GlassButton.semanticLabel to the tooltip text and also wrap the button in GlassTooltip without excludeFromSemantics. GlassTooltip always adds Semantics(tooltip: message). Both merge into one node whose label and tooltip are identical. Elsewhere the code passes excludeFromSemantics: true when the child already has a label, which shows duplication is meant to be avoided.",
+      "scenario": "With VoiceOver on iOS, focusing the login screen's 'Show password' button, or any BloatIconButton, BloatMenuButton or GlassIconButton with a tooltip in shared views such as the composer or image viewer, reads the name twice, because the engine sets accessibilityLabel to 'Show password\\nShow password'. On Windows the sidebar's 'Add account' button has the MSAA name 'Add account. Add account', and UIA repeats 'Add account' as help text, which Narrator can read after the name.",
+      "evidence": "traced",
+      "evidence_note": "Read GlassButton, GlassTooltip and the three wrappers. Flutter 3.50.1: rendering/object.dart:5868 absorbs the button's config into the tooltip's Semantics, so both share one node; semantics.dart:4251 sends the tooltip separately with no dedupe. Engine: iOS SemanticsObject.mm:583-595 concatenates label and tooltip; Windows ax_platform_node_win.cc:1023-1028 and 2255-2258 add it to the MSAA name and UIA HelpText; Android BaseRoleConfigurator.java:372-378 uses separate tooltipText; macOS ax_platform_node_mac.mm and the Linux embedder ignore the tooltip. Speech not observed. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Label and tooltip land on one node and are sent separately with no dedupe. iOS SemanticsObject.mm:583-595 joins them into accessibilityLabel; Windows ax_platform_node_win.cc:1023-1028 appends the tooltip to the MSAA name and 2255-2258 exposes it as UIA HelpText. Android passes tooltipText separately; macOS and Linux bridges ignore tooltips. The tooltip line is glass_tooltip.dart:41."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F242",
+      "title": "Pasting on Windows reads virtual files and clipboard image data on the UI thread, not on a worker.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "windows/files",
+      "platforms": [
+        "windows"
+      ],
+      "windows_only": true,
+      "platform_note": "",
+      "where": [
+        "packages/desktop_services/windows/windows_files.cpp:850",
+        "packages/desktop_services/windows/windows_files.cpp:752",
+        "packages/desktop_services/windows/windows_files.cpp:754",
+        "packages/desktop_services/windows/windows_files.cpp:764"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "Paste calls OleGetClipboard and then FromObject on the UI thread. Unless the clipboard's data object reports asynchronous mode, which a producer must opt into, FromObject copies PNG or DIB data of up to 256 MiB and runs ReadWindowsFileSelection, which reads up to four virtual-file streams of 16 MiB each across processes, before handing anything to a worker. OLE requires the synchronous route only inside a Drop call. docs/windows-support.md says file reads and image encoding run on a worker.",
+      "scenario": "The user copies a 15 MiB file from a virtual-file producer that has not opted into asynchronous mode (Outlook attachments and files inside an Explorer .zip folder are typical sources; whether they opt in for clipboard copies was not checked) and presses Ctrl+V in the composer. While the producer renders the file, Bloat's UI thread waits and the window is unresponsive.",
+      "evidence": "read",
+      "evidence_note": "Followed the files.paste handler, Paste, FromObject (asynchronous-capability check, PNG/DIB GlobalBytes, ReadWindowsFileSelection), then Start. Did not verify whether OleGetClipboard's object forwards IDataObjectAsyncCapability. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Paste (line 850) runs from the files.paste handler on the platform thread. When GetAsyncMode is absent or FALSE (744), FromObject copies PNG/DIB data up to kMaxClipboardBytes (752/754) and calls ReadWindowsFileSelection (764) inline. Not verified: whether the OLE clipboard wrapper exposes a producer's IDataObjectAsyncCapability, or whether Explorer zip folders or Outlook opt in for clipboard copies; claim and scenario softened accordingly."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Windows plugin, runner and packaging reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F243",
+      "title": "A legacy credential file that cannot be imported stops every Bloat launch with a generic startup error, including all existing accounts.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "windows/storage",
+      "platforms": [
+        "windows"
+      ],
+      "windows_only": true,
+      "platform_note": "",
+      "where": [
+        "apps/bloat/windows/runner/startup_host.cpp:117",
+        "packages/desktop_services/windows/windows_store.cpp:369",
+        "packages/desktop_services/windows/windows_store.cpp:105",
+        "packages/desktop_services/windows/windows_store.cpp:391",
+        "apps/bloat/windows/runner/main.cpp:107"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "StartupHost::Start calls MigrateLegacy on every launch and lets any error propagate, so wWinMain shows only \"Bloat could not initialize Windows startup\" and exits. Two cases fail permanently: (1) a legacy file reappears after an 'absent' receipt was recorded, so the hashes differ and MigrateLegacy throws kCorrupt; (2) a legacy file sits in a Roaming AppData redirected to a UNC path or a non-fixed drive, so LocalDirectory(source) throws. Refusing to import may be intended, but it also locks the user out of the separate vault and every saved account, and the message gives no clue to remove %APPDATA%\\dev.slopbot\\Bloat\\flutter_secure_storage.dat.",
+      "scenario": "On a domain PC with roaming profiles, Bloat already recorded the legacy file as absent; an older Bloat on another machine leaves flutter_secure_storage.dat in Roaming and the profile syncs it in. Or a user with redirected AppData\\Roaming upgrades from an old build. Every launch shows the generic error and exits.",
+      "evidence": "read",
+      "evidence_note": "Traced Start, MigrateLegacy, LegacyPath, LocalDirectory and the receipt comparison through to main's catch. windows_store_native_test asserts kCorrupt but not its effect on startup. Tracker: F053 and F174 cover other storage failures.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "StartupHost::Start calls MigrateLegacy on every launch with no try (startup_host.cpp:117), and main.cpp:107 shows only the generic box. With an 'absent' receipt, a reappearing file throws kCorrupt at line 391 (windows_store_native_test asserts that throw but not its effect on startup). A file on a UNC-redirected Roaming folder makes LocalDirectory throw kInvalid; a non-fixed drive throws Unavailable at line 105. The docs say a changed legacy file is 'preserved and rejected' without mentioning that startup stops. F053 and F174 differ."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Windows plugin, runner and packaging reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F244",
+      "title": "Installing from the ZIP copies the archive's Internet-zone download mark onto every installed file, including bloat.exe and uninstall.exe; setup does not.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "windows/installer",
+      "platforms": [
+        "windows"
+      ],
+      "windows_only": true,
+      "platform_note": "",
+      "where": [
+        "tool/windows/install_lib.ps1:187",
+        "tool/windows/install_lib.ps1:207"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "Explorer's zip extraction copies a downloaded ZIP's Zone.Identifier into each extracted file. Copy-BloatCandidate installs with [IO.File]::Copy (CopyFile), which copies alternate data streams, so the installed bloat.exe, DLLs, uninstall.exe and scripts stay marked as downloaded; the receipt check hashes only the main stream. The NSIS setup extracts fresh, unmarked files. Invoke-BloatNativeCommand runs the installed copy's --register through Start-Process (ShellExecute), which applies the attachment check to the marked, unsigned bloat.exe, and later Start-menu launches do the same. (--prepare-install runs the extracted candidate, which extraction marks either way.)",
+      "scenario": "The user downloads the ZIP, extracts it with Explorer and runs install.ps1. The installed bloat.exe keeps ZoneId=3, so --register on the installed copy waits on a security prompt; cancelling it fails the install. Start-menu launches and uninstall.exe can prompt the same way afterwards. An installation made with setup does not.",
+      "evidence": "reproduced",
+      "evidence_note": "Windows PowerShell 5.1 in a scratch directory: a ZIP given ZoneId=3 and extracted through Shell.Application CopyHere (zipfldr, the engine behind Extract All) gave every file ZoneId=3 plus ReferrerUrl, and [IO.File]::Copy of each extracted .exe, .dll, .ps1 and .txt kept that stream. Start-Process -Wait on an unsigned test executable returned at once unmarked, but with ZoneId=3 it was still blocked after 20 s (consistent with the attachment security prompt, not seen on screen). Also read Copy-BloatCandidate, Read-BloatInstallation and Invoke-BloatInstall/Invoke-BloatNativeCommand.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "Reproduced the mark propagation through Shell zip extraction and [IO.File]::Copy keeping it. Correction: --prepare-install runs the extracted candidate, which extraction marks either way; only --register on the installed copy and later launches are caused by the copy."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Windows plugin, runner and packaging reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F245",
+      "title": "After a UnifiedPush TEMP_UNAVAILABLE, the recovery NEW_ENDPOINT with an unchanged endpoint never clears the stored failure flag, so every account keeps a retry timer running, across restarts, until the endpoint changes.",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "unifiedpush flavour only",
+      "where": [
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:148",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:132",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:192",
+        "apps/bloat/lib/core/mobile_push.dart:335"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "temporarilyUnavailable() stores failed=true. The spec says the distributor sends NEW_ENDPOINT when its server is back. newEndpoint() clears failed only when the endpoint changed, so the usual recovery with the same endpoint leaves failed set. While an endpoint exists nothing else clears it. snapshot() keeps reporting failed and MobilePushAccount.refresh keeps scheduling its backoff retry.",
+      "scenario": "The distributor's server goes down briefly: TEMP_UNAVAILABLE, then NEW_ENDPOINT with the same endpoint. Bloat still shows 'On for this account', but each account's retry timer settles at every 5 minutes. Because the flag is kept in SharedPreferences it starts again after every launch, until the distributor reports a different endpoint or the registration is reset. Each firing re-reads protected storage and calls a native registration that does nothing.",
+      "evidence": "read",
+      "evidence_note": "Read the receiver branches, UnifiedPushState (newEndpoint, temporarilyUnavailable, shouldDiscover, snapshot) and mobile_push.dart's retry rule. Spec AND_3.1.0. Not run. Tracker: none.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "corrected",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "temporarilyUnavailable sets failed; a NEW_ENDPOINT with the same endpoint matches neither branch, and shouldDiscover is false once the gateway is known, so nothing clears failed. The flag lives in SharedPreferences, so it survives restarts: the timer restarts after every launch until the endpoint changes or the registration is reset. P3 fits."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Apple and Android native code reviewer."
+        }
+      ]
+    },
+    {
+      "id": "F246",
+      "title": "Android Gradle builds do not hash-check the Gradle distribution they download, and the push test distributor's separate build has no dependency verification at all.",
+      "severity": "P3",
+      "kind": "tooling",
+      "area": "android/build",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Affects Android builds on every host. The test distributor is test-only, but its build runs on the developer's host.",
+      "where": [
+        "apps/bloat/android/gradle/wrapper/gradle-wrapper.properties:5",
+        "tool/android/push_test_distributor/settings.gradle.kts:3",
+        "docs/android.md:52"
+      ],
+      "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+      "claim": "gradle-wrapper.properties pins Gradle 9.5.0 by URL only, with no distributionSha256Sum, so the wrapper runs whatever distribution it downloads; dependency verification does not cover the distribution. tool/android/push_test_distributor is its own Gradle root (`gradlew -p`) with no gradle/verification-metadata.xml, so the Android Gradle plugin and its jars are fetched unchecked. docs/android.md says Gradle checks every file it downloads, which holds only for the app's own build.",
+      "scenario": "On a fresh build host, build the test distributor as docs/android.md instructs, or let the wrapper fetch its distribution for the first time. A file substituted by a compromised mirror, proxy or cache runs in the build JVM with no verification failure.",
+      "evidence": "read",
+      "evidence_note": "verification-metadata.xml exists only under apps/bloat/android/gradle; gradle-wrapper.properties has no checksum; the distributor directory has no gradle/ folder. Not run. Tracker: F217 covers missing host entries, not these gaps.",
+      "verification": {
+        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read by a second, independent reviewer told to refute it",
+        "note": "gradle-wrapper.properties:5 has only distributionUrl; Gradle treats distribution checksum checking as opt-in through distributionSha256Sum. tool/android/push_test_distributor is its own root with no gradle/ folder, so AGP and its dependencies resolve without verification. docs/android.md:52-54 states the check without that caveat. P3 tooling. Not covered by F217."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
+          "note": "Found by the Apple and Android native code reviewer."
         }
       ]
     }
