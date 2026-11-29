@@ -117,8 +117,9 @@ each library in an APK or app bundle against the lock. 32-bit Android ABIs are n
 targets, because the C ABI is 64-bit only. dnix builds Android on x86_64 Linux,
 WSL2 and Apple Silicon macOS, but not on ARM64 Linux, which has no NDK. The
 NDK's build accepts Google's Android SDK license inside dnix's Nix
-configuration. Android builds on Apple Silicon follow dnix's documentation
-and have not been run for Bloat. On Android the TLS verifier also needs its
+configuration. On Apple Silicon both Android libraries were built from
+source on 2026-11-29, for release APKs of both flavours, and are byte for
+byte the entries the Windows host built through WSL. On Android the TLS verifier also needs its
 Kotlin component, which is vendored unchanged with provenance and
 verification steps in
 [`android/vendor`](../packages/bloat_matrix/android/vendor/README.md), and the
