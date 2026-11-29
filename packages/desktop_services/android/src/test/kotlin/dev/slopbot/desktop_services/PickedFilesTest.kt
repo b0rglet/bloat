@@ -67,6 +67,36 @@ class PickedFilesTest {
     }
 
     @Test
+    fun longStreamsStopAtTheLimitWithoutLeavingACopy() {
+        val bytes = Random(3).nextBytes(5000)
+        val exact = PickedFile.snapshot("pipe.bin", "application/octet-stream", ByteArrayInputStream(bytes), directory, 5000)
+        assertEquals(5000, exact.size)
+        exact.close()
+        val error = assertFailsWith<FileFailure> {
+            PickedFile.snapshot("pipe.bin", "application/octet-stream", ByteArrayInputStream(bytes), directory, 4999)
+        }
+        assertEquals("invalidInput", error.code)
+        assertEquals("The selected file is too large.", error.message)
+        assertTrue(directory.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun aCopyMustLeaveTheReserveFree() {
+        val error = assertFailsWith<FileFailure> {
+            PickedFile.snapshot(
+                "pipe.bin",
+                "application/octet-stream",
+                ByteArrayInputStream(ByteArray(10)),
+                directory,
+                reserve = directory.usableSpace + (1L shl 30),
+            )
+        }
+        assertEquals("invalidInput", error.code)
+        assertEquals("There is not enough free space to open the selected file.", error.message)
+        assertTrue(directory.listFiles()!!.isEmpty())
+    }
+
+    @Test
     fun emptyStreamsAreRejectedWithoutLeavingACopy() {
         val error = assertFailsWith<FileFailure> {
             PickedFile.snapshot("empty", "text/plain", ByteArrayInputStream(ByteArray(0)), directory)

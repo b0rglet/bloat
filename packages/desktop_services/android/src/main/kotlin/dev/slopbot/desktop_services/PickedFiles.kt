@@ -43,15 +43,47 @@ internal class PickedFile(
     }
 
     companion object {
+        /** The most of a stream that is copied, as much as Bloat saves of an attachment. */
+        const val MAX_SNAPSHOT_BYTES = 4L * 1024 * 1024 * 1024
+
+        /** The free space a copy must leave on the device. */
+        const val SNAPSHOT_RESERVE = 512L * 1024 * 1024
+
         /**
          * Copies a stream that cannot seek, such as a provider's pipe, into a
-         * private file that is deleted when the selection closes.
+         * private file that is deleted when the selection closes. Its size is
+         * unknown until it ends, so the copy stops at [maxBytes], or earlier
+         * where it would leave less than [reserve] free.
          */
-        fun snapshot(name: String, mime: String, input: InputStream, directory: File): PickedFile {
+        fun snapshot(
+            name: String,
+            mime: String,
+            input: InputStream,
+            directory: File,
+            maxBytes: Long = MAX_SNAPSHOT_BYTES,
+            reserve: Long = SNAPSHOT_RESERVE,
+        ): PickedFile {
             directory.mkdirs()
+            val space = directory.usableSpace - reserve
+            val failure = if (space < maxBytes) {
+                FileFailure("invalidInput", "There is not enough free space to open the selected file.")
+            } else {
+                FileFailure("invalidInput", "The selected file is too large.")
+            }
+            val limit = minOf(maxBytes, space)
             val file = File.createTempFile("selected-", ".part", directory)
             try {
-                file.outputStream().use { output -> input.copyTo(output) }
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        if (copied > limit) throw failure
+                        output.write(buffer, 0, count)
+                    }
+                }
                 val access = RandomAccessFile(file, "r")
                 val size = access.length()
                 if (size <= 0) {
