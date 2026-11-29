@@ -31,12 +31,16 @@ String? wslDistribution(Object? value) {
   return value.trim();
 }
 
+/// Builds [target] in WSL and copies its library to [destination]. With
+/// [symbols], it also copies the unstripped library an Android output keeps
+/// in symbols/, and fails if the output has none.
 Future<File> buildWithWsl({
   required Directory source,
   required String target,
   required File destination,
   required bool rebuild,
   Object? distribution,
+  File? symbols,
   WslCommandRunner runCommand = _runCommand,
 }) async {
   final library = wslTargets[target];
@@ -47,10 +51,11 @@ Future<File> buildWithWsl({
     );
   }
   final selected = wslDistribution(distribution);
-  if (await destination.exists()) {
+  if (await destination.exists() || (await symbols?.exists() ?? false)) {
     throw const NativeBuildFailure('WSL requires a fresh build output path.');
   }
   await destination.parent.create(recursive: true);
+  await symbols?.parent.create(recursive: true);
   final arguments = [
     if (selected != null) ...['--distribution', selected],
     '--cd',
@@ -65,6 +70,7 @@ Future<File> buildWithWsl({
     target,
     rebuild ? 'rebuild' : 'build',
     library,
+    if (symbols != null) symbols.absolute.path,
   ];
   final int code;
   try {
@@ -82,10 +88,12 @@ Future<File> buildWithWsl({
       'Select a distribution with the bloat_matrix wsl_distribution hook setting.',
     );
   }
-  if (!await destination.exists() || await destination.length() == 0) {
-    throw const NativeBuildFailure(
-      'WSL did not produce the requested library.',
-    );
+  for (final file in [destination, ?symbols]) {
+    if (!await file.exists() || await file.length() == 0) {
+      throw const NativeBuildFailure(
+        'WSL did not produce the requested library.',
+      );
+    }
   }
   // The caller must compare these bytes with dnix.lock before bundling them.
   return destination;
@@ -149,8 +157,15 @@ if [ "$4" = rebuild ]; then
   nix --option builders '' --extra-experimental-features 'nix-command flakes' \
     build "path:.#$3" --no-update-lock-file --no-link --rebuild
 fi
-temporary=$(mktemp "${destination}.pending-XXXXXX")
-cat -- "$store/lib/$5" > "$temporary"
-mv -f -- "$temporary" "$destination"
-temporary=''
+copy() {
+  temporary=$(mktemp "$2.pending-XXXXXX")
+  cat -- "$1" > "$temporary"
+  mv -f -- "$temporary" "$2"
+  temporary=''
+}
+# Android outputs keep the unstripped library beside the stripped one.
+if [ "$#" -ge 6 ]; then
+  copy "$store/symbols/$5" "$(wslpath -a -u "$6")"
+fi
+copy "$store/lib/$5" "$destination"
 ''';

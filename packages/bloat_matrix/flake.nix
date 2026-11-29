@@ -4,15 +4,17 @@
   outputs = { self, dnix, ... }:
     let
       project = dnix.lib.package { src = self; config = ./dnix.json; };
-      windows = "x86_64-pc-windows-msvc";
+      windows = [ "x86_64-pc-windows-msvc" "aarch64-pc-windows-msvc" ];
+      android = [ "aarch64-linux-android" "x86_64-linux-android" ];
     in project // {
-      packages = builtins.mapAttrs (_: packages:
+      packages = builtins.mapAttrs (system: packages:
         let
-          win64 = packages.${windows}.overrideAttrs (old: {
+          pkgs = dnix.inputs.nixpkgs.legacyPackages.${system};
+          ordered = target: packages.${target}.overrideAttrs (old: {
             # Rust can emit its shared panic type descriptor in different
             # COFF objects. Give its data section a stable position in the DLL.
             preBuild = (old.preBuild or "") + ''
-              libdir=$(rustc --target ${windows} --print target-libdir)
+              libdir=$(rustc --target ${target} --print target-libdir)
               order="$TMPDIR/panic-type-order"
               llvm-nm --defined-only --just-symbol-name "$libdir"/libstd-*.rlib \
                 | awk '/___rust_panic_type_info$/' | sort -u > "$order"
@@ -20,16 +22,36 @@
               export _LINK_="/order:@$order"
             '';
           });
+          stripped = target: packages.${target}.overrideAttrs (old: {
+            # Android packaging strips the symbol tables. Strip here instead,
+            # with the LLVM of dnix's own toolchain, so that the locked library
+            # is the one an APK ships, and keep the unstripped library, whose
+            # allocated sections are identical, for symbolizing crashes.
+            nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.llvmPackages_23.llvm ];
+            postInstall = (old.postInstall or "") + ''
+              mkdir -p "$out/symbols"
+              cp "$out/lib/libbloat_core.so" "$out/symbols/libbloat_core.so"
+              llvm-strip --strip-unneeded "$out/lib/libbloat_core.so"
+            '';
+          });
+          overrides = builtins.listToAttrs (
+            map (target: { name = target; value = ordered target; }) windows
+            ++ map (target: { name = target; value = stripped target; }) android
+          );
+          replaced = builtins.attrNames overrides;
           all = packages.all.overrideAttrs (old: {
-            # Keep dnix's aggregate build and replace its dependency as well
-            # as the path it copies, so it only compiles this DLL once.
+            # Keep dnix's aggregate build and replace its dependencies as well
+            # as the paths it copies, so it compiles each library once.
             buildCommand = builtins.appendContext (builtins.replaceStrings
-              [ (toString packages.${windows}) ] [ (toString win64) ]
+              (map (target: toString packages.${target}) replaced)
+              (map (target: toString overrides.${target}) replaced)
               (builtins.unsafeDiscardStringContext old.buildCommand))
               (builtins.removeAttrs (builtins.getContext old.buildCommand)
-                (builtins.attrNames (builtins.getContext (toString packages.${windows}))));
+                (builtins.concatMap
+                  (target: builtins.attrNames (builtins.getContext (toString packages.${target})))
+                  replaced));
           });
-        in packages // { ${windows} = win64; inherit all; default = all; }
+        in packages // overrides // { inherit all; default = all; }
       ) project.packages;
     };
 }

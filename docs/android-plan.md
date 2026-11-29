@@ -77,10 +77,12 @@ merge that rebuilt every native target ([iOS guide](ios.md),
   the NDK inside the Nix build (`android_sdk.accept_license` in its
   `nix/lib.nix`); the owner should know that this licence is part of the
   build.
-- **Packaging could change the library.** Gradle may strip the `.so` after
-  the hook has checked its hash, and Play requires 16 KB page alignment for
-  Android 15 devices. NDK r28 is believed to align to 16 KB by default
-  (**unverified**). Both need a check of the library as it sits in the APK.
+- **Packaging could change the library.** Gradle stripped the `.so` after
+  the hook had checked its hash (F202). The flake now strips it before it is
+  hashed, Gradle keeps it as it is, and `tool/audit_android_apk.dart` checks
+  the library in the APK against `dnix.lock`. Play requires 16 KB page
+  alignment for Android 15 devices; the libraries' load segments are aligned
+  to 16 KB (see Phase 1).
 - **Process-wide Rust state.** The runtime and handle table are static
   ([`ffi.rs:61-79`](../packages/bloat_matrix/rust/src/ffi.rs)). That is fine
   for one Flutter engine; a second engine for background push would share
@@ -187,10 +189,10 @@ x86_64 emulator): phase 1 is done.
   toolchain downloads; the rebuilds took 31 minutes (arm64) and 20 minutes
   (x86_64).
 - Both align every load segment to 16 KB, need only `libc`, `libm` and
-  `libdl`, and carry no debug sections. They keep their symbol tables, so
-  they are about 117 MB (arm64) and 122 MB (x86_64) uncompressed; Gradle
-  must not strip them after the hash check, or the packaging audit has to
-  check the stripped bytes. They have no `DT_SONAME`; whether Android's
+  `libdl`, and carry no debug sections. With their symbol tables they were
+  about 117 MB (arm64) and 122 MB (x86_64) uncompressed. Since F202 the
+  flake strips them and locks the unstripped copy separately for
+  symbolizing crashes. They have no `DT_SONAME`; whether Android's
   loader warns about that when Kotlin loads the library by name is
   **unverified**.
 - The licence generator now skips build-script dependencies that only the

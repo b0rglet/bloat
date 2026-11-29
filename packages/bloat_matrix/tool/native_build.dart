@@ -62,6 +62,20 @@ String libraryName(String target) => target.contains('apple')
     : target.contains('windows')
     ? 'bloat_core.dll'
     : 'libbloat_core.so';
+
+/// The flake strips each Android library before it is hashed, so the locked
+/// bytes are the ones an APK ships, and keeps the unstripped library, whose
+/// allocated sections are the same, under symbols/ for symbolizing crashes.
+/// dnix.lock records both.
+bool hasSymbols(String target) => target.endsWith('-linux-android');
+
+String symbolsKey(String target) => '$target/symbols/${libraryName(target)}';
+
+/// Where a build that left its library in lib/ left the unstripped copy.
+File symbolsBeside(File library) => File(
+  '${library.parent.parent.path}/symbols/${library.uri.pathSegments.last}',
+);
+
 Map<String, dynamic> readNativeJson(File file) {
   if (!file.existsSync()) {
     throw NativeBuildFailure(
@@ -290,7 +304,8 @@ Future<File> buildSource(
     if (rebuild) await nix([...arguments, '--rebuild'], root);
     artifact = File('$store/lib/${libraryName(target)}');
   }
-  if (!artifact.existsSync()) {
+  if (!artifact.existsSync() ||
+      (hasSymbols(target) && !symbolsBeside(artifact).existsSync())) {
     await releaseSourceBuild(artifact);
     throw const NativeBuildFailure(
       'dnix did not produce the requested native library.',
@@ -305,6 +320,7 @@ typedef WslBuilder = Future<File> Function({
   required File destination,
   required bool rebuild,
   Object? distribution,
+  File? symbols,
 });
 
 // Windows attempt directories that still hold a built library, by library path.
@@ -312,8 +328,9 @@ final _wslAttempts = <String, Directory>{};
 
 /// The Windows half of [buildSource]: WSL builds a snapshot of the tracked
 /// sources in a private directory under [output]. A failed build removes that
-/// directory. A successful one keeps only the library there until the caller
-/// has read it and calls [releaseSourceBuild]; each copy is about 90 MB.
+/// directory. A successful one keeps only the library in lib/, and an Android
+/// build its unstripped copy in symbols/, until the caller has read them and
+/// calls [releaseSourceBuild]; each library is about 90 MB.
 Future<File> buildSnapshotWithWsl(
   Directory root,
   String target,
@@ -328,12 +345,14 @@ Future<File> buildSnapshotWithWsl(
   var kept = false;
   try {
     await writeNativeSourceSnapshot(root, snapshot);
+    final library = File('${attempt.path}/lib/${libraryName(target)}');
     final artifact = await build(
       source: snapshot,
       target: target,
-      destination: File('${attempt.path}/${libraryName(target)}'),
+      destination: library,
       rebuild: rebuild,
       distribution: wslDistributionName,
+      symbols: hasSymbols(target) ? symbolsBeside(library) : null,
     );
     if (await snapshot.exists()) await snapshot.delete(recursive: true);
     _wslAttempts[artifact.absolute.path] = attempt;
@@ -371,11 +390,16 @@ Future<void> _discardAttempt(Directory attempt) async {
   }
 }
 
+/// Builds [target] from source, or reuses a checked local build, and copies the
+/// library into output/verified/target/ once its hash matches dnix.lock. An
+/// Android source build must also reproduce the locked unstripped library;
+/// with [symbols] that copy goes to verified/target/symbols/ as well.
 Future<File> buildVerified(
   Directory root,
   String target,
   Directory output, {
   bool rebuild = false,
+  bool symbols = false,
   Object? wslDistributionName,
   NativeSourceBuilder sourceBuilder = buildSource,
 }) async {
@@ -388,7 +412,8 @@ Future<File> buildVerified(
     );
   }
   final key = '$target/${libraryName(target)}', expected = files[key];
-  if (expected is! String) {
+  final expectedSymbols = hasSymbols(target) ? files[symbolsKey(target)] : '';
+  if (expected is! String || expectedSymbols is! String) {
     throw NativeBuildFailure(
       'No verified native hash for $target. Run dart tool/update_native_lock.dart $target in packages/bloat_matrix.',
     );
@@ -414,15 +439,27 @@ Future<File> buildVerified(
   await cache.create(recursive: true);
   final guard = await File('${cache.path}/build.lock')
       .open(mode: FileMode.append);
-  final cached = File('${cache.path}/${libraryName(target)}');
+  final cached = File('${cache.path}/lib/${libraryName(target)}');
+  final cachedSymbols = symbolsBeside(cached);
   late final List<int> bytes;
+  List<int>? symbolBytes;
   try {
     await guard.lock(FileLock.blockingExclusive);
     final previous = cached.existsSync() ? await cached.readAsBytes() : null;
+    // The build hook ships only the library. Symbols were checked when the
+    // cache was filled; a caller that asks for them rechecks them here.
+    final previousSymbols = !symbols || !hasSymbols(target)
+        ? null
+        : cachedSymbols.existsSync()
+        ? await cachedSymbols.readAsBytes()
+        : const <int>[];
     if (!rebuild &&
         previous != null &&
-        sha256.convert(previous).toString() == expected) {
+        sha256.convert(previous).toString() == expected &&
+        (previousSymbols == null ||
+            sha256.convert(previousSymbols).toString() == expectedSymbols)) {
       bytes = previous;
+      symbolBytes = previousSymbols;
     } else {
       final built = await sourceBuilder(
         root,
@@ -433,15 +470,36 @@ Future<File> buildVerified(
       );
       try {
         bytes = await built.readAsBytes();
+        if (hasSymbols(target)) {
+          final unstripped = symbolsBeside(built);
+          if (!unstripped.existsSync()) {
+            throw NativeBuildFailure(
+              'The source build of $target has no unstripped library.',
+            );
+          }
+          symbolBytes = await unstripped.readAsBytes();
+        }
       } finally {
         await releaseSourceBuild(built);
       }
-      if (sha256.convert(bytes).toString() != expected) {
-        throw NativeBuildFailure(
-          'Native reproducibility check failed for $key. Rebuild independently and update dnix.lock deliberately.',
-        );
+      for (final (name, actual, hash) in [
+        (key, bytes, expected),
+        if (symbolBytes != null)
+          (symbolsKey(target), symbolBytes, expectedSymbols),
+      ]) {
+        if (sha256.convert(actual).toString() != hash) {
+          throw NativeBuildFailure(
+            'Native reproducibility check failed for $name. Rebuild independently and update dnix.lock deliberately.',
+          );
+        }
       }
+      await cached.parent.create(recursive: true);
       await cached.writeAsBytes(bytes, flush: true);
+      if (symbolBytes != null) {
+        await cachedSymbols.parent.create(recursive: true);
+        await cachedSymbols.writeAsBytes(symbolBytes, flush: true);
+      }
+      if (!symbols) symbolBytes = null;
     }
   } finally {
     await guard.close();
@@ -451,5 +509,12 @@ Future<File> buildVerified(
   );
   await destination.parent.create(recursive: true);
   await destination.writeAsBytes(bytes, flush: true);
+  if (symbolBytes != null) {
+    final unstripped = File(
+      '${destination.parent.path}/symbols/${libraryName(target)}',
+    );
+    await unstripped.parent.create(recursive: true);
+    await unstripped.writeAsBytes(symbolBytes, flush: true);
+  }
   return destination;
 }

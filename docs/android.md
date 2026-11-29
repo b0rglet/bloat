@@ -33,6 +33,19 @@ target.
 fvm flutter run --flavor unifiedpush
 ```
 
+The native library is already stripped by its Nix build and hashed in
+`packages/bloat_matrix/dnix.lock`, and the Gradle build packages it
+unchanged (`keepDebugSymbols`). To check a built APK or app bundle, run this
+from the repository root; it fails if a library differs from the lock:
+
+```sh
+dart tool/audit_android_apk.dart \
+  apps/bloat/build/app/outputs/flutter-apk/app-unifiedpush-release.apk
+```
+
+The unstripped library, for symbolizing a native crash, is described in
+[the native build guide](native-ffi.md#source-only-dnix).
+
 Both flavours use the application ID `dev.slopbot.bloat` and must be signed
 with the same key, so either can update the other and keep its accounts.
 

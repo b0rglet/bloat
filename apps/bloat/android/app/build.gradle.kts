@@ -64,6 +64,15 @@ android {
         }
     }
 
+    // The Matrix library is stripped in its Nix build and hashed in dnix.lock.
+    // Packaging must not strip it again, so the APK holds the checked bytes;
+    // `dart tool/audit_android_apk.dart` compares them with the lock.
+    packaging {
+        jniLibs {
+            keepDebugSymbols += "**/libbloat_core.so"
+        }
+    }
+
     // How background notifications arrive (docs/android-plan.md, decision 3).
     // Build, run and test with `--flavor fcm` or `--flavor unifiedpush`.
     flavorDimensions += "push"

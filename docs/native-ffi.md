@@ -86,8 +86,10 @@ A hash verifies byte reproducibility against this project's reference; it is
 not a signature or a
 claim that the entire Flutter application is reproducible.
 
-For Windows x64, the flake gives the Rust panic type descriptor a fixed place
-in the DLL. Otherwise it can move between compilations and change the hash.
+For both Windows targets, the flake gives the Rust panic type descriptor a
+fixed place in the DLL. Otherwise it can move between compilations and change
+the hash; Windows ARM64 failed its rebuild this way until it had the same
+ordering as x64 (F205).
 
 Source builds require Nix on Linux or an Apple Silicon Mac, or Nix in WSL2 on
 a Windows development host. Apple targets also require the exact configured
@@ -99,7 +101,19 @@ without a reference hash fail before compilation.
 Android ARM64 and x86_64 map to `aarch64-linux-android` and
 `x86_64-linux-android` `.so` hashes. dnix links them with its pinned NDK at the
 API level in `floors.android` of `dnix.json`, and the hook refuses an
-application whose `minSdkVersion` is lower. 32-bit Android ABIs are not
+application whose `minSdkVersion` is lower. Android packaging would strip
+the symbol tables from a library it bundles, so the flake strips each Android
+library itself, with `llvm-strip --strip-unneeded` from the LLVM of dnix's
+pinned nixpkgs, and the locked `<target>/libbloat_core.so` is the file an APK
+ships. The output also keeps the unstripped library, whose loaded sections are
+identical, as `symbols/libbloat_core.so` for symbolizing crash addresses, and
+`dnix.lock` holds its hash as `<target>/symbols/libbloat_core.so`. A source
+build must reproduce both. The hook bundles only the stripped library;
+`verify_native.dart` leaves both in
+`.dart_tool/dnix-verify/verified/<target>/`. The app's Gradle build keeps the
+library's symbols, so packaging does not change it again, and
+`dart tool/audit_android_apk.dart PACKAGE...` from the repository root checks
+each library in an APK or app bundle against the lock. 32-bit Android ABIs are not
 targets, because the C ABI is 64-bit only. dnix builds Android on x86_64 Linux,
 WSL2 and Apple Silicon macOS, but not on ARM64 Linux, which has no NDK. The
 NDK's build accepts Google's Android SDK license inside dnix's Nix

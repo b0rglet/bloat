@@ -39,4 +39,6 @@ exec dart test --reporter expanded \
   tool/test_windows_package.dart \
   tool/test_linux_package.dart \
   tool/test_windows_validation.dart \
+  tool/test_android_integration_test.dart \
+  tool/test_audit_android_apk.dart \
   packages/bloat_matrix/tool/test_audit_bundle.dart

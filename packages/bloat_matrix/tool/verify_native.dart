@@ -25,7 +25,13 @@ Future<void> main(List<String> args) async {
     target,
     Directory('${root.path}/.dart_tool/dnix-verify'),
     rebuild: true,
+    symbols: true,
     wslDistributionName: args.length == 3 ? args[2] : null,
   );
-  stdout.writeln('Independent source build matches dnix.lock for $target.');
+  stdout.writeln(
+    hasSymbols(target)
+        ? 'Independent source build matches dnix.lock for $target and its '
+              'unstripped library.'
+        : 'Independent source build matches dnix.lock for $target.',
+  );
 }

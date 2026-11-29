@@ -44,14 +44,19 @@ List<String> nativeLicenseTargets(Map<String, dynamic> lock) {
   for (final key in (files as Map).keys) {
     _require(key is String, 'Invalid native lock artifact path.');
     final parts = (key as String).split('/');
+    // Android entries also lock the unstripped library kept for symbols.
     _require(
-      parts.length == 2 &&
-          RegExp(r'^[a-z0-9_-]+$').hasMatch(parts.first) &&
-          {
-            'libbloat_core.dylib',
-            'libbloat_core.so',
-            'bloat_core.dll',
-          }.contains(parts.last),
+      RegExp(r'^[a-z0-9_-]+$').hasMatch(parts.first) &&
+          ((parts.length == 2 &&
+                  {
+                    'libbloat_core.dylib',
+                    'libbloat_core.so',
+                    'bloat_core.dll',
+                  }.contains(parts.last)) ||
+              (parts.length == 3 &&
+                  parts.first.endsWith('-linux-android') &&
+                  parts[1] == 'symbols' &&
+                  parts.last == 'libbloat_core.so')),
       'Invalid native lock artifact path.',
     );
     targets.add(parts.first);

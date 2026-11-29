@@ -23,12 +23,16 @@ void main() {
     ('x86_64-linux-android', 'libbloat_core.so'),
   ]) {
     test('$target passes paths and distribution as data', () async {
+      final symbols = target.contains('android')
+          ? File('${root.path}/symbols space/$library')
+          : null;
       final result = await buildWithWsl(
         source: source,
         target: target,
         destination: output,
         rebuild: true,
         distribution: ' Ubuntu Test ',
+        symbols: symbols,
         runCommand: (executable, arguments) async {
           expect(executable, 'wsl.exe');
           expect(arguments.take(2), ['--distribution', 'Ubuntu Test']);
@@ -41,14 +45,47 @@ void main() {
             target,
             'rebuild',
             library,
+            ?symbols?.path,
           ]);
           await output.writeAsBytes([77, 90, 0, 255]);
+          await symbols?.writeAsBytes([127, 69, 76, 70]);
           return 0;
         },
       );
       expect(await result.readAsBytes(), [77, 90, 0, 255]);
     });
   }
+
+  test('a build asked for symbols fails without them', () async {
+    final symbols = File('${root.path}/symbols/libbloat_core.so');
+    await expectLater(
+      buildWithWsl(
+        source: source,
+        target: 'aarch64-linux-android',
+        destination: output,
+        rebuild: false,
+        symbols: symbols,
+        runCommand: (_, _) async {
+          await output.writeAsBytes([127, 69, 76, 70]);
+          return 0;
+        },
+      ),
+      throwsA(isA<NativeBuildFailure>()),
+    );
+    await output.delete();
+    await symbols.writeAsString('stale');
+    await expectLater(
+      buildWithWsl(
+        source: source,
+        target: 'aarch64-linux-android',
+        destination: output,
+        rebuild: false,
+        symbols: symbols,
+        runCommand: (_, _) async => fail('unexpected process'),
+      ),
+      throwsA(isA<NativeBuildFailure>()),
+    );
+  });
 
   test(
     'invalid configuration and unsupported targets never start WSL',
@@ -127,6 +164,10 @@ void main() {
           .writeAsBytes([0, 10, 13, 127, 128, 255]);
       await File('${store.path}/libbloat_core.so')
           .writeAsBytes([127, 69, 76, 70, 2]);
+      final storeSymbols = await Directory('${store.parent.path}/symbols')
+          .create();
+      await File('${storeSymbols.path}/libbloat_core.so')
+          .writeAsBytes([127, 69, 76, 70, 2, 0, 1]);
       await File('${source.path}/flake.lock').writeAsString('locked');
       await File('${source.path}/executable').writeAsString('fixture');
       await File('${source.path}/.bloat-executables')
@@ -186,15 +227,33 @@ printf '%s\n' "$BLOAT_STORE"
       expect(args.where((a) => a == 'builders'), hasLength(2));
       expect(args, contains('--rebuild'));
       expect(await temporary.list().isEmpty, isTrue);
-      final android = File('${root.path}/android/libbloat_core.so');
+      final android = File('${root.path}/android/lib/libbloat_core.so');
+      final symbols = File('${root.path}/android/symbols/libbloat_core.so');
       await buildWithWsl(
         source: source,
         target: 'aarch64-linux-android',
         destination: android,
         rebuild: false,
+        symbols: symbols,
         runCommand: (_, args) => run(false, args),
       );
       expect(await android.readAsBytes(), [127, 69, 76, 70, 2]);
+      expect(await symbols.readAsBytes(), [127, 69, 76, 70, 2, 0, 1]);
+      // An output without symbols/ fails the build when they were asked for.
+      final missing = File('${root.path}/missing/symbols/bloat_core.dll');
+      await expectLater(
+        buildWithWsl(
+          source: source,
+          target: 'aarch64-pc-windows-msvc',
+          destination: File('${root.path}/missing/lib/bloat_core.dll'),
+          rebuild: false,
+          symbols: missing,
+          runCommand: (_, args) => run(false, args),
+        ),
+        throwsA(isA<NativeBuildFailure>()),
+      );
+      expect(await missing.exists(), isFalse);
+      expect(await temporary.list().isEmpty, isTrue);
       expect(
         await argumentsLog.readAsLines(),
         contains('path:.#aarch64-linux-android'),

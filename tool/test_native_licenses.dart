@@ -247,10 +247,13 @@ void main() {
           'x86_64-pc-windows-msvc/bloat_core.dll': 'fixture',
           'aarch64-apple-darwin/libbloat_core.dylib': 'fixture',
           'aarch64-pc-windows-msvc/bloat_core.dll': 'fixture',
+          'aarch64-linux-android/libbloat_core.so': 'fixture',
+          'aarch64-linux-android/symbols/libbloat_core.so': 'fixture',
         },
       }),
       [
         'aarch64-apple-darwin',
+        'aarch64-linux-android',
         'aarch64-pc-windows-msvc',
         'x86_64-pc-windows-msvc',
       ],
@@ -260,6 +263,8 @@ void main() {
       <String, String>{},
       {'../bloat_core.dll': 'fixture'},
       {'x86_64-pc-windows-msvc/nested/bloat_core.dll': 'fixture'},
+      {'x86_64-pc-windows-msvc/symbols/bloat_core.dll': 'fixture'},
+      {'aarch64-linux-android/nested/libbloat_core.so': 'fixture'},
     ]) {
       expect(
         () => nativeLicenseTargets({'files': files}),

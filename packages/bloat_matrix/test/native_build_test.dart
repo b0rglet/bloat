@@ -263,6 +263,107 @@ void main() {
     },
   );
 
+  test('an Android build must reproduce both locked files', () async {
+    for (final name in [
+      'dnix.json',
+      'flake.nix',
+      'flake.lock',
+      'rust/src/lib.rs',
+    ]) {
+      File('${root.path}/$name')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('fixture');
+    }
+    const target = 'aarch64-linux-android';
+    const library = [127, 69, 76, 70, 1], unstripped = [127, 69, 76, 70, 1, 2];
+    void lock(Map<String, String> files) => File('${root.path}/dnix.lock')
+        .writeAsStringSync(
+          jsonEncode({'release': releaseId(files), 'files': files}),
+        );
+    final libraryHash = sha256.convert(library).toString();
+    lock({
+      '$target/libbloat_core.so': libraryHash,
+      symbolsKey(target): sha256.convert(unstripped).toString(),
+    });
+    List<int>? symbols = unstripped;
+    var builds = 0;
+    Future<File> builder(
+      Directory root,
+      String target,
+      Directory output, {
+      bool rebuild = false,
+      Object? wslDistributionName,
+    }) async {
+      builds++;
+      final built = File('${root.path}/build$builds/lib/libbloat_core.so');
+      await built.create(recursive: true);
+      await built.writeAsBytes(library);
+      if (symbols case final bytes?) {
+        final copy = symbolsBeside(built);
+        await copy.create(recursive: true);
+        await copy.writeAsBytes(bytes);
+      }
+      return built;
+    }
+
+    final output = Directory('${root.path}/out');
+    final shipped = await buildVerified(
+      root,
+      target,
+      output,
+      sourceBuilder: builder,
+    );
+    expect(await shipped.readAsBytes(), library);
+    expect(
+      File('${shipped.parent.path}/symbols/libbloat_core.so').existsSync(),
+      isFalse,
+      reason: 'the build hook ships only the library',
+    );
+    final checked = await buildVerified(
+      root,
+      target,
+      output,
+      symbols: true,
+      sourceBuilder: builder,
+    );
+    expect(builds, 1, reason: 'the cache holds both checked files');
+    expect(
+      await File('${checked.parent.path}/symbols/libbloat_core.so')
+          .readAsBytes(),
+      unstripped,
+    );
+    for (final wrong in [
+      [0],
+      null,
+    ]) {
+      symbols = wrong;
+      await expectLater(
+        buildVerified(
+          root,
+          target,
+          output,
+          rebuild: true,
+          sourceBuilder: builder,
+        ),
+        throwsA(isA<NativeBuildFailure>()),
+        reason: 'unstripped library: $wrong',
+      );
+    }
+    // Without the unstripped hash the lock cannot verify an Android build.
+    lock({'$target/libbloat_core.so': libraryHash});
+    await expectLater(
+      buildVerified(root, target, output, sourceBuilder: builder),
+      throwsA(
+        isA<NativeBuildFailure>().having(
+          (e) => e.message,
+          'message',
+          contains('No verified native hash'),
+        ),
+      ),
+    );
+    expect(builds, 3);
+  });
+
   test(
     'SDK patch and header sources are covered by the native input fingerprint',
     () {

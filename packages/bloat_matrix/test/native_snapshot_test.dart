@@ -182,40 +182,64 @@ void main() {
       entry.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
   ];
 
-  Future<File> wslBuild(Directory output, {WslBuilder? build}) =>
-      buildSnapshotWithWsl(
-        package,
-        'x86_64-pc-windows-msvc',
-        output,
-        build:
-            build ??
-            ({
-              required source,
-              required target,
-              required destination,
-              required rebuild,
-              distribution,
-            }) async {
-              expect(
-                await File('${source.path}/rust/src/lib.rs').readAsString(),
-                'tracked rust/src/lib.rs\n',
-              );
-              return destination.writeAsBytes([77, 90, 64]);
-            },
-      );
+  Future<File> wslBuild(
+    Directory output, {
+    WslBuilder? build,
+    String target = 'x86_64-pc-windows-msvc',
+  }) => buildSnapshotWithWsl(
+    package,
+    target,
+    output,
+    build:
+        build ??
+        ({
+          required source,
+          required target,
+          required destination,
+          required rebuild,
+          distribution,
+          symbols,
+        }) async {
+          expect(
+            await File('${source.path}/rust/src/lib.rs').readAsString(),
+            'tracked rust/src/lib.rs\n',
+          );
+          if (symbols != null) {
+            await symbols.create(recursive: true);
+            await symbols.writeAsBytes([127, 69, 76, 70, 1]);
+          }
+          await destination.create(recursive: true);
+          return destination.writeAsBytes([77, 90, 64]);
+        },
+  );
 
   test(
     'a Windows source build keeps only its library until it is released',
     () async {
       final output = Directory('${temporary.path}/build output');
       final built = await wslBuild(output);
-      final attempt = built.parent;
+      final attempt = built.parent.parent;
       expect(names(output), [startsWith('wsl-')]);
-      expect(names(attempt), ['bloat_core.dll']);
+      expect(names(attempt), ['lib']);
+      expect(names(built.parent), ['bloat_core.dll']);
       expect(await built.readAsBytes(), [77, 90, 64]);
       await releaseSourceBuild(built);
       expect(output.listSync(), isEmpty);
       await releaseSourceBuild(built);
+    },
+  );
+
+  test(
+    'an Android source build keeps its unstripped library beside it',
+    () async {
+      final output = Directory('${temporary.path}/build output');
+      final built = await wslBuild(output, target: 'aarch64-linux-android');
+      final attempt = built.parent.parent;
+      expect(names(attempt)..sort(), ['lib', 'symbols']);
+      expect(built.path, endsWith('libbloat_core.so'));
+      expect(await symbolsBeside(built).readAsBytes(), [127, 69, 76, 70, 1]);
+      await releaseSourceBuild(built);
+      expect(output.listSync(), isEmpty);
     },
   );
 
@@ -231,7 +255,9 @@ void main() {
               required destination,
               required rebuild,
               distribution,
+              symbols,
             }) async {
+              await destination.create(recursive: true);
               await destination.writeAsBytes([0]);
               throw const NativeBuildFailure('synthetic WSL failure');
             },

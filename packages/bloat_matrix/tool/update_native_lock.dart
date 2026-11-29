@@ -27,6 +27,11 @@ Future<void> main(List<String> args) async {
       files['$target/${libraryName(target)}'] = sha256
           .convert(await built.readAsBytes())
           .toString();
+      if (hasSymbols(target)) {
+        files[symbolsKey(target)] = sha256
+            .convert(await symbolsBeside(built).readAsBytes())
+            .toString();
+      }
     } finally {
       await releaseSourceBuild(built);
     }
