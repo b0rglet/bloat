@@ -4,10 +4,17 @@ Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27
 
 | Disposition | Findings |
 | --- | ---: |
-| Fixed | 195 |
-| Open | 4 |
+| Fixed | 198 |
+| Open | 1 |
 | Withdrawn | 3 |
 | Accepted (will not fix) | 3 |
+
+## Windows-host fixes for F202, F204 and F205 (4cd8507, e43998c)
+
+- **F204, fixed in 4cd8507:** the extra unread message came from Bloat's read state, not the SDK. The SDK raises a room's unread count and moves its latest event in separate updates, and the room list can publish a summary between them. While the open timeline still ended at the old latest event, `read_state.dart` booked the new message as older than the window and counted it again when it arrived. The read state now treats the window's last message as the room's latest when the window continues past the summary, and re-derives an SDK-estimated range when the latest event reaches the window. Three read-state tests replay the traced orders (3 before, 2 after); the app suite passed, and 80 runs of the notification case under load gave 2. No native library changed.
+- **F202, fixed in e43998c:** the flake strips each Android library with `llvm-strip --strip-unneeded` from dnix's own LLVM before it is hashed, so the locked library is the one an APK ships, and keeps the unstripped library under `symbols/` for crash symbolization. `dnix.lock` records both (`<target>/libbloat_core.so` and `<target>/symbols/libbloat_core.so`), and every source build must reproduce both. Gradle keeps the library's symbols, and `tool/audit_android_apk.dart` checks each library in an APK or app bundle against the lock; the `unifiedpush` release APK passes. The unstripped hashes are the previous Android entries, and the stripped libraries are the sizes Gradle's strip produced.
+- **F205, fixed in e43998c:** the panic type descriptor ordering now applies to Windows ARM64 as well as x64. The ordered build equals the existing ARM64 entry, which the first build at 6e71561 happened to produce, and the independent rebuild now matches.
+- **Native lock (F128):** `verify_native.dart` reproduced all four Windows and Android entries, both Android symbols entries included. Only the five Apple and two Linux entries remain, for an Apple Silicon Mac.
 
 ## Windows-host follow-up after the remote merge (e12fc21)
 
@@ -432,10 +439,10 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F199 | The markup budget's parse-time tests failed on slower or busier test runs | Fixed | The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. Both keep only a coarse 5 s bound against a parser that turns super-linear (Rust in e14008c, Dart in 3e7eaa2). Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests and the app suite passes in the validator on Windows. |
 | F200 | Room search results flicker and jump to the top while older history loads | Fixed | An invalidation while the dialog loads room history refreshes behind the current rows and keeps the scroll position; those rows cannot be opened until the refreshed results replace them, and a failed refresh removes them. The progress row appears only while no results are shown. cached_search_history_refresh_test checks every frame while batches are indexed. Still to test in the running app (see the section on slop/message-quick-actions). [cached_search_dialog.dart](../apps/bloat/lib/features/search/cached_search_dialog.dart#L624) |
 | F201 | The C header still described ABI 37 after ABI 38 | Fixed | The header says v38 and lists the device name and default_payload JSON object for operation 217. The core tests pass on Windows. |
-| F202 | Android release APKs ship stripped copies of the hash-verified native library | Open | Remaining: either keep the library's symbols in the APK (Gradle packaging keepDebugSymbols for libbloat_core.so) or strip it in the source build so that the locked bytes are the shipped bytes, and add a packaging check that the APK's libraries match dnix.lock. |
+| F202 | Android release APKs ship stripped copies of the hash-verified native library | Fixed | The flake strips each Android library before it is hashed and keeps the unstripped one under symbols/; dnix.lock records both and source builds must reproduce both. Gradle keeps the symbols, and tool/audit_android_apk.dart checks an APK's libraries against the lock (e43998c). |
 | F203 | The Android chat test fails at its read receipt since Bloat asks for notification permission | Fixed | tool/android_integration_test.dart runs flutter test and grants POST_NOTIFICATIONS with adb as soon as the app is installed; the manifest's declaration only lets the app ask, and flutter test's install grants nothing. The chat and push tests and docs/android.md use it; android_chat_test passed through it on the emulator. |
-| F204 | A room's unread count can count a message twice after a notification opens it | Open | About one run in 15 under load, room_sync_recovery_test's notification case ends with 3 unread instead of 2: the SDK event cache's recount sees a third countable event. Remaining: find the path that adds the duplicate and fix it in Rust, which needs the lock rebuilt. The test stays as it is. |
-| F205 | The Windows ARM64 native library does not rebuild reproducibly | Open | nix build --rebuild of aarch64-pc-windows-msvc at e12fc21 differs from the first build. flake.nix fixes the Rust panic type descriptor's position only for Windows x64. Remaining: confirm the difference, apply the fix to ARM64, then rebuild and verify its entry. |
+| F204 | A room's unread count can count a message twice after a notification opens it | Fixed | Bloat's read state booked a new message as older than the open window when the room list's summary arrived before its latest event moved, then counted it again. It now treats the window's last message as the latest and re-derives estimated ranges when the latest event arrives (4cd8507). |
+| F205 | The Windows ARM64 native library does not rebuild reproducibly | Fixed | The panic type descriptor ordering now covers Windows ARM64; the ordered build equals the existing entry and the independent rebuild reproduces it (e43998c). |
 
 ## How the older reviews relate
 
