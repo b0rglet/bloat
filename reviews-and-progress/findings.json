@@ -79,7 +79,8 @@
       "Windows-host check of the Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64) at c54e6d5. The full Windows validator passed (11 native fixtures, analysis, app, plugin, tooling, installer, Matrix package, wire interop, Glass, the Release build through a drive letter, packaging and the candidate), both Windows dnix.lock entries matched independent rebuilds, 23 of the 24 Rust commands in tool/check.sh passed natively, all seven SDK patches reconstruct and the licence check passes. F154 was saved through the plugin onto a volume without named streams (the WSL 9P share), and F193's names were checked against Windows 11 build 26300. Reopened F194: CMake's compiler check reaches MSBuild's limit 11 characters before the fixtures, so checkouts of about 82 to 92 characters still failed. New F199: the matrix-sdk-ui markup parse-time test failed on this host. Both were then fixed on this host: F199 in e14008c and 3e7eaa2 (the Dart half failed in the validator's app suite) and F194 in 02594a3. The purple app icon from slop/app-icon was then merged (685f78d) and checked on Windows.",
       "Android merge on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64): slop/android-support merged in db8583b before its lock was complete, as agreed, so each target is built once. 77b4a05 fixes the C header for ABI 38 (F201); 6e71561 builds the Windows x64, Windows ARM64, Android arm64 and Android x86_64 entries once, and F128 is reopened for the Apple and Linux entries and the verification. On Windows: every Rust command in tool/check.sh, analysis, the app suite (1,663), desktop_services, tooling, installer, the Matrix package with wire interop, Glass and its showcase, and the 11 native fixtures pass; the Windows Release build and packaging were not rerun. On Android: both release APKs build, the JVM tests pass, and on the Android 17 x86_64 emulator android_chat_test (with the notification permission granted, F203) and android_services_test pass; the push test was not run. New: F202 (release APKs ship stripped copies of the verified library) and F203.",
       "Windows-host follow-up on slop/project-review-ce2842 (2026-11-28) after merging the remote hover actions and F200 (e12fc21). F203 fixed in 271f00d with tool/android_integration_test.dart. room_sync_recovery_test's notification case was found to catch a real double count (F204, about 1 run in 15), left failing rather than loosened. verify_native.dart: Windows x64 and both Android entries match; Windows ARM64 does not reproduce (F205). In the release APK the stripped x86_64 library's 23 allocated sections are identical to the verified library's (F202).",
-      "Master review at 3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6 (2026-11-29, Windows 11 x86_64 host): nine independent reviewers read origin/master by area (Rust core and C ABI; Rust data paths and SDK patches; the Dart package and native build tooling; app core; timeline and composer; rooms, auth, shell and Glass; Windows; Linux; Apple and Android natives), reading only, each checking this tracker first. Each area's 30 candidates in all then went to a second reviewer told to refute them: 1 refuted, 29 kept (some corrected). The kept ones are F218 to F246 (2 P1, 7 P2, 20 P3), all open. Refuted and not added: \"Any Windows accent or colour change resets the window caption's dark-mode flag to the system setting, overriding Bloat's chosen theme.\" (The code path is real (the template handler clears DWMWA_USE_IMMERSIVE_DARK_MODE under the light app setting and Dart does not reapply), but the claimed visible effect does not occur on Windows 11 build 26300: a scratch window with the dark flag plus DWMWA_CAPTION_COLOR #2b2b2e, captured with PrintWindow before and after clearing the flag, was byte-identical; DWM takes text and button contrast from the caption colour once it is set.). Nothing was built or run except small Windows experiments by the Windows verifier in a scratch directory, noted in the entries they support."
+      "Master review at 3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6 (2026-11-29, Windows 11 x86_64 host): nine independent reviewers read origin/master by area (Rust core and C ABI; Rust data paths and SDK patches; the Dart package and native build tooling; app core; timeline and composer; rooms, auth, shell and Glass; Windows; Linux; Apple and Android natives), reading only, each checking this tracker first. Each area's 30 candidates in all then went to a second reviewer told to refute them: 1 refuted, 29 kept (some corrected). The kept ones are F218 to F246 (2 P1, 7 P2, 20 P3), all open. Refuted and not added: \"Any Windows accent or colour change resets the window caption's dark-mode flag to the system setting, overriding Bloat's chosen theme.\" (The code path is real (the template handler clears DWMWA_USE_IMMERSIVE_DARK_MODE under the light app setting and Dart does not reapply), but the claimed visible effect does not occur on Windows 11 build 26300: a scratch window with the dark flag plus DWMWA_CAPTION_COLOR #2b2b2e, captured with PrintWindow before and after clearing the flag, was byte-identical; DWM takes text and button contrast from the caption colour once it is set.). Nothing was built or run except small Windows experiments by the Windows verifier in a scratch directory, noted in the entries they support.",
+      "Reproduction pass at 460ad89bad49dc58f928487dc71b562468f2cb9b (2026-11-29, Windows 11 x86_64 host, with WSL2 and an Android 17 x86_64 emulator), after master moved to 765e505 (two docs only, so every entry's code and lines are unchanged). Each of 29 entries from F218 on was reproduced where practical: Flutter widget tests with the real app widgets, the native library driven against the repository's disposable homeserver and local fake servers, scratch C++ harnesses built from the unmodified Windows sources, private D-Bus buses in WSL, and the emulator with the push test distributor. Result: 27 reproduced, 2 partly reproduced. Each entry's verification says what was run and observed; scratch tests and harnesses were not committed."
     ],
     "not_covered": [
       "Native Windows and Linux desktop runtime behavior on this Apple host.",
@@ -12428,15 +12429,15 @@
       ],
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "RoomSummary.space_children is built from every m.space.child state event that has a non-empty via (rooms.rs:138). RoomSummary.unread_threads lists every unread thread in the local thread store (rooms.rs:163). TimelineMessage.read_by maps every read receipt the SDK placed on an event (presentation.rs:391), and the SDK timeline does not filter receipts by room membership. None of these is capped, unlike typing users (16), reaction keys (50) and senders (16), and Wire for Vec writes any length. WireReader.list throws once a list exceeds 100,000 items. The transport then fails the stream and calls bloat_cancel, which also stops the native watch_rooms sync loop. The app's room-sync onError sets the connection to stopped and schedules no retry, and the timeline onError shows an error.",
-      "scenario": "(1) A hostile homeserver creates a space with 100,001 m.space.child state events (via [\"evil.example\"]) and invites the user. After the user accepts, the next RoomUpdate carries 100,001 space_children, the Dart decode throws 'Too many elements', and the native sync is cancelled. The account shows 'The native Matrix reply could not be read.' and stops syncing for every room. Restarting repeats it, because sync_rooms publishes the cached snapshot before its first /sync, and the user cannot leave the space from Bloat's empty room list; leaving from another client does not reliably help, since the leave would have to be synced in the moment before Dart cancels the stream. (2) A hostile server already in a room with the user sends m.receipt EDUs for 100,001 made-up users on its own domain, all pointing at one event. That message's read_by passes the limit, so the room's timeline fails every time it is opened until about 500 newer messages push the event out of the window; before the error arrives, the SDK adds each loaded receipt by cloning the event's whole receipt map, so opening the room probably also stalls for a long time (not measured). Below the limit, the same floods make every RoomUpdate or TimelineUpdate megabytes long, decoded each time anything changes.",
-      "evidence": "traced",
-      "evidence_note": "Read the producers: rooms.rs:138 space_children (no cap, unlike room_discovery.rs:149), rooms.rs:163 unread_threads (the thread store query at vendor/matrix-sdk-sqlite/src/event_cache_store.rs:512 has no limit) and presentation.rs:391 read_by. Read Wire for Vec, WireReader.list (n > 100000 throws), the transport's catch block (_fail then bloat_cancel, dropping sync_rooms and search maintenance), the first cached publish at session.rs:261, and the app's room onError (a storage error becomes 'stopped'; _canRetryRoomSync requires a rejection). SDK: SyncSettings::default has no filter; the sqlite receipt query, handle_explicit_read_receipts and load_read_receipts_for_event have no limit or membership filter, and add_new_receipt clones the receipt map per receipt. Synapse (develop): _received_remote_receipt checks only origin membership and the user's domain; get_new_events applies no limit. Not run. Synapse's delivery of a 100,001-event state on join was not tested, and how the thread store fills was not traced, so unread_threads has no scenario. Tracker: no entry.",
+      "scenario": "(1) A hostile homeserver creates a space with 100,001 m.space.child state events (via [\"evil.example\"]) and invites the user. After the user accepts, the next RoomUpdate carries 100,001 space_children, the Dart decode throws 'Too many elements', and the native sync is cancelled. The account shows 'The native Matrix reply could not be read.' and stops syncing for every room. Restarting repeats it, because sync_rooms publishes the cached snapshot before its first /sync, and the user cannot leave the space from Bloat's empty room list; leaving from another client does not help either: every restore fails on the cached snapshot before its first /sync, so the leave is never applied. (2) A hostile server already in a room with the user sends m.receipt EDUs for 100,001 made-up users on its own domain, all pointing at one event. That message's read_by passes the limit, so the room's timeline fails every time it is opened until about 500 newer messages push the event out of the window; before the error arrives, the SDK adds each loaded receipt by cloning the event's whole receipt map, so opening the room probably also stalls for a long time (not measured). Below the limit, the same floods make every RoomUpdate or TimelineUpdate megabytes long, decoded each time anything changes.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 (code identical to 3a8bb42) on Windows with the real native library and the disposable tuwunel fixture. WireReader.list throws 'Too many elements.' at 100,001 items (decoding 100,000 works). Account case: a space bob had joined received 102,001 real m.space.child state events (via non-empty) from its creator. Bob's Bloat session, restored from its store through ChatSession.restore and watchRooms, decoded the cached snapshot (33,948 children). The first /sync then failed the room stream with CoreError storage 'The native Matrix reply could not be read.' (stack: WireReader.list in readRoomSummary spaceChildren). A second watchRooms in the same session and every later restore failed on the first, cached update before any /sync, including with the server unreachable. After bob left the space through the raw client API, a restore still failed before /sync, so the leave never reaches Bloat. The same result came from a proxy that added 100,001 m.space.child events to one /sync's state_after (the SDK sends use_state_after, and ruma ignores `state` when state_after is present). Server cost on tuwunel (release build, 2 worker threads, 32 concurrent PUTs): 1.3 ms per event for the first 1k, about 12 ms at 10-20k, 28 ms at 35-40k and 70-75 ms at 90-102k with no client syncing, about 55 ms at 20-30k with a client syncing. 102,001 events took about 70 minutes, and all were accepted. Initial sync at 21.5k children took 4 s. Not run: the read-receipt variant (needs federation), unread_threads, joining by invite a space that already has 100k state, the app UI ('stopped' status, no retry; read only).",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Re-read the whole path. rooms.rs:138 puts every m.space.child with a non-empty via into the summary with no cap (the discovery path caps children_state at 10,000, room_discovery.rs:149). presentation.rs:391 maps every SDK receipt minus your own, and the SDK timeline and the sqlite receipt query have no limit and no membership filter. WireReader.list throws above 100,000. The transport's catch block calls bloat_cancel, which drops sync_rooms. sync_rooms publishes the cached snapshot before its first /sync (session.rs:261), so every launch fails again. The app's onError sets 'stopped', and _canRetryRoomSync requires a rejection, so nothing retries. Synapse's _received_remote_receipt (develop) checks only that the origin is in the room and that each user is on the origin's domain, never membership, and get_new_events applies no limit. Defect and P1 stand; corrected the scope note, where lines and evidence."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Windows x64 native library at 460ad89 against the disposable tuwunel fixture (release build): WireReader.list on 100,000 and 100,001 items; a space's creator added 102,001 m.space.child state events to a space bob had joined, and bob's store-backed session was restored through ChatSession.restore and watchRooms during and after the flood, with the server reachable and unreachable, and again after bob left the space through the raw client API. Also a proxy that added 100,001 m.space.child events to one /sync's state_after. Observed: WireReader.list decoded 100,000 items and threw 'Too many elements.' at 100,001. After the flood the first /sync failed the room stream with CoreError storage 'The native Matrix reply could not be read.' (WireReader.list in readRoomSummary spaceChildren); every later watchRooms and restore failed on the first, cached update before any /sync, also offline and after bob had left the space. The proxy variant gave the same. Server cost per event grew from 1.3 ms to 70-75 ms; 102,001 events took about 70 minutes and all were accepted. Corrected in this pass: scenario."
       },
       "status": "open",
       "fixed_in": null,
@@ -12447,6 +12448,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Rust core (C ABI, session lifecycle, auth, crypto) reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced. The space variant was reproduced with real state events; the read-receipt variant was not run, because it needs federation."
         }
       ]
     },
@@ -12472,14 +12478,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "Commit e43998cd (F202) moved the hook's verified cache file from .dart_tool/dnix-source/<target>/<sourceId>/libbloat_core.dylib to .dart_tool/dnix-source/<target>/<sourceId>/lib/libbloat_core.dylib (native_build.dart:442). auditBundle still lists the <sourceId> directories one level deep and reads <sourceId>/libbloat_core.dylib (audit_bundle.dart:427). It therefore never finds the locked source build and fails with 'No local source build matches dnix.lock'. The macOS hashes changed afterwards (0a75487), so no file in the old layout can match the current lock. test_audit_bundle.dart:266 still seeds the old layout, so the unit test passes while the real path is broken, and test_macos_artifact stubs the audit.",
       "scenario": "On an Apple Silicon Mac at 3a8bb42, run `bash tool/run.sh -d macos` or `dart tool/package_alpha.dart`. flutter build macos succeeds and the hook caches the verified dylib under .../<sourceId>/lib/. buildMacosArtifact then runs audit_bundle.dart (or package_alpha --audit-app), which throws NativeAuditFailure('No local source build matches dnix.lock; rebuild through the mandatory hook.'). The app is never launched or packaged, and rebuilding does not help.",
-      "evidence": "read",
-      "evidence_note": "Read native_build.dart buildVerified (cache path line 442, unchanged write at 497), audit_bundle.dart auditBundle (lines 415-443), and git show e43998cd for the moved path. Traced the callers: tool/run.sh:15 -> desktop_build.dart -> macos_artifact.dart:80-88, and package_alpha.dart:117. Checked dnix.lock history: aarch64-apple-darwin changed at 0a75487, after e43998cd. Grepped every 'dnix-source' user; there are no others. Searched findings.json: F202, F128, F198, F081 and F126 cover other aspects; nothing covers the audit lookup. Regression introduced by the F202 fix. No build was run.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on the Windows host with the repository's own functions against a temp package root: hook.buildVerified (stub builder) wrote <sourceId>/lib/libbloat_core.dylib, auditBundle then threw 'No local source build matches dnix.lock', and the same file moved to <sourceId>/libbloat_core.dylib passed the full audit. test_audit_bundle.dart still passes (12 tests) because it seeds the old layout. Call path from tool/run.sh (desktop_build.dart -> macos_artifact.dart:87) and package_alpha.dart:115-120 traced by reading; not run on a Mac.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "native_build.dart:442 writes the cache to <sourceId>/lib/libbloat_core.dylib since e43998cd. audit_bundle.dart:415-427, unchanged since ff96dcd, lists only the <sourceId> directories and reads <sourceId>/libbloat_core.dylib. No code copies between layouts, and the 0a75487 lock change means no old-layout file can match, so the audit throws 'No local source build matches dnix.lock'. Debug runs through tool/run.sh (macos_artifact.dart:87) and package_alpha (package_alpha.dart:117 via auditApplication) both reach this. test_audit_bundle.dart:266 seeds the old layout and test_macos_artifact only checks the command list. P1 is defensible: README.md:25 gives `bash tool/run.sh -d macos` as the way to run Bloat on macOS, and package_alpha is the only audited macOS packager."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Scratch Dart program (plain dart, no hooks) importing packages/bloat_matrix/tool/audit_bundle.dart and native_build.dart. In a temp package root whose dnix.lock hash matches a 542-byte thin arm64 Mach-O: hook.buildVerified with a stub builder filled the cache, then auditBundle ran with recording otool/codesign/ABI stubs; then the same file was moved to the old path and audited again. Also ran the CLI main() and the repo's test_audit_bundle.dart. Observed: buildVerified wrote .dart_tool/dnix-source/aarch64-apple-darwin/<sourceId>/lib/libbloat_core.dylib. Audit: NativeAuditFailure 'No local source build matches dnix.lock; rebuild through the mandatory hook.' with no otool, codesign or ABI call reached; CLI exit 1. Same file at <sourceId>/libbloat_core.dylib: full audit PASS (abi 17, code and sections match). test_audit_bundle.dart: '+12: All tests passed!' (it seeds the old layout)."
       },
       "status": "open",
       "fixed_in": null,
@@ -12490,6 +12496,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the bloat_matrix Dart package and native build tooling reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced. After e43998cd moved the path, 0a75487 rebuilt the macOS lock entries with update_native_lock/verify_native rather than through the hook, so nothing recorded since shows the audit running."
         }
       ]
     },
@@ -12518,14 +12529,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "DesktopFilesDropped carries streamed DesktopFile objects whose native sources stay open until close() is called. Every composer listens to the broadcast. A composer that rejects the event (inactive, not the attachmentComposer target, or a stale drop context/epoch) returns without closing event.files, and nothing else closes them; only _stage, the accepting path, closes files it refuses. A drop can be accepted natively and then rejected by every composer. One deterministic case: the compact inspector covers the conversation, which makes the main composer inactive, but showInspector and _syncFocus leave attachmentComposer on the main room, so the native drop context stays set.",
       "scenario": "In a desktop window narrower than 780 px, open Room details (or Media, or the Threads overview). The inspector covers the conversation and the main composer becomes inactive. Drag a file onto Bloat: native accepts the drop for the main room's context, the composer returns on !widget.active, and the handle is never closed. Nothing is attached and no notice appears. On Windows the file stays locked against rename or delete until Bloat quits; on Linux, after 64 leaked files every attach attempt fails. The same leak happens when a room switch bumps the epoch between drop and delivery.",
-      "evidence": "read",
-      "evidence_note": "Followed the event from desktop_services (_decodeFiles builds streamed files with closeRead) through the composer listener (message_composer.dart:516-541) and AttachmentDropState.accepts. ConversationPanes passes visible:!open||!compact into ConversationView (the composer's active flag). showInspector never changes attachmentComposer. Native registries: Linux kMaxOpenSources=64; Windows DiskFileSource FILE_SHARE_READ; macOS reads[id] kept until closeRead. media_test.dart:364-394 checks stale drops with in-memory files, so the missing close is untested. Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget test): with the compact inspector open the main composer is inactive while attachmentDrops.current still targets the main room; a native 'files' event for that context is rejected, nothing is staged or shown, and files.closeRead is never sent, even after unmount and controller dispose. The same drop in a wide window is staged and closed on disposal. A drop delivered with a stale epoch is likewise never closed. Native consequences (Windows FILE_SHARE_READ lock, Linux kMaxOpenSources=64) were read, not exercised.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "A rejected event returns without closing event.files, and no other listener of desktop.events closes files. Only _stage closes refused files. The compact inspector never calls obscureConversation, and showInspector and _syncFocus leave attachmentComposer on the main room while ConversationPanes makes the main composer inactive. Native code discards only when the context changed before completion; no timeout or close-on-next-drop. kMaxOpenSources=64 and FILE_SHARE_READ-only CreateFileW as stated."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f220_test.dart: full DesktopShell at 760x800 on Windows with the real desktop_services event channel mocked; showInspector(details), then a native 'files' event with a streamed source for the current drop context and epoch, recording every method call. Control at 1400x850. A second case delivers a drop with a stale epoch through an injected DesktopServices fake. Observed: Compact: inspectorCoversMain=true, composer.active=false, drop target still the main room; after the drop 'staged=0 closeRead=[]', and still 'closeRead=[]' after unmount and dispose. Wide control: staged=1 and closeRead=[drop-source-1] on disposal. Stale epoch: the stale source is never closed while the current-epoch control is."
       },
       "status": "open",
       "fixed_in": null,
@@ -12536,6 +12547,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the timeline, composer, media and threads UI reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -12565,14 +12581,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "The homeserver field is prefilled with https://matrix.org, and the username field is labelled 'Username or Matrix ID'. _submit only checks that the fields are not empty, then passes both values to signIn. ChatSession.login builds the client from the entered homeserver and calls login_username with whatever was typed. The vendored SDK sends that as an m.id.user identifier with no discovery from the ID's server name. Nothing compares the server part of a full Matrix ID with the homeserver before the password is sent.",
       "scenario": "A user of @alice:example.org types '@alice:example.org' and her password, leaving the homeserver at its default, and presses Sign in. Bloat POSTs /login with her example.org password to matrix.org's client API. The attempt fails with an invalid-credentials error, but a third-party server operator has already received the password.",
-      "evidence": "read",
-      "evidence_note": "Read login_screen _submit and validators, NativeBackend.login, NativeAccountOpening.login, Rust ChatSession::login and build_client, and the vendored MatrixAuth::login_username (UserIdentifier::Matrix, no discovery). Tracker: only unrelated entries (F011, F034, F191).",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 (code identical to 3a8bb42) on Windows with the real native library: ChatSession.login against a fake loopback homeserver with username '@alice:example.org' sent a single POST /_matrix/client/v3/login containing the password and identifier {type: m.id.user, user: @alice:example.org}. The only other requests were GET /.well-known/matrix/client and GET /_matrix/client/versions on the entered homeserver. With HTTPS_PROXY pointing at a loopback recorder and loopback excluded, nothing was sent anywhere else. A control attempt with homeserver 'example.org' did reach the recorder (CONNECT example.org:443), so outside traffic would have been seen. Code read earlier: login_screen _submit and validators, NativeBackend.login, NativeAccountOpening.login, Rust ChatSession::login and build_client, and the vendored MatrixAuth::login_username (UserIdentifier::Matrix, no discovery).",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "The homeserver field starts as https://matrix.org (login_screen.dart:52) and _submit only validates non-empty fields (line 153). NativeAccountOpening.login -> ChatSession::login -> build_client on the typed homeserver (session.rs:160; discovery only from that field, client_setup.rs:257) -> login_username. The vendored MatrixAuth::login_username wraps the input in UserIdentifier::Matrix and LoginBuilder::send POSTs /login to client.homeserver() with no discovery from the ID's server name. No app code, doc or test compares the ID's server with the homeserver. P2 fits the tracker's practice for security-kind entries."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Windows x64 native library at 460ad89: ChatSession.login with username '@alice:example.org' against a fake loopback homeserver standing in for the entered server, with HTTPS_PROXY pointing at a loopback recorder and loopback excluded; a control attempt with homeserver 'example.org'. Observed: A single POST /_matrix/client/v3/login to the entered server carried the password and identifier {type: m.id.user, user: @alice:example.org}; the only other requests were GET /.well-known/matrix/client and GET /_matrix/client/versions on the same server, and the recorder saw nothing. The control attempt reached the recorder (CONNECT example.org:443)."
       },
       "status": "open",
       "fixed_in": null,
@@ -12583,6 +12599,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -12609,14 +12630,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "WindowsShell registers the toast activator's LocalServer32 command as \"<exe>\" -Embedding. Microsoft's LocalServer32 documentation says COM appends \" -Embedding\" to that value when it starts the server, so the process gets [-Embedding, -Embedding]. ParseStartupArguments accepts -Embedding only as the single argument; any other two-argument list that does not start with --bloat-callback returns nullopt, and wWinMain then exits with EXIT_FAILURE before the primary registers its class object, so COM's activation fails and the click is lost. The unit test asserts only the single-flag form, and no committed test starts the activator through COM.",
       "scenario": "Bloat posts a toast and the user quits Bloat; delivered toasts stay in Action Center. The user later clicks the toast. COM runs bloat.exe -Embedding -Embedding, which exits at once with code 1. No window opens and the room is not shown. Clicks while Bloat is running still work.",
-      "evidence": "traced",
-      "evidence_note": "Read the registration string, the argument parser, main.cpp's exit path and GetCommandLineArguments. The appended \" -Embedding\" is from Microsoft's LocalServer32 documentation. The x64 toast record covers only an isolated activation with no cold launch, and the windows-support guide lists cold clicks as outstanding acceptance. Tracker: F070 and F162 are about registration ownership and elevation.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows with a scratch harness built from the unmodified startup_arguments.cpp and utils.cpp: a process started with Bloat's LocalServer32 value plus COM's documented \" -Embedding\" gets argv [-Embedding, -Embedding], ParseStartupArguments returns nullopt, and main.cpp's path exits with code 1 before StartupHost::Start can register the class object; a value without the flag gives kShow and exit 0. A real COM activation was not run, because that needs a COM registration. The append is from Microsoft's LocalServer32 page and was seen live on this host: RuntimeBroker is registered without the flag and runs with \"-Embedding\".",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Microsoft's LocalServer32 page says COM appends \" -Embedding\" to the default value. Bloat already registers \"<exe>\" -Embedding (windows_shell.cpp:382), so the process gets [-Embedding, -Embedding]; ParseStartupArguments returns nullopt and main.cpp:77 exits before StartupHost::Start reaches CoRegisterClassObject (REGCLS_MULTIPLEUSE, so clicks while Bloat runs work). Windows keeps delivered cards on quit: _withdrawOnSuspend applies only to Linux and clearAll runs only on logout. F070 and F162 differ."
+        "method": "Partly reproduced on the Windows 11 host; the rest re-read",
+        "note": "Ran: Scratch harness built with cl from the unmodified startup_arguments.cpp and utils.cpp (real GetCommandLineArguments): ParseStartupArguments on literal vectors, then the harness starts itself with Bloat's LocalServer32 value plus COM's documented ' -Embedding' and follows main.cpp's exit path. Read-only check of RuntimeBroker's registration and running command line. Observed: {-Embedding} -> kShow; {-Embedding, -Embedding} -> nullopt. Child started with '\"exe\" -Embedding -Embedding' gets argv [-Embedding, -Embedding] and exits with code 1; the control without the flag exits 0. RuntimeBroker is registered as 'RuntimeBroker.exe' and runs as 'RuntimeBroker.exe -Embedding'."
       },
       "status": "open",
       "fixed_in": null,
@@ -12627,6 +12648,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Windows plugin, runner and packaging reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Partly reproduced."
         }
       ]
     },
@@ -12652,14 +12678,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "Background file reads and save writes run in one lane and dialogs, pastes and drops in another (split for F072). On the background lane, ReadSource and UpdateSave hold saves->mutex for the whole operation: a chunk read, a chunk write, or a save commit (flush, stream copies, rename). WindowsFiles::Poll runs on the UI thread and calls RegisterFiles for every finished operation that has a reply; RegisterFiles takes the same mutex first, even with no files to register. So when the other lane finishes during slow background I/O, the UI thread waits until that I/O ends.",
       "scenario": "(a) The user streams a large OneDrive online-only file or a file on an unresponsive network share as an attachment; during a chunk read that waits, the user pastes a screenshot or picks another file, and Bloat stops repainting until the read returns. (b) A large streamed save to a USB stick reaches commit; a Save or Pick that finishes meanwhile freezes the window for the rest of the flush.",
-      "evidence": "read",
-      "evidence_note": "Traced Poll (StartupHost::Poll on the UI thread) into RegisterFiles' lock_guard, and the background lane's lock scope around DiskFileSource::Read, WriteFile and CommitExport. Tracker: F072 covered only dialogs blocking the background lane.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows with a scratch harness built from the unmodified windows_files.cpp: while a registered source's chunk read blocks in ReadFile (a named pipe stands in for a slow provider), a cancelled interactive-lane result completes, and one Poll on the UI thread then blocks in RegisterFiles for the rest of the read: 452, 1947 and 6453 ms for 500, 2000 and 6500 ms reads, with IsHungAppWindow TRUE at 5.6 s; without an interactive completion Poll returns at once. The save write and commit path holds the same lock (lines 1280-1298) and was confirmed by reading only.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "ReadSource holds saves->mutex across DiskFileSource::Read (synchronous ReadFile up to 256 KiB, lines 1267/1272); UpdateSave holds it across WriteFile and CommitExport (MarkDownloaded, KeepStreams, FlushFileBuffers, rename; 1280/1298). WindowsFiles::Poll runs on the UI thread and calls RegisterFiles (1374), whose first statement is lock_guard(saves->mutex) (607), even with no files. F072 only split dialogs from transfers. P2 stands: the result is a Not Responding window."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Scratch harness built from the unmodified windows_files.cpp and its dependencies: a registered source whose chunk read blocks in ReadFile on a named pipe for N ms; a cancelled interactive-lane result completes meanwhile; one Poll on the window-owning thread is timed, with a watcher calling IsHungAppWindow. Observed: Poll blocked 452 / 1947 / 6453 ms for 500 / 2000 / 6500 ms reads; at 5.6 s IsHungAppWindow=TRUE and SendMessageTimeout timed out. Without an interactive completion, Poll returned in 0.00 ms."
       },
       "status": "open",
       "fixed_in": null,
@@ -12670,6 +12696,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Windows plugin, runner and packaging reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -12696,14 +12727,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "The desktop entry sets DBusActivatable=true, so GLib launches Bloat from GIO launchers (GNOME Shell's app grid, gio launch) only through org.freedesktop.Application.Activate/Open on dev.slopbot.bloat, with no fallback to Exec. install.sh creates $share/dbus-1/services with mkdir -p (line 55) and publishes dev.slopbot.bloat.service there by rename, but never calls org.freedesktop.DBus.ReloadConfig. dbus-broker-launch watches each service directory with inotify, but launcher_load_service_dir skips a directory that does not exist (ENOENT) before adding the watch, and nothing watches its parent. A service directory created during the session therefore stays unknown to the running broker until the next ReloadConfig, SIGHUP or change in another watched service directory. The docs promise cold D-Bus activation, but the recorded installed-package checks used a private dbus-daemon bus, which rescans on unknown names.",
       "scenario": "On Fedora Workstation (GNOME, dbus-broker user bus), a user who has no ~/.local/share/dbus-1/services directory runs ./install.sh while logged in, then clicks Bloat in GNOME Shell's app grid. GLib calls Activate on dev.slopbot.bloat and the broker replies ServiceUnknown; shell_app_launch still returns TRUE, so nothing starts and no error is shown. Launching from the desktop starts working after logging out and back in, after a ReloadConfig call, or after any later change in another watched service directory. Running bloat from a terminal still works. One ReloadConfig call (gdbus or busctl) in install.sh and uninstall.sh after publishing or removing the service file fixes it on both bus implementations.",
-      "evidence": "traced",
-      "evidence_note": "Read install.sh and uninstall.sh (no ReloadConfig, gdbus, busctl or dbus-send in tool/linux), the desktop entry and linux-support.md:169-171. Upstream sources read: GLib gio/gdesktopappinfo.c (D-Bus branch, no spawn fallback); GNOME Shell src/shell-app.c; dbus-broker src/launch/launcher.c (launcher_load_service_dir returns on ENOENT before dirwatch_add; launcher_on_dirwatch reloads) and src/util/dirwatch.c; dbus-daemon bus/activation.c (rescan on miss). Not run. Whether the directory is usually absent on a fresh Fedora account is unverified. Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 in WSL (Debian 13) on private buses with nixpkgs dbus-broker 37 and dbus-daemon 1.16.4, running tool/linux/install.sh in a throwaway HOME. dbus-broker: with ~/.local/share/dbus-1/services absent at bus start, the installed name stays unlisted and StartServiceByName and gio launch's Activate get 'ServiceUnknown: The name is not activatable', while gio launch exits 0 silently. After ReloadConfig, or after a change in another service directory watched since start, the launcher picks the name up and asks systemd to start it; if the directory already existed, the file is picked up without a reload. dbus-daemon spawns the service in both cases. GNOME Shell itself was not run, and the private bus had no systemd, so dbus-broker activation was shown up to its systemd LoadUnit request. Upstream sources read: GLib gdesktopappinfo.c, GNOME Shell shell-app.c, dbus-broker launcher.c and dirwatch.c, dbus-daemon activation.c.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Confirmed in the repo: the desktop entry sets DBusActivatable=true, and install.sh/uninstall.sh never reload the bus. Confirmed upstream: GLib's g_desktop_app_info_launch_uris_internal takes the D-Bus branch when session_bus && app_id with no Exec fallback; GNOME Shell reports an error only when shell_app_launch returns FALSE, which the D-Bus branch never does; dbus-daemon rescans on a miss. The candidate's dbus-broker mechanism was wrong: dbus-broker-launch watches existing service directories with inotify (since 2018). The bug survives only because launcher_load_service_dir returns on ENOENT before dirwatch_add and no parent is watched, so a directory created by install.sh:55 during the session is never seen. No tracker entry or documented caveat."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: WSL bloat_nix (Debian 13) with nixpkgs dbus-broker 37, dbus 1.16.4 and glib 2.90.1, each run in a fresh temp HOME/XDG tree with a private bus. Ran the repository's tool/linux/install.sh on a fake package, then ListActivatableNames, gio launch on the installed desktop file, gdbus StartServiceByName and ReloadConfig, recorded with dbus-monitor. Scenarios: services directory absent at bus start, existing at bus start, and absent with a change in another watched directory. Observed: dbus-broker, directory absent: after install the name was not listed; StartServiceByName returned 'org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable'; gio launch exited 0 silently while its Activate call got the same error. After ReloadConfig the name was listed and the launcher asked systemd to load the unit. Directory existing: picked up within 1 s. A change in another directory watched since start also made it appear. dbus-daemon 1.16.4: spawned the service in both cases."
       },
       "status": "open",
       "fixed_in": null,
@@ -12714,6 +12745,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Linux plugin and packaging reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced. Whether a fresh Fedora account lacks the directory is still unverified."
         }
       ]
     },
@@ -12741,14 +12777,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "registrationFailed() clears the token and sets failed, and the receiver then calls MobilePush.registrationChanged(). Dart answers with refresh(request: false) for every account. FlavourTransport.registration() calls register() whenever the endpoint is null and never looks at failed. registrationToken() mints a fresh token and clears failed, so the `registering == token && !request` guard does not apply and a new REGISTER goes out immediately. The reply snapshot then carries no failed flag, so Dart also cancels its backoff timer. The AND_3.1.0 spec says to retry after NETWORK when the network is back, after ACTION_REQUIRED when the user returns, and to tell the user on VAPID_REQUIRED; Bloat ignores the reason. F207 fixed this pattern for gateway lookups but not for registration.",
       "scenario": "Install a distributor that answers every REGISTER with REGISTRATION_FAILED (needs sign-in: ACTION_REQUIRED; offline: NETWORK; or tool/android/push_test_distributor before CONFIGURE, which replies INTERNAL_ERROR). With Bloat's activity alive and notifications on, each round costs two broadcasts, a Dart refresh of every account and several protected-store reads, and the rounds repeat without pause. The status stays 'Waiting for UnifiedPush notification registration.' and never offers a retry.",
-      "evidence": "read",
-      "evidence_note": "Followed UnifiedPushReceiver -> UnifiedPushState.registrationFailed -> MobilePush.registrationChanged -> _refreshMobilePush (request false) -> MobilePushAccount.refresh -> MobilePush.registration -> FlavourTransport.registration/register -> registrationToken, plus the snapshot and Dart's retry rule (mobile_push.dart:335). Spec AND_3.1.0. Test distributor sends REGISTRATION_FAILED when unconfigured (DistributorReceiver.java:40). Not run. Tracker: F207 covers the lookup loop; F208/F213 adjacent.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on the Android 17 x86_64 emulator with the unifiedpush debug build at 460ad89 (code identical to 3a8bb42) and tool/android/push_test_distributor before CONFIGURE (INTERNAL_ERROR): once Bloat resumed, REGISTER -> REGISTRATION_FAILED ran without pause, 903 rounds in 94 s with a new token each, 5 to 18 per second, and about 9 per second with Bloat in the background. The status stayed 'Waiting for UnifiedPush notification registration.' The loop ended only when the distributor was configured.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Traced UnifiedPushReceiver.kt:35 -> registrationFailed (State:142-146) -> MobilePush.registrationChanged -> bloat_app.dart:711 _refreshMobilePush (request false) -> MobilePushAccount.refresh -> FlavourTransport.registration:95-96 -> register, where registrationToken (State:119-120) mints a new token and clears failed, so the `registering == token && !request` guard at :147 never fires, and the snapshot lacks failed, so mobile_push.dart:335-341 cancels the timer instead of scheduling a retry. The loop runs while the activity exists, even in the background, with no backoff. AND_3.1.0: wait for the network after NETWORK and for the user after ACTION_REQUIRED, and a distributor MUST send ACTION_REQUIRED when an immediate retry would fail. Not a duplicate of F207 (gateway lookups) or F208 (link screen)."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Android 17 x86_64 emulator, unifiedpush debug build at 460ad89 signed in to the tuwunel push fixture with notifications granted; tool/android/push_test_distributor installed without CONFIGURE (it answers INTERNAL_ERROR); REGISTER lines counted per second in logcat, with Bloat in front and in the background; then CONFIGURE. Observed: 903 'REGISTER ... -> REGISTRATION_FAILED' rounds in 94 s, each with a new token; 5 to 18 per second, longest gap 0.305 s; about 9/s with the launcher in front. Status 'Waiting for UnifiedPush notification registration.' with no retry offered. After CONFIGURE the next REGISTER got NEW_ENDPOINT and the failures stopped."
       },
       "status": "open",
       "fixed_in": null,
@@ -12759,6 +12795,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Apple and Android native code reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced. Side observation: REGISTER is sent by package, so a distributor in Android's stopped state (never opened, or force-stopped) silently drops it, and the `registering` guard keeps Bloat from resending until a refresh with request=true."
         }
       ]
     },
@@ -12781,14 +12822,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "FlavourTransport.registration() sends REGISTER only while the stored endpoint is null; with an endpoint it at most looks up the gateway. The AND_3.1.0 spec says the connector should register again from time to time, 'like every time the application starts', with the token it already has. Without that, Bloat cannot notice a distributor that dropped the registration without sending UNREGISTERED (storage cleared, reinstalled while Bloat is not running). The installed-distributor check at line 72 resets state only if Bloat runs while the distributor is absent. The homeserver pusher keeps the stale endpoint and Dart keeps reporting the account as registered.",
       "scenario": "Use ntfy with an account showing 'On for this account'. Clear ntfy's storage, or reinstall it without opening Bloat in between. ntfy no longer subscribes to the old topic, so no alert arrives, while the homeserver keeps posting to the old endpoint. Bloat still shows 'On for this account'; retrying or toggling notifications re-registers the same dead endpoint because no REGISTER is sent.",
-      "evidence": "traced",
-      "evidence_note": "Read registration() branches at lines 94-99; register() is the only REGISTER sender. Re-registration guidance from AND_3.1.0. Not confirmed on a device that ntfy's gateway keeps accepting posts for a topic its app no longer subscribes to. Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on the Android 17 emulator with the test distributor at 460ad89 (code identical to 3a8bb42): after the distributor's data was cleared while Bloat was stopped, relaunching, resuming and turning notifications off and on called FlavourTransport.registration but never register() (jdb breakpoints), and no REGISTER reached the distributor. Toggling deleted the pusher and posted the same stale pushkey again; the homeserver's pushes reached the gateway and were dropped as 'DELIVER for unknown token' while Bloat showed 'On for this account.' Only an UNREGISTERED from the distributor recovered. Tested with the test distributor, not ntfy.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "register() is called only at FlavourTransport.kt:95-96 when the endpoint is null. With an endpoint, app start, resume, retries and toggling never send REGISTER, contrary to AND_3.1.0 section 3. Toggling off deletes the pusher but does not call native unregister, so toggling on posts the same stale endpoint again. No tracker entry."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Emulator: working registration (pusher on the homeserver, status 'On for this account.'), then force-stop Bloat, `pm clear` the test distributor and CONFIGURE it again; relaunch Bloat under jdb with breakpoints on FlavourTransport.registration and register; toggle Background notifications off and on, checking /pushers; then a second user sends a message. Observed: registration(request=true) at launch and on toggling, register() never hit, no REGISTER at the distributor. Toggling deleted the pusher and posted the same stale pushkey again; status stayed 'On for this account.' The message reached the gateway and the distributor logged 'DELIVER for unknown token' three times. Only an UNREGISTERED sent to Bloat made it register again."
       },
       "status": "open",
       "fixed_in": null,
@@ -12799,6 +12840,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Apple and Android native code reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -12831,14 +12877,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "reply_image_thumbnail builds its request from the event's info.thumbnail_url or thumbnail_file with MediaFormat::File. It calls get_media_content without with_file_limit, so BoundedMediaFetcher falls back to MAX_MEDIA_BYTES (16 MiB); the 1 MiB cap applies only to MediaFormat::Thumbnail. The 1 MiB check runs only after the whole file has been downloaded and written to the SDK media cache. F195 bounded this for the sticker picker through with_file_limit, but this path, used automatically for quoted images and for timeline stickers declared over 16 MiB, was left out.",
       "scenario": "A room member sends an m.image whose info.thumbnail_url points to a 16 MiB mxc file and replies to it, or sends an m.sticker that declares a size over 16 MiB with such a thumbnail. Every Bloat viewer with inline images on (the default) runs replyImageThumbnail for the quote or sticker tile, downloads and caches up to 16 MiB, then discards it. The quote then also downloads the original if it declares at most 16 MiB. Each later mount reads the 16 MiB back from the cache only to discard it. This is no larger than an ordinary 16 MiB image, which inline previews already download whole, but the 1 MiB preview bound is not enforced and the bytes are wasted.",
-      "evidence": "read",
-      "evidence_note": "Followed AttachmentView._startPendingPreview -> loadThumbnail -> ChatSession::reply_image_thumbnail -> attachment_request (thumbnail_source => MediaFormat::File) -> Media::get_media_content (use_cache) -> BoundedMediaFetcher::fetch (FILE_LIMIT unset => 16 MiB). Only test uses a small thumbnail. Tracker: F182/F195 fixed only stickers.rs.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on Windows x64 at 460ad89 (code identical to 3a8bb42) against the tuwunel fixture through a counting proxy: replyImageThumbnail downloaded and cached a 4 MiB and a 15 MiB sender-chosen thumbnail_url whole via /download, then returned null; repeat calls re-read the cached copy (0 network bytes) and discarded it, as did a large sticker tile. A 17 MiB thumbnail was refused, so the cap applied is 16 MiB, not 1 MiB. The app's fallback download of the original after a null thumbnail was not exercised.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "attachment_request (media.rs:1064-1068) reads a sender-chosen thumbnail_source as MediaFormat::File with FILE_LIMIT unset, so BoundedMediaFetcher caps it at 16 MiB instead of 1 MiB; the SDK media cache (20 MiB max_file_size, 256 MiB quota) stores it before media.rs:991 discards it. Called automatically for quotes and large stickers with showInlineImages on by default. Softened: inline previews already download whole images up to 16 MiB, so the cost is one wasted bounded download and cache entry per quote."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Windows x64 library against the tuwunel fixture through a counting proxy: the sender uploaded 4, 15 and 17 MiB files, sent an m.image with a 1x1 url and each big file as info.thumbnail_url, and replied; the receiving session called replyImageThumbnail twice per reply. Also a 20 MiB-declared m.sticker with the 4 MiB thumbnail. Observed: 4 MiB: one /download of 4194304 B, result null, media cache +4.2 MB. 15 MiB: 15728640 B downloaded, result null, cache +15.7 MB. Repeat calls: null with 0 network bytes (cache read, discarded). Large sticker tile: null from the same cache entry. 17 MiB: 'Could not load the image thumbnail.' and no cache growth. Always /download, never /thumbnail."
       },
       "status": "open",
       "fixed_in": null,
@@ -12849,6 +12895,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Rust data paths and SDK patches reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -12878,14 +12929,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "Each widget pack file of up to 2 MiB is parsed into serde_json::Value, and parse_widget_pack clones the whole `stickers` array without limiting its length or element type. That array is stored in WidgetPack and kept in the process-wide cache, which never evicts: entries stay until the process exits, and the TTL only decides when to refetch. A Value is 32 bytes (preserve_order is off), so a dense array such as `[0,0,...]` grows about 16x: one 2 MiB file becomes about 32 MiB, one widget's 64 packs about 2 GiB, four widgets about 8 GiB. The cache deep-clones a widget's packs on insert and on every lookup, even an expired one. One widget therefore peaks at about 4 GiB on a load or cache hit and about 6 GiB on a refresh, and four widgets at about 10 GiB. Only the first 500 valid images per pack are ever used. The module docs and native-ffi.md describe the fetch as bounded in size and count.",
       "scenario": "The user has an m.stickerpicker widget hosted by a third party. The host serves packs/index.json listing 64 pack files, each a 2 MiB {\"stickers\":[0,0,0,...]}. Opening the sticker picker, loading a cold preview index or sending any sticker either fetches and builds about 2 GiB of Values or deep-clones them from the cache. On iOS and Android the peak of about 4 GiB exceeds the per-app memory limit and the app is killed (jetsam on iOS). On a desktop, 2 GiB stays resident for the rest of the session and each picker open or send briefly adds another 2 GiB.",
-      "evidence": "read",
-      "evidence_note": "Read fetch_json, parse_widget_pack, widget_packs (cache get/insert) and convert_widget_pack. serde_json preserve_order is off, so Value is 32 bytes. Not run. Tracker: no widget-sticker entries.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 with the Linux x86_64 library at 460ad89 (code identical to 3a8bb42) in WSL against a local HTTPS widget host: 8 dense 2 MiB packs (16 MiB served) left +286 MiB resident (about 18x) in the never-evicted widget cache and peaked at +542 MiB during the load, and each cache hit added a transient +256 MiB clone; 4 packs gave +147 MiB retained and +275 MiB at peak, so growth is linear (about 36 MiB retained per pack, about twice that at peak). Extrapolated, 64 packs give about 2.3 GiB retained and about 4.3 GiB at peak; gigabyte scales were not run. Not run on Windows, where the widget client trusts only the OS certificate store and a test authority would need the Windows store.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "widget_stickers.rs:82 clones an unbounded stickers array of Values; serde_json 1.0.154 without indexmap, so Value is 32 bytes. The 2 MiB file, 64 pack and 4 widget limits are enforced, but nothing bounds the parsed size, and the cache never evicts (TTL only triggers a refetch); line 171 deep-clones even an expired entry and line 212 clones on insert. One widget peaks at about 4 GiB on a load or hit, about 6 GiB on a refresh; four widgets about 10 GiB. P3 matches F055 and F183, since the attacker must control the widget host the user chose."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Linux x86_64 library (built by the hook at 460ad89 in a WSL checkout and verified against dnix.lock) with a local HTTPS widget host trusted only through SSL_CERT_FILE, serving dense 2 MiB {\"stickers\":[0,...]} packs; stickerPacks called twice (load, then cache hit) while sampling VmRSS every 5 ms. Observed: 8 packs (16 MiB served): +286 MiB retained (17.9x), peak +542 MiB during the load, each cache hit +256 MiB transient; 4 packs: +147 MiB retained (18.5x), peak +275 MiB. Both returned 0 usable packs while holding the memory."
       },
       "status": "open",
       "fixed_in": null,
@@ -12896,6 +12947,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Rust data paths and SDK patches reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -12922,14 +12978,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "image_upload_info fills BaseImageInfo.width/height from imagesize::blob_size. For JPEG, imagesize 0.15 returns the SOF frame size and never reads the EXIF Orientation tag. Matrix defines w/h as the intended display size. For Orientation 5-8 Bloat publishes the transposed size, while clients display the image rotated. Follow-up to F178, whose fix added these dimensions.",
       "scenario": "A user attaches a portrait phone photo: a 4032x3024 JPEG with EXIF Orientation 6. Bloat sends m.image with w=4032, h=3024. Clients that size the image from info.w/h reserve a landscape tile for a portrait photo and show it letterboxed or with a layout jump.",
-      "evidence": "traced",
-      "evidence_note": "Read image_upload_info, staged_image_info and both send paths, plus imagesize-0.15.0 jpeg.rs (SOF only). Receiving clients' rendering not checked. Tracker: F178 only added the dimensions.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on Windows x64 at 460ad89 (code identical to 3a8bb42): a 3840x2160 JPEG with Exif Orientation 6 sent through both sendAttachment and sendAttachmentStream was published with info.w=3840 and info.h=2160 instead of the displayed 2160x3840. How receiving clients render it was not checked.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "image_upload_info (media_transfer.rs:39) takes width and height from imagesize::blob_size; imagesize 0.15.0's jpeg.rs returns SOF dimensions and never reads EXIF. Both send paths use it (media.rs:855, media_transfer.rs:170). Nothing normalizes orientation; iOS loadFileRepresentation and Android ACTION_OPEN_DOCUMENT upload photos as-is. Follow-up to F178."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Windows x64 library: a 3840x2160 JPEG (C:\\Windows\\Web\\Screen\\img100.jpg) with its APP1 replaced by an Exif APP1 carrying Orientation 6, sent with sendAttachment and with sendAttachmentStream into an unencrypted room; content read back through /messages. Observed: Both events: info.w=3840, info.h=2160 (display size 2160x3840)."
       },
       "status": "open",
       "fixed_in": null,
@@ -12940,6 +12996,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Rust data paths and SDK patches reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -12966,14 +13027,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "room_media asks /messages only for m.room.message and m.room.encrypted events. In an E2EE room a sticker arrives as m.room.encrypted, so the SDK decrypts it and canonical_media's sticker branch lists it as an image item. In a plaintext room the sticker's type stays m.sticker, the server filter drops it, and it never reaches canonical_media. The sticker branch computes thread_root, which only room_media consumes, so listing stickers in the gallery is intended.",
       "scenario": "In an unencrypted room, a user sends several stickers and opens the room's Media history. None appear. In an encrypted room with the same messages, they do appear.",
-      "evidence": "read",
-      "evidence_note": "Read room_media -> canonical_media (sticker branch) -> attachment. No test lists a sticker. Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on Windows x64 at 460ad89 (code identical to 3a8bb42): roomMedia in an unencrypted room returned the m.image but not the m.sticker (scanned=1, so the server filter dropped it), while the same pair in an encrypted room was listed, sticker included.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "room_media filters /messages to m.room.message and m.room.encrypted (media.rs:704). Room::messages decrypts encrypted events, so an encrypted sticker reaches canonical_media's sticker branch (media.rs:533) and is listed; a plaintext m.sticker is dropped by the server filter. thread_root is consumed only at media.rs:773. No gallery test lists a sticker."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Windows x64 library: in an unencrypted room an m.sticker and an m.image sent by raw HTTP, then roomMedia; in an encrypted room created by Bloat, a sticker sent with sendSticker and an image with sendAttachment, then roomMedia. Observed: Unencrypted: items=1, scanned=1, image listed, sticker missing, while unfiltered /messages shows the m.sticker. Encrypted: items=2, image and sticker listed."
       },
       "status": "open",
       "fixed_in": null,
@@ -12984,6 +13045,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Rust data paths and SDK patches reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13011,15 +13077,15 @@
       ],
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "send_sticker re-resolves the selection through collect_packs, which runs widget_packs for every configured widget whatever pack_id was chosen. Once the cache entry expires (10 min after success, 60 s after failure), that means a fresh index fetch plus up to 64 sequential pack fetches per widget, each with a 10 s connect and 20 s total timeout. It gates queuing stickers that do not come from the widget at all.",
-      "scenario": "The user's sticker-widget host drops packets. Opening the picker waits about 10 s per widget before any pack, including the room's, appears. If the user then picks a sticker from the room's m.room.image_pack more than a minute later, after the cached failure has expired, the send waits another 10 s for the widget connect timeout before queuing. A host that answers the index and then stalls each of 64 pack files just under the 20 s request timeout makes a picker load block for about 21 minutes per widget. Any send made more than 10 minutes after that load blocks the same way.",
-      "evidence": "read",
-      "evidence_note": "Read send_sticker, collect_packs, widget_packs, fetch_json and the reqwest timeouts. Not reproduced. Tracker: none.",
+      "scenario": "The user's sticker-widget host stops answering. Opening the picker waits about 10 s per widget for the connect timeout before any pack, including the room's, appears; a sticker sent from the room's own m.room.image_pack more than a minute later, after the cached failure has expired, waits another 10 s before queuing. A host that answers its index and then never answers the pack files makes the widget fail, so only the 60 s failure TTL applies: a picker load, or any sticker send more than a minute after the last one, blocks for one 20 s timeout per listed pack in sequence, about 21 minutes for 64 packs. A host whose packs answer just under 20 s is cached for 10 minutes instead.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 (code identical to 3a8bb42). Windows x64, widget host that accepts TCP and stalls: the picker load took 10.08 s, and a room-pack sendSticker after the 60 s failure TTL blocked 10.07 s (the connect timeout covers the TLS handshake). Linux x86_64, host that answers the index and never answers 3 pack files: picker 60.07 s and a room-pack send after the TTL 60.01 s, one 20 s timeout per pack in sequence. When every pack times out, widget_packs fails, so only the 60 s failure TTL applies.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "send_sticker calls collect_packs (stickers.rs:509), which awaits widget_packs for every widget (341) before reading any room pack, with 10 s connect and 20 s total timeouts and sequential pack fetches; no timeout in the FFI dispatch or coreCall. But the cache keeps a success for 10 minutes and a failure for 60 s, so the delay only hits sends after the entry expired."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: (a) Windows x64 library with a widget host that accepts TCP and never answers: timed stickerPacks, then sendSticker from the room's pack at once and again after 62 s. (b) Linux x86_64 library in WSL with an HTTPS host that answers index.json listing 3 packs and never answers the pack requests: same sequence. Observed: (a) Picker 10.08 s with notice 'Could not reach 127.0.0.1'; send within the failure TTL 13 ms; send after the TTL 10.07 s with one new widget connection. (b) Picker 60.07 s; send within the TTL 2 ms; send after the TTL 60.01 s (index plus 3 sequential packs at the 20 s timeout). Corrected in this pass: scenario."
       },
       "status": "open",
       "fixed_in": null,
@@ -13030,6 +13096,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Rust data paths and SDK patches reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13054,11 +13125,11 @@
       "evidence": "read",
       "evidence_note": "Compared docs/windows-support.md:227 with dnix.lock (13 entries, 11 targets) and wsl_build.dart wslTargets. F197's 'where' names this exact line, so this follows up that fixed entry.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "docs/windows-support.md:227 lists nine targets; dnix.lock at 3a8bb42 has 13 entries for 11 targets. The guide's next sentence already says to rebuild 'every locked target', so the scenario overstated the risk; the problem is a target list that leaves out Android. Not a duplicate: F197 (fixed in 907adaf) was fixed on a branch that did not yet have b80c993's Android lock entries."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Read docs/windows-support.md:227-231, packages/bloat_matrix/dnix.lock and wsl_build.dart:17-22. Observed: Guide: 'all nine native targets (macOS, iOS, Linux and both Windows architectures)'. dnix.lock has 13 entries for 11 targets, including both Android targets and their symbols/ entries; wsl_build.dart builds both Windows and both Android targets."
       },
       "status": "open",
       "fixed_in": null,
@@ -13069,6 +13140,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the bloat_matrix Dart package and native build tooling reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced. Docs finding; confirmed by reading."
         }
       ]
     },
@@ -13100,14 +13176,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "ReadTracker.markRead records seen/fullyRead/clearedLatest at room.latestEventId with an empty viewed list and drops the room's cached window when it does not contain that event (read_state.dart:968-971). For a room that is not open this is the normal case, because only the active timeline calls timelineUpdate. viewedEvents(room) then contains only the latest event ID, and locallyViewed is true only for it. NotificationCoordinator._clearViewedEvents withdraws only markers in viewedEvents, every desktop adapter's markViewed removes only exact marker matches, and _roomsChanged clears a whole room only when it is departed or newly muted. So a delivered main-timeline card whose marker is an earlier event stays in the OS notification list after the room has been explicitly marked read. A remote read changes progress only through _reconcile, which needs a loaded window holding the new marker, so reads on another device withdraw nothing for rooms without one: on desktop through clearEvents, and on mobile through MobilePushService.clearViewed.",
       "scenario": "Desktop with the mentions-only preference: a mention M notifies, then ordinary messages arrive while another room is open. The user picks Mark as read for that room in the sidebar. The receipt is sent and the badge clears, but the card for M stays in the OS notification list until another alert for the room replaces it or the room is opened with M in its loaded window. On any platform, alerts for main-timeline messages that were read on another device likewise stay until the room is opened in Bloat.",
-      "evidence": "read",
-      "evidence_note": "Followed RoomSidebar -> chat_controller.markRead -> ReadTracker.markRead (window removal) -> NotificationCoordinator._readsChanged/_clearViewedEvents -> viewedEvents/locallyViewed -> 'clearEvents' -> os markViewed(target, markers), with exact-marker matching in the Windows, macOS and Linux adapters. MobilePushAccount._readsChanged -> clearViewed uses locallyViewed; Android's count-only Clear is the only room-independent withdrawal. advance_read_state uses a main-scope timeline. Tracker: F066 covers alerts for events viewed on this device; no entry covers explicit mark-read or remote reads.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget test with the real ChatController and NotificationCoordinator, mentions-only): after markRead on a room whose cached window lacks the latest event, the adapter was asked to withdraw only [$after2] while the delivered mention card stayed and the badge cleared to 0; with a window that holds the latest event the mention was withdrawn. The remote-read and mobile clearViewed halves rest on reading: MobilePushAccount._readsChanged -> clearViewed uses the same locallyViewed check, and Android's count-only Clear is the only room-independent withdrawal.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Confirmed: markRead (read_state.dart:940) puts seen/fullyRead/clearedLatest at the latest event with viewed empty and drops a window that lacks it (:968-971). Only the active timeline calls timelineUpdate, so a room that is not open has a stale window, and viewedEvents then yields only the latest ID. The Windows (desktop_services_windows.cpp:359), macOS (NotificationGate.removalFilter) and Linux (notifications.cpp:672) markViewed handlers remove only exact markers, and _roomsChanged clears only departed or newly muted rooms. Corrected: Mark as read sends main-scope receipts (read_state.rs:170-190, hide_threaded_events: true, F028), so thread cards are meant to remain; Android's count-only push clears all of an account's alerts once nothing is unread."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f233_test.dart on Windows: real ChatController, NotificationCoordinator and a recording desktop adapter, mentions-only. The room's cached main window [$old,$seen] is loaded, a mention $mention is delivered, then $after1 and $after2 arrive, then ChatController.markRead(room). Observed: delivered markers=[$mention]; clearEvents batches after markRead=[[$after2]]; viewedEvents=[$after2], locallyViewed($mention)=false, badge unread=0. Control with a window holding $after2: clearEvents=[[$after2, $seen, $mention, $after1]]."
       },
       "status": "open",
       "fixed_in": null,
@@ -13118,6 +13194,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the app core logic reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13144,14 +13225,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "_removeLocalSignIn writes remove-sign-in.intent.v1 first, so an interrupted removal is finished by NativeAccountOpening.restore at the next launch; restore then returns null. In that case _restoreAccount only refreshes archives, drops _savedAccounts[id] and calls _forgetNotificationScope. The normal removal path (_removeAccount) also calls _mobilePush.clear(id), and _mobilePush.unregister() when no saved or open account is left (the F064 token withdrawal from e8bf1f3). The resumed path does neither. Local removal never removes the pusher from the homeserver, so the device token stays registered.",
       "scenario": "iOS, one account. The user taps Remove saved sign-in. The intent file is written, but preserveStoreKey or delete fails or the process is killed, and the user relaunches. At launch the removal completes silently and the account disappears, but its delivered alerts stay. The APNs token is never unregistered, so the homeserver keeps the pusher and the OS keeps showing generic 'New message' alerts for an account no longer in Bloat.",
-      "evidence": "read",
-      "evidence_note": "Read native_account_opening.restore (intent check at :161 -> _removeLocalSignIn -> return null), _restoreAccount's null branch (:1158-1162) and _removeAccount (:1652-1667). No other caller of MobilePushService.clear or unregister exists. remove_saved_signin_test covers the intended restore-time resumption but not mobile push. Tracker: F064 (wontfix remainder) and F212 cover only the direct removal path. Needs an interrupted or failed removal, followed by a relaunch or a Retry sign-in in the same session.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows with the iOS platform override (scratch widget test): an interrupted Remove saved sign-in (preserveStoreKey failure) completed by NativeBackend.restore at the next start removes the account, but the mobile push channel receives neither clear(id) nor unregister(), while the direct removal path sends both. When the interruption is a failed credential delete instead, restore returns null earlier (native_account_opening.dart:152) and the app reaches the same branch. A Retry sign-in in the same session also reaches it (read).",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Confirmed: restore (native_account_opening.dart:161) finishes _removeLocalSignIn and returns null; _restoreAccount's null branch (bloat_app.dart:1158-1162) only refreshes archives, removes _savedAccounts[id] and calls _forgetNotificationScope, while _mobilePush.clear(id) and unregister() are called only from _removeAccount (:1655, :1666), contradicting docs/ios.md. Retry sign-in in the same session reaches the same branch, not only a relaunch. Desktop is correctly excluded, because setScopes drops delivered cards of unregistered scopes."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f234_test.dart on iOS (APNs transport, MobilePushService channel recorded): the real NativeBackend.removeSavedSignIn is interrupted by a preserveStoreKey failure, leaving the intent file; then BloatApp restores through the real NativeBackend.restore. Control: the UI Remove saved sign-in flow. Observed: restore returned null, the account is gone, and the mobile push channel saw only [(takeAction, null)]: no clear, no unregister. Control: [(takeAction), (clear, id), (unregister)]."
       },
       "status": "open",
       "fixed_in": null,
@@ -13162,6 +13243,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the app core logic reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13190,14 +13276,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "The anti-spoofing measure for named links is to render '$label (${web.host})' (and '$label ($destination)' for Matrix links) in the same TextSpan as the label. _anchorText only collapses whitespace, so U+202E/U+2067 and other direction controls in the sender's label survive. Under UAX#9 an unterminated RLO in the label carries into the appended ' (host)' text, which is drawn reversed with mirrored parentheses. The tap still opens the real target, so the displayed host and the opened host differ. The app already strips these controls from attachment names (native_model_adapters.dart:388) but not from link labels.",
       "scenario": "An attacker who owns evil.net sends formatted_body <a href=\"https://moc.elgoog.evil.net/login\">Sign in &#x202E;</a>&#x202C; to keep your account. Bloat renders 'Sign in (ten.live.google.com) to keep your account', which reads as a google.com host. Clicking opens https://moc.elgoog.evil.net/login.",
-      "evidence": "read",
-      "evidence_note": "Read _link, _anchorText and the whitespace regex, which does not match U+202A-202E or U+2066-2069. presentation.rs passes formatted_body through unchanged, and package:html decodes &#x202E;. The web link is a plain TextSpan in one Text.rich paragraph, so an RLO in the label covers the appended host. The inline 'Load preview from homeserver · host' button (message_text.dart:721) shows the real host, but only for the message's first web link (_previewTarget ??=), so an earlier benign link moves it to another host. Rendering not reproduced; relies on SkParagraph/ICU bidi. F057 added the destination suffix and F035 strips bidi controls only from file names; the tracker rated both P3.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget test, Segoe UI through Flutter's SkParagraph): the scenario's HTML renders as 'Sign in (ten.live.google.com)  to keep your account' with mirrored parentheses, while the link's tap opens https://moc.elgoog.evil.net/login. _anchorText keeps U+202E and the appended ' (host)' shares the label's TextSpan. The inline 'Load preview from homeserver · host' button (message_text.dart:721) names the real host only for the message's first web link and was not part of the test. F057 added the destination suffix and F035 strips bidi controls only from file names; the tracker rated both P3.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Real: _link builds '$label (${web.host})' as one plain TextSpan in a single Text.rich paragraph, _anchorText only collapses whitespace, and nothing strips U+202A-202E or U+2066-2069 outside _attachmentName. Severity P3 to match F035 and F057. The inline 'Load preview from homeserver · host' button shows the real host, but only for the first web link."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f235_f236_test.dart rendering MessageText with the scenario's formatted_body in Segoe UI (loaded from C:\\Windows\\Fonts), reconstructing the visual order from RenderParagraph boxes, writing a PNG and invoking the link's tap recognizer. Observed: Visual text 'Sign in (ten.live.google.com)  to keep your account' (PNG checked), while the tap opens https://moc.elgoog.evil.net/login. The control without direction controls shows '(moc.elgoog.evil.net)'."
       },
       "status": "open",
       "fixed_in": null,
@@ -13208,6 +13294,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the timeline, composer, media and threads UI reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13233,14 +13324,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "_node numbers each li by counting li siblings from 1 (listOrdinal) and never reads the parent ol's start attribute. The Matrix spec and ruma-html's sanitizer allow start on ol. CommonMark emits <ol start=\"N\"> whenever a list does not begin at 1, including from Bloat's own composer.",
       "scenario": "A user sends '3. Restart the server', or a markdown list interrupted by a paragraph so its second part becomes <ol start=\"2\">. Bloat displays '1. Restart the server' or restarts the second part at 1.",
-      "evidence": "read",
-      "evidence_note": "Read the li/ol branch in _node; ruma-html 0.9.0 clean.rs allows ol start. formatted_messages_test.dart covers only lists starting at 1. Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget test): <ol start=\"3\"><li>x</li></ol> renders '1. x' and <ol start=\"2\"> with two items renders '1. a / 2. b'. That the composer's pulldown-cmark output carries start=N was read (ruma-html 0.9.0 allows ol start; pulldown-cmark emits it), not run.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "li numbering comes only from listOrdinal (message_text.dart:375-394); nothing reads ol start. ruma-html 0.9.0 allows ol start; the composer sends through text_markdown and pulldown-cmark emits <ol start=\"N\">. The only ol test starts at 1."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f235_f236_test.dart printing MessageText's plain text for three lists. Observed: '<ol start=\"3\"><li>x</li></ol>' renders '1. x'; '<ol start=\"2\"><li>a</li><li>b</li></ol>' renders '1. a / 2. b'."
       },
       "status": "open",
       "fixed_in": null,
@@ -13251,6 +13342,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the timeline, composer, media and threads UI reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13281,15 +13377,15 @@
       ],
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "TimelineSelectionArea makes every Text in a row selectable unless it sits under SelectionContainer.disabled. The history control, code-block chrome, link-preview button, avatars, readers and search header are excluded, and a test checks that 'Load earlier messages' is not copied. Several row controls are not excluded: reaction chips and 'All reactions...', the thread-replies button, 'Retry send', the attachment buttons, the poll buttons and 'Retry quote'. GlassButton leaves its label selectable.",
-      "scenario": "Select a range of messages, or use Select All, where one message has reactions and another has an attachment, then press Cmd/Ctrl+C. The clipboard contains UI text such as '👍 3', 'All reactions…', '2 replies in thread', '12.0 KiB', 'Save…' and 'Retry send' run together with the message bodies, because Flutter joins the selected fragments with no separator.",
-      "evidence": "read",
-      "evidence_note": "Read the row widget tree and every SelectionContainer.disabled use in features/timeline and media, plus GlassButton/GlassTooltip. Copy tests assert only bodies included and the history button excluded. Clipboard contents not reproduced. Tracker: none.",
+      "scenario": "Select a range of messages, or use Select All, where one message has reactions and another has an attachment, then press Cmd/Ctrl+C. The clipboard contains UI text such as '👍 3', 'All reactions…', '2 replies in thread', '12.0 KiB', 'Save…', 'Send failed' and 'Retry send' run together with the message bodies, because Flutter joins the selected fragments with no separator.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget test): Select All + Copy over rows with reactions, thread replies, an attachment and a failed own send puts '2 replies in thread', '👍 3', 'All reactions…', '12.0 KiB', 'Save…', 'Send failed' and 'Retry send' into the clipboard, run together with no separators; the same rows without those features copy only timestamps, senders and bodies. Status labels ('Send failed', and by the same code 'Edit queued' and 'Removal queued') are copied as well. Poll buttons, 'Retry quote' and 'Load preview' were not tested.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Real. SelectionContainer.disabled appears only around the search header, the New messages divider, the history control, code-block chrome, the link preview and avatars or readers; the listed buttons aren't excluded. The GlassButton line is 165, not 163, and Flutter joins selected fragments with no separator."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f237_test.dart: real ConversationView on Windows with rows carrying reactions and thread replies, a 12 KiB attachment and a failed own send; click a body, Ctrl+A, Ctrl+C, capture the clipboard. Control without those features. Observed: Clipboard: '2026-01-01 09:00:00PeerAlpha body text.2 replies in thread👍 3All reactions…2026-01-01 09:01:00Peerreport.pdf12.0 KiBSave…2026-01-01 09:02:00MeGamma body text.Send failedRetry send'. Control: only timestamps, senders and bodies. Corrected in this pass: scenario."
       },
       "status": "open",
       "fixed_in": null,
@@ -13300,6 +13396,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the timeline, composer, media and threads UI reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13327,14 +13428,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "Only two widgets read ChatController.verificationOffers: the sidebar's 'Review verification requests (n)' button, which listens to the active account only, and AccountContent, which exists only inside Settings for the account selected there. MobileShell never reads the offers, and no OS notification is posted for them. A request addressed to a non-active desktop account, or to any account on a phone, is invisible during the offer lifetime unless the user opens that account's Settings.",
       "scenario": "Signed in on an iPhone, the user clicks Verify on the new Bloat session in Element desktop. Element waits, but Bloat's Chats and Account pages show nothing. An open conversation shows only the generic 'Set up recovery or verify this device' banner, which does not mention the waiting request, and the request expires. On desktop with accounts A (active) and B, a request for B gives no indication in the sidebar.",
-      "evidence": "read",
-      "evidence_note": "Grep for verificationOffers outside core finds only room_sidebar.dart:1425 (the active account) and account_panel.dart:450 (Settings). MobileShell and the multi-account sidebar never read them; every account controller subscribes in start() (bloat_app.dart:791). DeviceVerificationNotice (desktop_shell.dart:525; mobile_shell.dart:1077, only with a room open) reports only that this device is unverified; its button opens Settings > Accounts, is indirect, does not name the request, and is absent for requests to a verified device or from another user. Notification code has no verification handling. Tracker: F026, F148, F216 are different issues.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget tests): on desktop an offer on the non-active account b shows nothing, while the same offer on the active account shows 'Review verification requests (1)'; in the iOS mobile shell an offer held by the controller appears on neither the Chats tab, the Account tab nor in an open room. The mobile fixture is a preview backend, so the generic DeviceVerificationNotice banner of a real unverified device (which does not mention the request) is not shown there.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Only room_sidebar.dart:1425 (active controller) and AccountContent (account_panel.dart:450) read verificationOffers; every account controller subscribes in start() (bloat_app.dart:791). DeviceVerificationNotice shows a generic unverified-device banner whose button opens Settings > Accounts, an indirect path that does not name the request and is absent for requests to a verified device or from another user."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f238_f239_test.dart: desktop DesktopShell with accounts a (active) and b implementing IncomingVerificationBackend, offer on b then on a; mobile BloatApp (iOS) with a preview backend carrying an offer, checking the Chats tab, the Account tab and an open room. Observed: Desktop: b has 1 offer, nothing shown; once a has one, 'Review verification requests (1)'. Mobile: controller.verificationOffers=1, nothing shown on Chats, Account or in an open room."
       },
       "status": "open",
       "fixed_in": null,
@@ -13345,6 +13446,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13371,14 +13477,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "For a room of a non-active account, 'Room details...' opens RoomDetailsDialog with that account's controller. Its 'Pinned messages' link calls showConversationTool, which runs controller.navigateToCachedEvent on the hidden controller and closes the dialog. AccountNavigation reveals a selection change only for the active account, so nothing visible changes. The highlights path in the same file (lines 408-415) handles this by calling navigation.openRoom with the account id; the pins path does not.",
       "scenario": "Two accounts with grouped rooms, A active. Right-click a room of B, Room details..., Pinned messages, click a pin. Both dialogs close and A's conversation stays on screen; B's hidden controller has jumped to the event.",
-      "evidence": "read",
-      "evidence_note": "Traced _roomMenu 'details', RoomDetailsDialog pins row and onOpenedPin, showConversationTool's navigateToCachedEvent, AccountNavigation.updateAccounts (_revealRoom only for the active account). Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget test): opening a pinned message from account b's Room details while a is active leaves a active and a's conversation on screen, while b's hidden controller selects the room and focuses the pinned event, and both dialogs close; the Mentions and highlights path from the same menu switches to b.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Room details for another account's room use that account's controller (room_sidebar.dart:345-353); the pins row calls showConversationTool -> navigateToCachedEvent on the hidden controller, then pops. AccountNavigation reveals changes only for the active account; _showHighlights (408-415) instead calls navigation.openRoom with the account id. No test covers pins across accounts."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f238_f239_test.dart: DesktopShell with grouped accounts implementing pins and highlights; open a's room, right-click b's room, Room details, Pinned messages, click the pin. Control: the Mentions and highlights path. Observed: After the pin: active account a, shell a, b's hidden controller selected !shared:test and focused $pinned, both dialogs closed. Control: active b, shell b, b focused $highlight."
       },
       "status": "open",
       "fixed_in": null,
@@ -13389,6 +13495,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13418,14 +13529,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "_logoutAccount adds the id to _signingOut but does not call setState(_syncViews) until the logout has finished or failed. AccountView.removing is derived from _signingOut only inside _syncViews, so it stays false through the intent write, flushes, pusher withdrawal and network revocation. _removeAccount syncs views right after adding to _signingOut. SettingsPanel relies on removing to replace account controls with 'Account cleanup is in progress...', and the shells' _signOut show no busy state.",
       "scenario": "The server is slow. The user confirms Sign out. For several seconds nothing changes: rooms, menus and Settings controls stay live. Choosing Sign out again shows another confirmation and is silently ignored. On macOS the Settings window still offers 'Change recovery key'; if the user rotates the key during revocation, logout completion force-pops the 'Save your recovery key' dialog through popUntil, bypassing its PopScope, and the new key is never shown.",
-      "evidence": "read",
-      "evidence_note": "Read _logoutAccount 1256-1340 (no _syncViews before the first await), _syncViews, _removeAccount, SettingsPanel._updateAccount and _clearPreviousAccountDialogs, DesktopShell._signOut and MobileShell._signOut. Tracker: F004, F047, F050 cover failure handling.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows (scratch widget test): while a sign-out's backend logout is pending, AccountView.removing stays false, Settings shows the account's controls rather than the cleanup notice, and choosing Sign out again shows a second confirmation that is then ignored; Remove saved sign-in sets removing at once. The macOS 'Change recovery key' and popUntil/PopScope part of the scenario was read, not exercised.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "_logoutAccount adds to _signingOut (bloat_app.dart:1258) and calls _syncViews only after success (1318) or in finally (1338); _removeAccount syncs right after adding (1639). AccountView.removing is computed only in _syncViews, yet SettingsPanel, message_link_dialog and cached_search_dialog check it on live accounts. Both shells' _signOut have no busy state; at completion _clearPreviousAccountDialogs calls popUntil, which ignores PopScope."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Widget test zz_repro_f240_test.dart: BloatApp whose logout() waits on a Completer; tap Sign out, confirm, inspect AccountView.removing, open Settings > Accounts, choose Sign out again. Control: Remove saved sign-in of a failed account with a gated removeSavedSignIn. Observed: Logout in flight: removing=false, shell still shown, no cleanup notice, account controls present, a second confirmation shown and then ignored (still 1 logout call). Control: removing=true at once."
       },
       "status": "open",
       "fixed_in": null,
@@ -13436,6 +13547,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13463,13 +13579,13 @@
       "claim": "BloatIconButton, BloatMenuButton and GlassIconButton set GlassButton.semanticLabel to the tooltip text and also wrap the button in GlassTooltip without excludeFromSemantics. GlassTooltip always adds Semantics(tooltip: message). Both merge into one node whose label and tooltip are identical. Elsewhere the code passes excludeFromSemantics: true when the child already has a label, which shows duplication is meant to be avoided.",
       "scenario": "With VoiceOver on iOS, focusing the login screen's 'Show password' button, or any BloatIconButton, BloatMenuButton or GlassIconButton with a tooltip in shared views such as the composer or image viewer, reads the name twice, because the engine sets accessibilityLabel to 'Show password\\nShow password'. On Windows the sidebar's 'Add account' button has the MSAA name 'Add account. Add account', and UIA repeats 'Add account' as help text, which Narrator can read after the name.",
       "evidence": "traced",
-      "evidence_note": "Read GlassButton, GlassTooltip and the three wrappers. Flutter 3.50.1: rendering/object.dart:5868 absorbs the button's config into the tooltip's Semantics, so both share one node; semantics.dart:4251 sends the tooltip separately with no dedupe. Engine: iOS SemanticsObject.mm:583-595 concatenates label and tooltip; Windows ax_platform_node_win.cc:1023-1028 and 2255-2258 add it to the MSAA name and UIA HelpText; Android BaseRoleConfigurator.java:372-378 uses separate tooltipText; macOS ax_platform_node_mac.mm and the Linux embedder ignore the tooltip. Speech not observed. Tracker: none.",
+      "evidence_note": "Semantics reproduced 2026-11-29 at 460ad89 on Windows (scratch tests in glass and the app): GlassIconButton, BloatIconButton and BloatMenuButton each produce exactly one button node whose label and tooltip are the same string, and excludeFromSemantics on the tooltip leaves the label only. Engine handling (iOS SemanticsObject.mm:583-595 concatenation; Windows ax_platform_node_win.cc MSAA name and UIA HelpText) was read in the Flutter 3.50.1 sources; speech was not observed.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Label and tooltip land on one node and are sent separately with no dedupe. iOS SemanticsObject.mm:583-595 joins them into accessibilityLabel; Windows ax_platform_node_win.cc:1023-1028 appends the tooltip to the MSAA name and 2255-2258 exposes it as UIA HelpText. Android passes tooltipText separately; macOS and Linux bridges ignore tooltips. The tooltip line is glass_tooltip.dart:41."
+        "verdict": "confirmed",
+        "method": "Partly reproduced on the Windows 11 host; the rest re-read",
+        "note": "Ran: Semantics-tree tests zz_repro_f241_test.dart (glass) and zz_repro_f241_bloat_test.dart (app). Observed: GlassIconButton: one button node with label=\"Open inspector\" tooltip=\"Open inspector\"; BloatIconButton: label=\"Add account\" tooltip=\"Add account\"; BloatMenuButton: label=\"More actions\" tooltip=\"More actions\". Control with excludeFromSemantics on the tooltip: tooltip empty."
       },
       "status": "open",
       "fixed_in": null,
@@ -13480,13 +13596,18 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the rooms, search, account, auth, app shell and Glass reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Partly reproduced. Evidence stays 'traced': the duplicated node was observed, the double announcement was not."
         }
       ]
     },
     {
       "id": "F242",
       "title": "Pasting on Windows reads virtual files and clipboard image data on the UI thread, not on a worker.",
-      "severity": "P3",
+      "severity": "P2",
       "kind": "bug",
       "area": "windows/files",
       "platforms": [
@@ -13503,14 +13624,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "Paste calls OleGetClipboard and then FromObject on the UI thread. Unless the clipboard's data object reports asynchronous mode, which a producer must opt into, FromObject copies PNG or DIB data of up to 256 MiB and runs ReadWindowsFileSelection, which reads up to four virtual-file streams of 16 MiB each across processes, before handing anything to a worker. OLE requires the synchronous route only inside a Drop call. docs/windows-support.md says file reads and image encoding run on a worker.",
       "scenario": "The user copies a 15 MiB file from a virtual-file producer that has not opted into asynchronous mode (Outlook attachments and files inside an Explorer .zip folder are typical sources; whether they opt in for clipboard copies was not checked) and presses Ctrl+V in the composer. While the producer renders the file, Bloat's UI thread waits and the window is unresponsive.",
-      "evidence": "read",
-      "evidence_note": "Followed the files.paste handler, Paste, FromObject (asynchronous-capability check, PNG/DIB GlobalBytes, ReadWindowsFileSelection), then Start. Did not verify whether OleGetClipboard's object forwards IDataObjectAsyncCapability. Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows with a scratch harness built from the unmodified windows_files.cpp and clipboard producers in a second process. Paste blocks the calling (UI) thread while it copies a 64 or 225 MiB DIB (125-808 ms), while a delayed-rendering owner renders (3.0 s and 6.5 s; Windows flags the window hung at 5.6 s), and while a 15 MiB virtual file's stream renders (3.1 s and 6.7 s). OleGetClipboard's object does forward a cross-process OLE producer's IDataObjectAsyncCapability; with GetAsyncMode TRUE, Paste returned in 2-4 ms and the reading ran on the worker. Win32 SetClipboardData owners (screenshot tools and most apps) never expose it, so their bitmaps are always copied on the UI thread. Raised to P2 by the reproduction pass: the stall is user-visible and matches F223. Not checked: whether Explorer zip folders or Outlook opt in.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Paste (line 850) runs from the files.paste handler on the platform thread. When GetAsyncMode is absent or FALSE (744), FromObject copies PNG/DIB data up to kMaxClipboardBytes (752/754) and calls ReadWindowsFileSelection (764) inline. Not verified: whether the OLE clipboard wrapper exposes a producer's IDataObjectAsyncCapability, or whether Explorer zip folders or Outlook opt in for clipboard copies; claim and scenario softened accordingly."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Scratch harness built from the unmodified windows_files.cpp, with clipboard producers in a second process: immediate 64/225 MiB CF_DIB, delayed-rendered CF_DIB, an OLE FILEDESCRIPTOR/FILECONTENTS object with a slow stream, and the same object with IDataObjectAsyncCapability; Paste timed on the window-owning thread. Observed: Paste blocked 125-808 ms copying 64/225 MiB DIBs, 3.0 s and 6.5 s for a delayed-rendering owner (IsHungAppWindow TRUE at 5.6 s), and 3.1 s and 6.7 s for a 15 MiB virtual file. With the async capability exposed, Paste returned in 2-4 ms and reading ran on the worker. OleGetClipboard's object exposes a cross-process OLE producer's IDataObjectAsyncCapability, but never for Win32 SetClipboardData owners. Corrected in this pass: severity."
       },
       "status": "open",
       "fixed_in": null,
@@ -13521,6 +13642,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Windows plugin, runner and packaging reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced. During a cross-process IStream read COM's modal loop keeps pumping, so the window is not flagged hung, but the paste handler has not returned."
         }
       ]
     },
@@ -13545,14 +13671,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "StartupHost::Start calls MigrateLegacy on every launch and lets any error propagate, so wWinMain shows only \"Bloat could not initialize Windows startup\" and exits. Two cases fail permanently: (1) a legacy file reappears after an 'absent' receipt was recorded, so the hashes differ and MigrateLegacy throws kCorrupt; (2) a legacy file sits in a Roaming AppData redirected to a UNC path or a non-fixed drive, so LocalDirectory(source) throws. Refusing to import may be intended, but it also locks the user out of the separate vault and every saved account, and the message gives no clue to remove %APPDATA%\\dev.slopbot\\Bloat\\flutter_secure_storage.dat.",
       "scenario": "On a domain PC with roaming profiles, Bloat already recorded the legacy file as absent; an older Bloat on another machine leaves flutter_secure_storage.dat in Roaming and the profile syncs it in. Or a user with redirected AppData\\Roaming upgrades from an old build. Every launch shows the generic error and exits.",
-      "evidence": "read",
-      "evidence_note": "Traced Start, MigrateLegacy, LegacyPath, LocalDirectory and the receipt comparison through to main's catch. windows_store_native_test asserts kCorrupt but not its effect on startup. Tracker: F053 and F174 cover other storage failures.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 at 460ad89 on Windows with a scratch harness built from the unmodified windows_store.cpp and startup_host.cpp (non-registering WindowsShell stub, a copy of wWinMain's try/catch, scratch directories only): after an 'absent' receipt, a valid DPAPI legacy file makes MigrateLegacy throw kCorrupt, StartupHost::Start propagates it, and every later launch ends in the generic \"could not initialize Windows startup\" box with exit 1, while the vault (with an existing account) and the legacy file stay intact. A legacy file reached through a UNC path (\\\\localhost\\C$) throws kInvalid at the same point. A reappearing file with identical bytes is instead deleted silently, so only a different file locks startup. The non-fixed-drive case was not run.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "StartupHost::Start calls MigrateLegacy on every launch with no try (startup_host.cpp:117), and main.cpp:107 shows only the generic box. With an 'absent' receipt, a reappearing file throws kCorrupt at line 391 (windows_store_native_test asserts that throw but not its effect on startup). A file on a UNC-redirected Roaming folder makes LocalDirectory throw kInvalid; a non-fixed drive throws Unavailable at line 105. The docs say a changed legacy file is 'preserved and rejected' without mentioning that startup stops. F053 and F174 differ."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Scratch harness built from the unmodified windows_store.cpp, startup_host.cpp and dependencies, with a non-registering WindowsShell stub and a copy of wWinMain's try/catch, all in scratch directories: launch with no legacy file (receipt 'absent'), add an account, write a valid DPAPI legacy file, launch again twice; then the same with the legacy root reached through \\\\localhost\\C$. Observed: Direct MigrateLegacy throws StoreFailure(kCorrupt); launches 2 and 3 end in 'Bloat could not initialize Windows startup. Existing data was preserved.' with exit 1, the vault and its account and the legacy file intact. UNC case: StoreFailure(kInvalid) to the same box, exit 1."
       },
       "status": "open",
       "fixed_in": null,
@@ -13563,6 +13689,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Windows plugin, runner and packaging reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13587,11 +13718,11 @@
       "evidence": "reproduced",
       "evidence_note": "Windows PowerShell 5.1 in a scratch directory: a ZIP given ZoneId=3 and extracted through Shell.Application CopyHere (zipfldr, the engine behind Extract All) gave every file ZoneId=3 plus ReferrerUrl, and [IO.File]::Copy of each extracted .exe, .dll, .ps1 and .txt kept that stream. Start-Process -Wait on an unsigned test executable returned at once unmarked, but with ZoneId=3 it was still blocked after 20 s (consistent with the attachment security prompt, not seen on screen). Also read Copy-BloatCandidate, Read-BloatInstallation and Invoke-BloatInstall/Invoke-BloatNativeCommand.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "Reproduced the mark propagation through Shell zip extraction and [IO.File]::Copy keeping it. Correction: --prepare-install runs the extracted candidate, which extraction marks either way; only --register on the installed copy and later launches are caused by the copy."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: The mechanism was reproduced during the refutation round on the same code (3a8bb42): Windows PowerShell 5.1 in a scratch directory, a ZIP given ZoneId=3 and extracted through Shell.Application CopyHere (zipfldr, the engine behind Extract All), then [IO.File]::Copy of each extracted file as Copy-BloatCandidate does, then Start-Process -Wait on an unsigned test executable with and without the mark. Not repeated in this pass; the full install.ps1 was not run, because it registers Bloat for the user. Observed: Every extracted file carried ZoneId=3 plus ReferrerUrl, and [IO.File]::Copy kept that stream on each .exe, .dll, .ps1 and .txt. The unmarked test executable returned at once; the marked one was still blocked after 20 s (consistent with the attachment security prompt, not seen on screen)."
       },
       "status": "open",
       "fixed_in": null,
@@ -13602,6 +13733,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Windows plugin, runner and packaging reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced. Reproduced in the refutation round, not repeated here."
         }
       ]
     },
@@ -13625,14 +13761,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "temporarilyUnavailable() stores failed=true. The spec says the distributor sends NEW_ENDPOINT when its server is back. newEndpoint() clears failed only when the endpoint changed, so the usual recovery with the same endpoint leaves failed set. While an endpoint exists nothing else clears it. snapshot() keeps reporting failed and MobilePushAccount.refresh keeps scheduling its backoff retry.",
       "scenario": "The distributor's server goes down briefly: TEMP_UNAVAILABLE, then NEW_ENDPOINT with the same endpoint. Bloat still shows 'On for this account', but each account's retry timer settles at every 5 minutes. Because the flag is kept in SharedPreferences it starts again after every launch, until the distributor reports a different endpoint or the registration is reset. Each firing re-reads protected storage and calls a native registration that does nothing.",
-      "evidence": "read",
-      "evidence_note": "Read the receiver branches, UnifiedPushState (newEndpoint, temporarilyUnavailable, shouldDiscover, snapshot) and mobile_push.dart's retry rule. Spec AND_3.1.0. Not run. Tracker: none.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on the Android 17 emulator at 460ad89 (code identical to 3a8bb42): TEMP_UNAVAILABLE followed by NEW_ENDPOINT with the same endpoint left failed=true in dev.slopbot.bloat.unifiedpush.xml. With jdb on FlavourTransport.registration, Dart's backoff retries fired with request=true at +15, +30, +60 and +120 s, none calling register() or a gateway lookup, while the status showed 'On for this account.' After force-stop and relaunch the flag was still set and the retries restarted. The 240 s and 300 s steps were not waited for.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
-        "verdict": "corrected",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "temporarilyUnavailable sets failed; a NEW_ENDPOINT with the same endpoint matches neither branch, and shouldDiscover is false once the gateway is known, so nothing clears failed. The flag lives in SharedPreferences, so it survives restarts: the timer restarts after every launch until the endpoint changes or the registration is reset. P3 fits."
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Emulator, clean registration: TEMP_UNAVAILABLE then NEW_ENDPOINT with the same endpoint sent to Bloat's receiver with adb; shared_prefs read with run-as; FlavourTransport.registration watched in jdb for about 4 minutes, then after a force-stop and relaunch. Observed: failed=true appeared after TEMP_UNAVAILABLE and stayed after the same-endpoint NEW_ENDPOINT. Retries with request=true at +15, +30, +60 and +120 s, none calling register() or a lookup; status 'On for this account.' After force-stop the flag was still set and retries restarted at +15 and +30 s after relaunch."
       },
       "status": "open",
       "fixed_in": null,
@@ -13643,6 +13779,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Apple and Android native code reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     },
@@ -13665,14 +13806,14 @@
       "where_commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
       "claim": "gradle-wrapper.properties pins Gradle 9.5.0 by URL only, with no distributionSha256Sum, so the wrapper runs whatever distribution it downloads; dependency verification does not cover the distribution. tool/android/push_test_distributor is its own Gradle root (`gradlew -p`) with no gradle/verification-metadata.xml, so the Android Gradle plugin and its jars are fetched unchecked. docs/android.md says Gradle checks every file it downloads, which holds only for the app's own build.",
       "scenario": "On a fresh build host, build the test distributor as docs/android.md instructs, or let the wrapper fetch its distribution for the first time. A file substituted by a compromised mirror, proxy or cache runs in the build JVM with no verification failure.",
-      "evidence": "read",
-      "evidence_note": "verification-metadata.xml exists only under apps/bloat/android/gradle; gradle-wrapper.properties has no checksum; the distributor directory has no gradle/ folder. Not run. Tracker: F217 covers missing host entries, not these gaps.",
+      "evidence": "reproduced",
+      "evidence_note": "Reproduced 2026-11-29 on the Windows host with the Gradle 9.5.0 wrapper and AGP 9.3.1: gradle-wrapper.properties has no distributionSha256Sum, and `gradlew -p tool/android/push_test_distributor assembleDebug --dependency-verification strict` succeeded with nothing verified, because that root has no gradle/verification-metadata.xml. The same project with an empty metadata file failed strict mode at the AGP plugin marker POM, and lenient mode listed 276 artifacts that the real root resolves unchecked. docs/android.md:52 states the check without that caveat.",
       "verification": {
-        "commit": "3a8bb42372cce7a65a39c5aa21bfb3f2e3b97ad6",
+        "commit": "460ad89bad49dc58f928487dc71b562468f2cb9b",
         "date": "2026-11-29",
         "verdict": "confirmed",
-        "method": "Read by a second, independent reviewer told to refute it",
-        "note": "gradle-wrapper.properties:5 has only distributionUrl; Gradle treats distribution checksum checking as opt-in through distributionSha256Sum. tool/android/push_test_distributor is its own root with no gradle/ folder, so AGP and its dependencies resolve without verification. docs/android.md:52-54 states the check without that caveat. P3 tooling. Not covered by F217."
+        "method": "Reproduced on the Windows 11 host",
+        "note": "Ran: Read gradle-wrapper.properties and the distributor directory; built the distributor with `gradlew -p tool/android/push_test_distributor assembleDebug --dependency-verification strict --info`; contrast build of a scratch copy with an empty gradle/verification-metadata.xml in strict and lenient modes. Observed: No distributionSha256Sum. The strict build succeeded with no verification at all. The copy with an empty metadata file failed strict mode at the AGP plugin marker POM, and lenient mode listed 276 unverified artifacts."
       },
       "status": "open",
       "fixed_in": null,
@@ -13683,6 +13824,11 @@
           "date": "2026-11-29",
           "by": "Master review at 3a8bb42 (Windows 11 host, nine reviewers by area)",
           "note": "Found by the Apple and Android native code reviewer."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Reproduction pass at 460ad89 (Windows 11 host)",
+          "note": "Reproduced."
         }
       ]
     }
