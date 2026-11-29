@@ -121,7 +121,7 @@
       "native_lock_commit": "3112182a43e30662b0cfb38be9a7cec27850176d"
     }
   },
-  "next_id": "F206",
+  "next_id": "F217",
   "findings": [
     {
       "id": "F001",
@@ -8162,15 +8162,15 @@
       "evidence": "read",
       "evidence_note": "Follows from the documented rule that shared Rust input changes require every target to be rebuilt and verified. Third pass: read native_build.dart, wsl_build.dart, update_native_lock.dart and the build hook, and compared the working-tree lock with HEAD: only the two Windows hashes changed, and both differ from their previous values.",
       "verification": {
-        "commit": "6e7156164199a9300075d6091c8e15df551581de",
-        "date": "2026-11-28",
-        "verdict": "corrected",
-        "method": "Windows host",
-        "note": "The Android merge (db8583b) changes shared bloat_core Rust (ABI 38), so every library changes. 6e71561 built the Windows x64, Windows ARM64, Android arm64 and Android x86_64 entries once in WSL; the Apple and Linux entries still match the source before the merge."
+        "commit": "0a75487ee56eeaaf62ad9b636eeaf7584c79adc4",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Rebuilt and independently verified on the Apple Silicon host",
+        "note": "On Apple Silicon, update_native_lock.dart rebuilt the five Apple and two Linux entries for the merged source, and verify_native.dart compiled each again independently and matched. The Windows and Android entries are the ones reproduced in e43998c."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "3112182 rebuilt and verified all nine entries. Reopened by the Android merge (db8583b). Verified on Windows at e12fc21 with verify_native.dart: Windows x64 (also identical to the Android branch's build), Android x86_64 and Android arm64 match their entries; Windows ARM64 does not reproduce (F205). e43998c fixed F205 and F202: all four Windows and Android entries, including the new unstripped Android entries, were rebuilt and reproduced by verify_native.dart. Remaining: rebuild the five Apple and two Linux entries on an Apple Silicon Mac.",
+      "status": "fixed",
+      "fixed_in": "0a75487ee56eeaaf62ad9b636eeaf7584c79adc4",
+      "resolution": "3112182 rebuilt and verified all nine entries. Reopened by the Android merge (db8583b). Verified on Windows at e12fc21 with verify_native.dart: Windows x64 (also identical to the Android branch's build), Android x86_64 and Android arm64 match their entries; Windows ARM64 does not reproduce (F205). e43998c fixed F205 and F202: all four Windows and Android entries, including the new unstripped Android entries, were rebuilt and reproduced by verify_native.dart. Remaining: rebuild the five Apple and two Linux entries on an Apple Silicon Mac. On Apple Silicon, update_native_lock.dart rebuilt the five Apple and two Linux entries for the merged source, and verify_native.dart compiled each again independently and matched. The Windows and Android entries are the ones reproduced in e43998c. All eleven targets now match the source.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -8241,9 +8241,14 @@
           "date": "2026-11-28",
           "by": "Windows-host fix of F202 and F205 (e43998c)",
           "note": "update_native_lock.dart rebuilt the four Windows and Android entries; verify_native.dart then reproduced each: aarch64-pc-windows-msvc 9547a58c… (unchanged, now ordered), x86_64-pc-windows-msvc 53242742… (unchanged), aarch64-linux-android 6946f6e2… with symbols e5d92d3a…, x86_64-linux-android c2ff6d71… with symbols 7db8f3a7…. The symbols entries are the previous Android entries. The Apple and Linux entries are untouched and still stale."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "On Apple Silicon, update_native_lock.dart rebuilt the five Apple and two Linux entries for the merged source, and verify_native.dart compiled each again independently and matched. The Windows and Android entries are the ones reproduced in e43998c."
         }
       ],
-      "updated": "2026-11-28",
+      "updated": "2026-11-29",
       "separate_windows_review": {
         "commit": "3f09a541a1295948573682774df9ad2a996f4974",
         "reported_status": "open",
@@ -11882,6 +11887,433 @@
           "date": "2026-11-28",
           "by": "Windows-host follow-up after the remote merge (e12fc21)",
           "note": "Found while verifying the lock."
+        }
+      ]
+    },
+    {
+      "id": "F206",
+      "title": "A failed FCM token fetch crashes the app",
+      "severity": "P1",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "fcm flavour only.",
+      "where": [
+        "apps/bloat/android/app/src/fcm/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:57"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "The token listener reads task.result before checking task.isSuccessful. Task.getResult() throws on a failed or cancelled task, inside a main-thread listener, so the exception is uncaught.",
+      "scenario": "On the fcm build, resume Bloat while offline: refresh(request: true) asks for a token, Firebase fails with SERVICE_NOT_AVAILABLE, and the process dies; Dart never gets its reply.",
+      "evidence": "read",
+      "evidence_note": "getResult() throws RuntimeExecutionException for a failed task and CancellationException for a cancelled one; takeIf runs after its receiver is evaluated.",
+      "verification": {
+        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
+        "note": "The listener checks isSuccessful before reading the result, so a failed fetch replies `failed` and Dart retries with its backoff."
+      },
+      "status": "fixed",
+      "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+      "resolution": "The listener checks isSuccessful before reading the result, so a failed fetch replies `failed` and Dart retries with its backoff.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review and confirmed by reading the code path."
+        }
+      ]
+    },
+    {
+      "id": "F207",
+      "title": "A failed UnifiedPush gateway lookup retries itself in a loop",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "unifiedpush flavour only.",
+      "where": [
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:74",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:164"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "Discovery.Failed leaves the gateway unknown, so needsDiscovery stays true. Every finished lookup posts registrationChanged, Dart refreshes every account, and each account's registration starts another lookup.",
+      "scenario": "With the device offline the lookup fails at once, and lookup, registrationChanged, refresh and registration spin without pause, reading secure storage each round. With two accounts each lookup queues two more.",
+      "evidence": "read",
+      "evidence_note": "Traced from discover() through MobilePush.registrationChanged, bloat_app.dart's _refreshMobilePush and MobilePushAccount.refresh back to registration().",
+      "verification": {
+        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
+        "note": "One lookup runs at a time. After a failed lookup, registration starts another only for a request, which Dart makes when its retry timer fires (15 s doubling to 5 min) or the person taps (UnifiedPushState.shouldDiscover). The change reported after a failure therefore refreshes without looking again. Kotlin unit tests cover the rule but were not run."
+      },
+      "status": "fixed",
+      "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+      "resolution": "One lookup runs at a time. After a failed lookup, registration starts another only for a request, which Dart makes when its retry timer fires (15 s doubling to 5 min) or the person taps (UnifiedPushState.shouldDiscover). The change reported after a failure therefore refreshes without looking again. Kotlin unit tests cover the rule but were not run.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review and confirmed by reading the code path."
+        }
+      ]
+    },
+    {
+      "id": "F208",
+      "title": "The UnifiedPush distributor screen reopens after it is dismissed and once per account",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "unifiedpush flavour only.",
+      "where": [
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:65"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "With several distributors installed and none chosen, each registration(request = true) that has an activity starts the link screen. Nothing records that one is open or was just left, and every resume refreshes every account with request: true.",
+      "scenario": "Leave the link screen without choosing: returning to Bloat resumes it, every account refreshes, and the screen opens again at once, once per signed-in account, so the person cannot get back to Bloat without choosing.",
+      "evidence": "read",
+      "evidence_note": "Activity results are delivered before onResume, and didChangeAppLifecycleState(resumed) calls refresh(request: true) for each account.",
+      "verification": {
+        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
+        "note": "One link screen at a time: later registrations wait for its result. If the person leaves it without choosing, only an interactive request opens it again; Dart sends `interactive` with Android registrations when the person taps or switches on Background notifications, and the status asks them to tap to choose. iOS still receives a bool. A registration waiting for a screen whose activity was destroyed is answered when MobilePush unbinds."
+      },
+      "status": "fixed",
+      "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+      "resolution": "One link screen at a time: later registrations wait for its result. If the person leaves it without choosing, only an interactive request opens it again; Dart sends `interactive` with Android registrations when the person taps or switches on Background notifications, and the status asks them to tap to choose. iOS still receives a bool. A registration waiting for a screen whose activity was destroyed is answered when MobilePush unbinds.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review and confirmed by reading the code path."
+        }
+      ]
+    },
+    {
+      "id": "F209",
+      "title": "A UnifiedPush endpoint of 513 to 1000 bytes can never be registered",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "unifiedpush flavour only.",
+      "where": [
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:118",
+        "packages/bloat_matrix/rust/src/api/notifications.rs:431"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "UnifiedPushState accepted endpoints up to 1000 bytes, but the native configure_mobile_push rejects a pushkey over 512 bytes, Matrix's limit, and Dart does not check the length.",
+      "scenario": "A distributor reports a 600-byte endpoint: Dart writes the binding, configurePush fails with invalid input, and the account retries every 15 to 300 s indefinitely, showing that it could not update background notifications.",
+      "evidence": "read",
+      "evidence_note": "Compared the Kotlin limit with the native validation.",
+      "verification": {
+        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
+        "note": "An endpoint over 512 UTF-8 bytes replaces the current one with a too-long marker, which Dart reports as `unavailable: endpoint` with its own status; a later endpoint that fits clears it. Kotlin unit tests cover the boundary but were not run."
+      },
+      "status": "fixed",
+      "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+      "resolution": "An endpoint over 512 UTF-8 bytes replaces the current one with a too-long marker, which Dart reports as `unavailable: endpoint` with its own status; a later endpoint that fits clears it. Kotlin unit tests cover the boundary but were not run.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review and confirmed by reading the code path."
+        }
+      ]
+    },
+    {
+      "id": "F210",
+      "title": "A streamed Android attachment is copied into the cache without a size limit",
+      "severity": "P2",
+      "kind": "bug",
+      "area": "android/files",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "where": [
+        "packages/desktop_services/android/src/main/kotlin/dev/slopbot/desktop_services/PickedFiles.kt:54"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "A provider that serves a pipe has no statSize, so the picker copies the whole stream with input.copyTo before anything learns its size.",
+      "scenario": "Pick a multi-gigabyte video from a cloud-drive provider that streams it: the copy can fill the device's storage before Dart sees the size.",
+      "evidence": "read",
+      "evidence_note": "Read the picker's open() and PickedFile.snapshot.",
+      "verification": {
+        "commit": "b6184f4ff3065057c8c27244ab2b2e2239ebe2e1",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
+        "note": "The copy stops at 4 GiB, the most Bloat saves of an attachment, or earlier where it would leave less than 512 MiB free, and fails with invalidInput and a message saying which; the partial copy is deleted. Kotlin unit tests cover both limits but were not run."
+      },
+      "status": "fixed",
+      "fixed_in": "b6184f4ff3065057c8c27244ab2b2e2239ebe2e1",
+      "resolution": "The copy stops at 4 GiB, the most Bloat saves of an attachment, or earlier where it would leave less than 512 MiB free, and fails with invalidInput and a message saying which; the partial copy is deleted. Kotlin unit tests cover both limits but were not run.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review and confirmed by reading the code path."
+        }
+      ]
+    },
+    {
+      "id": "F211",
+      "title": "A room count that arrives after the timeline moved ahead loses the unread range",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "app/read-state",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Shared Dart read state.",
+      "where": [
+        "apps/bloat/lib/core/read_state.dart:307",
+        "apps/bloat/lib/core/read_state.dart:1066"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "F204 made timelineUpdate treat the window's last message as the room's latest when the window continues past the summary's latest event. roomUpdate rebased an SDK-estimated range with the summary as it was, and the projection likewise measured viewed messages from the summary's latest event.",
+      "scenario": "roomUpdate(1, latest $z), timeline [$z], timeline [$z, $y], then roomUpdate(2, latest $z): the range was wiped (unreadFrom null), and viewing $z left the count at 2 until the summary's latest event moved.",
+      "evidence": "reproduced",
+      "evidence_note": "A new read_state_test case replays the order: before the fix unreadFrom was null and, once that was fixed, viewing $z left 2.",
+      "verification": {
+        "commit": "960336bd7048d4658ccebbd68ee6847455e43275",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Regression test passed; app suite passed",
+        "note": "roomUpdate's rebase and the projection use the same rule as timelineUpdate (ReadTracker._tail). The new test and the app suite pass."
+      },
+      "status": "fixed",
+      "fixed_in": "960336bd7048d4658ccebbd68ee6847455e43275",
+      "resolution": "roomUpdate's rebase and the projection use the same rule as timelineUpdate (ReadTracker._tail). The new test and the app suite pass.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review; the new test reproduced it."
+        }
+      ]
+    },
+    {
+      "id": "F212",
+      "title": "Signing in right after removing the last account can register the FCM token being deleted",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "fcm flavour only.",
+      "where": [
+        "apps/bloat/android/app/src/fcm/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt:66"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "unregister() started deleteToken() without waiting for it, and the next registration's getToken could return the cached token before the deletion finished.",
+      "scenario": "Remove the only remaining account, then sign in at once: the new account's pusher uses the old token, the deletion completes, and the gateway reports the token unregistered, so the account silently gets no pushes.",
+      "evidence": "traced",
+      "evidence_note": "Firebase serves getToken from its token store while a deletion is in flight; not reproduced.",
+      "verification": {
+        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
+        "note": "unregister() keeps the deletion's Task, and registration waits for it to complete before asking for a token."
+      },
+      "status": "fixed",
+      "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+      "resolution": "unregister() keeps the deletion's Task, and registration waits for it to complete before asking for a token.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review; the race was traced, not reproduced."
+        }
+      ]
+    },
+    {
+      "id": "F213",
+      "title": "A running or failed UnifiedPush gateway lookup is reported as a server without a Matrix gateway",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "unifiedpush flavour only.",
+      "where": [
+        "apps/bloat/lib/core/mobile_push.dart:375"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "The snapshot omitted the gateway both while it was unknown and when the server had none, and the status took a token without a gateway to mean the server has none.",
+      "scenario": "While a new endpoint's lookup runs, or after a 503, Settings says the UnifiedPush server does not relay Matrix notifications, and the person may switch servers for nothing.",
+      "evidence": "read",
+      "evidence_note": "Read UnifiedPushState.snapshot and MobilePushAccount._status.",
+      "verification": {
+        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Dart tests passed; Kotlin read only",
+        "note": "The snapshot adds `noGateway` when the server answered without one, and only that (or a gateway Dart rejects) shows the message; otherwise the status says it is waiting or that registration failed."
+      },
+      "status": "fixed",
+      "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+      "resolution": "The snapshot adds `noGateway` when the server answered without one, and only that (or a gateway Dart rejects) shows the message; otherwise the status says it is waiting or that registration failed.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review and confirmed by reading the code path."
+        }
+      ]
+    },
+    {
+      "id": "F214",
+      "title": "Release builds accept a plain-HTTP loopback push gateway",
+      "severity": "P3",
+      "kind": "security",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "where": [
+        "packages/bloat_matrix/rust/src/api/notifications.rs:447",
+        "apps/bloat/lib/core/mobile_push.dart:114",
+        "apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt:65"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "Rust, Dart and Kotlin all accept http://localhost gateways in every build, so a malicious sole distributor could make the homeserver post to its own loopback.",
+      "scenario": "A lone malicious distributor reports http://localhost:8008/x and answers the gateway lookup itself.",
+      "evidence": "read",
+      "evidence_note": "A UnifiedPush gateway reaches Dart only from GatewayDiscovery, after a GET to it returns 200. The plain-HTTP exception for 127.0.0.1 and localhost is in res/xml/network_security_config.xml under the debug source set only; release builds keep Android's default, which refuses plain HTTP, so the GET fails and no gateway is reported.",
+      "verification": {
+        "commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+        "date": "2026-11-29",
+        "verdict": "refuted",
+        "method": "Read",
+        "note": "Not reachable in release builds: Android refuses the plain-HTTP gateway lookup there, so no loopback gateway is ever reported to Dart or registered. Debug builds allow it on purpose for the emulator push test (docs/android.md)."
+      },
+      "status": "invalid",
+      "fixed_in": null,
+      "resolution": "Not reachable in release builds: Android refuses the plain-HTTP gateway lookup there, so no loopback gateway is ever reported to Dart or registered. Debug builds allow it on purpose for the emulator push test (docs/android.md).",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review; refuted by reading the network security configuration."
+        }
+      ]
+    },
+    {
+      "id": "F215",
+      "title": "An old alert tap is replayed when Bloat is reopened from Recents",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "android/push",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "where": [
+        "apps/bloat/android/app/src/main/kotlin/dev/slopbot/bloat/MainActivity.kt:14"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "configureFlutterEngine always passed the activity's intent to MobilePush.opened. A recreated activity, or one Android relaunches from Recents after the process ended, receives the intent that first started it, and the alert's nonce is per installation, so it matches again.",
+      "scenario": "Start Bloat by tapping an alert for room A, use other rooms, let the system end the process, then reopen Bloat from Recents: it jumps back to room A's old event.",
+      "evidence": "traced",
+      "evidence_note": "Follows Android's documented relaunch of a task's base intent with FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY; not reproduced on a device.",
+      "verification": {
+        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
+        "note": "The launch intent is handled only when the activity was not restored from saved state and was not launched from history. Taps while Bloat runs still arrive through onNewIntent."
+      },
+      "status": "fixed",
+      "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+      "resolution": "The launch intent is handled only when the activity was not restored from saved state and was not launched from history. Taps while Bloat runs still arrive through onNewIntent.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review; traced, not reproduced on a device."
+        }
+      ]
+    },
+    {
+      "id": "F216",
+      "title": "A cancelled verification accept leaves the offer marked as being accepted",
+      "severity": "P3",
+      "kind": "bug",
+      "area": "adapter/verification",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "where": [
+        "packages/bloat_matrix/rust/src/api/verification_inbox.rs:402"
+      ],
+      "where_commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+      "claim": "accept_verification_offer sets `accepting` and clears it only when ensure_user_verification_ready returns an error. If the call is cancelled while it awaits that or valid_scope, the flag stays set.",
+      "scenario": "Start accepting a group-room offer and cancel the call: while the inbox is full, displaceable() skips that offer until it expires, so a request from a direct-message contact is declined instead.",
+      "evidence": "read",
+      "evidence_note": "The C ABI can cancel a request's future at any await.",
+      "verification": {
+        "commit": "3566e8290c04c38ab5daad4a843f28dda0c7f115",
+        "date": "2026-11-29",
+        "verdict": "confirmed",
+        "method": "Read",
+        "note": "Not fixed in this pass: a drop guard is a Rust change, which needs every native library rebuilt, and the Android libraries have not been built on an Apple Silicon host. Fix it in the next pass that changes the Rust core."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": "Not fixed in this pass: a drop guard is a Rust change, which needs every native library rebuilt, and the Android libraries have not been built on an Apple Silicon host. Fix it in the next pass that changes the Rust core.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
+          "note": "Found by the review and confirmed by reading the code path."
         }
       ]
     }

@@ -1,13 +1,33 @@
 # Project review follow-up on the Apple platforms
 
-Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock was last complete in `3112182a43e30662b0cfb38be9a7cec27850176d`. The Windows host then checked that pass at `c54e6d50ff363147a663b3ace0db6376d6858e59`, and Android support was merged in `db8583b3e1c99aef75c700828666868ab58582df`, before its lock entries were complete (F128). The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F205.
+Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock was last complete in `3112182a43e30662b0cfb38be9a7cec27850176d`. The Windows host then checked that pass at `c54e6d50ff363147a663b3ace0db6376d6858e59`, and Android support was merged in `db8583b3e1c99aef75c700828666868ab58582df`, before its lock entries were complete (F128). All eleven lock entries match the source again since `0a75487ee56eeaaf62ad9b636eeaf7584c79adc4`. Everything merged since the review baseline (`8abda4d..3566e82`) was reviewed on 2026-11-29; see the first section. The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F216.
 
 | Disposition | Findings |
 | --- | ---: |
-| Fixed | 198 |
+| Fixed | 208 |
 | Open | 1 |
-| Withdrawn | 3 |
+| Withdrawn | 4 |
 | Accepted (will not fix) | 3 |
+
+## Review of 8abda4d..3566e82 and its fixes (2026-11-29)
+
+The 98 commits merged into master since the review baseline, mostly Android support, the Apple- and Windows-host fix passes, the hover actions and the room search fix, were reviewed at xhigh effort on the Apple Silicon host. It reported eleven findings, F206 to F216, eight of them in the new Android push code; one of those (F214) did not hold up. No AGENTS.md rule was broken: no Material imports or icons, the ABI 38 header and both wire sides agree, and every native hash is still verified.
+
+- **Native lock (F128), fixed in 0a75487:** `update_native_lock.dart` rebuilt the five Apple and two Linux entries for the merged source, and `verify_native.dart` compiled each again independently and matched. The Windows and Android entries are those reproduced in e43998c. Flutter builds and tests run on macOS, iOS and Linux again.
+- **Android push, fixed in 27b4e9b:** a failed FCM token fetch no longer crashes the app (F206, P1), and registration waits for a token deletion still running (F212). UnifiedPush gateway lookups run one at a time and, after a failure, only on Dart's backoff or a tap (F207); before, an offline lookup looped and the loop doubled with each account. The distributor link screen opens once for all accounts and, once left without a choice, only on a tap (F208); Dart now sends `request` and `interactive` with Android registrations, while iOS still gets a bool. Endpoints over Matrix's 512-byte push key are reported instead of retried forever (F209), a running or failed lookup no longer reads as a server without a Matrix gateway (F213), and an alert tap that started Bloat is not replayed from Recents (F215).
+- **F210, fixed in b6184f4:** a streamed attachment is copied into the cache only up to 4 GiB, or while 512 MiB stays free.
+- **F211, fixed in 960336b:** a room count that arrives after the timeline moved past the summary's latest event no longer wipes the unread range, and messages viewed past that event lower the count. This completes F204, which covered the timeline update only.
+- **F214, invalid:** release builds cannot register a plain-HTTP loopback gateway, because Android refuses the plain-HTTP gateway lookup outside debug builds.
+- **F216, open:** a cancelled verification accept leaves its offer marked as being accepted. The fix is a Rust drop guard, so it waits for the next pass that rebuilds every native library.
+- **Checks:** analysis is clean and the app suite passed 1,698 tests with 3 skipped; the new read-state test failed before F211's fix and the Dart push tests cover the new channel argument and status texts. The Kotlin changes and their unit tests were not compiled or run on this host, because Gradle was not permitted to run here, and no Android device was used.
+
+### Still to test after this review
+
+- **Android, on a Windows host or device:** run `:app:testFcmDebugUnitTest`, `:app:testUnifiedpushDebugUnitTest` and `:desktop_services:testDebugUnitTest`, and build both flavours, since this host compiled none of the Kotlin.
+- **FCM (F206, F212):** with the device offline, resume Bloat and check it stays open and retries; remove the last account, sign in again at once, and check that a push arrives.
+- **UnifiedPush (F207, F208, F209, F213):** with a distributor whose server is unreachable, check that lookups follow the backoff instead of looping. With two distributors and two accounts, check that one link screen opens, that leaving it does not reopen it, and that tapping Background notifications does. Check the status while a lookup runs and after it fails.
+- **F210:** pick a large file from a provider that streams it, and check the copy stops at the free-space limit with its message.
+- **F215:** open Bloat from an alert, let the system end the process, reopen it from Recents, and check it does not return to that alert's event.
 
 ## Windows-host fixes for F202, F204 and F205 (4cd8507, e43998c)
 
@@ -360,7 +380,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F125 | tantivy directory sync is a no-op on Windows | Fixed | The search patch notes now document that Windows directory sync is a no-op in the pinned Tantivy version. The resolution corrects the durability claim; it adds no native directory flush. [BLOAT-PATCH.md:25](../packages/bloat_matrix/rust/vendor/matrix-sdk-search/BLOAT-PATCH.md#L25) |
 | F126 | verify_native may not recompile on Apple targets | Withdrawn | The Apple build path creates fresh source and Cargo target directories. Independent invocations compile in different temporary directories. [native_build.dart:253](../packages/bloat_matrix/tool/native_build.dart#L253) |
 | F127 | Rows written by an earlier build that the SDK cannot read back still break loads and indexing | Fixed | The SDK store envelope retains the raw event representation. Search catch-up handles a retained row individually so incompatible historical rows no longer stop the whole batch. A regression stores an event as an earlier build did and checks that catch-up indexes its readable copy and the event behind it. [search.rs:427](../packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs#L427) |
-| F128 | Native lock entries are stale for seven targets after the F002 fix | Open | All nine lock entries were rebuilt for the source in `3112182` and independently verified on the Apple host. Reopened by the Android merge (db8583b): 6e71561 built the Windows and Android entries once, and at e12fc21 Windows x64 and both Android entries were independently rebuilt and match. Remaining: Windows ARM64 does not reproduce (F205), and the five Apple and two Linux entries need an Apple Silicon Mac. [dnix.lock](../packages/bloat_matrix/dnix.lock#L2) |
+| F128 | Native lock entries are stale for seven targets after the F002 fix | Fixed | All nine lock entries were rebuilt for the source in `3112182` and independently verified on the Apple host. Reopened by the Android merge (db8583b): the Windows host built and reproduced the Windows and Android entries (6e71561, e43998c), and the Apple Silicon host rebuilt and independently verified the five Apple and two Linux entries in `0a75487`. All eleven match the source. [dnix.lock](../packages/bloat_matrix/dnix.lock#L2) |
 | F129 | A crafted formatted body overflows the stack in the SDK's HTML sanitizer and kills the app | Fixed | Timeline messages, replacements and notifications all apply the markup budget before their sanitizer calls. In pinned ruma-events 0.35.2 the sanitizer operates only on text, notice and emote, the exact three variants the guard covers. The original unbounded-input path is absent. [lib.rs](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs#L44) |
 | F130 | A crafted formatted body makes the SDK's HTML sanitizer run for tens of seconds | Fixed | The same three call sites discard formatting that exceeds either the byte or markup limit before parsing. Inputs of the scale in the original report cannot reach that parser on these paths. This establishes the fix for the reported mechanism, without making a frame-time guarantee. Each tag may also carry at most 32 attributes (F185), so the worst accepted input sanitizes in about 23 ms in a release build. [lib.rs](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs#L44) |
 | F131 | Formatted-body HTML is parsed on the UI thread with no budget on the parse | Fixed | The Dart renderer gates parsing on a bounded formatted body and markup count. Over-budget formatting uses a fallback; F146 covers its presentation consequence. [message_text.dart:430](../apps/bloat/lib/features/timeline/message_text.dart#L430) |
@@ -414,7 +434,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F179 | A thread receipt test needs its real-time timers to fire within 150 ms of their deadline | Fixed | The positive thread receipt test now waits for its exact acknowledgement with a bounded timeout. Other assertions continue to check which receipt or room changed. The regression passed in the read coordinator suite. [thread_read_coordinator_test.dart](../apps/bloat/test/thread_read_coordinator_test.dart#L122) |
 | F180 | Save failures show a generic "Try again" instead of the platform's reason | Fixed | Attachment and history Save failures display the platform service's actionable reason. Unknown failures keep a safe generic message. Widget tests cover failure and retry. [desktop_services.dart](../apps/bloat/lib/platform/desktop_services.dart#L20) |
 
-### F181–F205
+### F181–F216
 
 | ID | Finding | Verdict | Current evidence |
 | --- | --- | --- | --- |
@@ -443,6 +463,17 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F203 | The Android chat test fails at its read receipt since Bloat asks for notification permission | Fixed | tool/android_integration_test.dart runs flutter test and grants POST_NOTIFICATIONS with adb as soon as the app is installed; the manifest's declaration only lets the app ask, and flutter test's install grants nothing. The chat and push tests and docs/android.md use it; android_chat_test passed through it on the emulator. |
 | F204 | A room's unread count can count a message twice after a notification opens it | Fixed | Bloat's read state booked a new message as older than the open window when the room list's summary arrived before its latest event moved, then counted it again. It now treats the window's last message as the latest and re-derives estimated ranges when the latest event arrives (4cd8507). |
 | F205 | The Windows ARM64 native library does not rebuild reproducibly | Fixed | The panic type descriptor ordering now covers Windows ARM64; the ordered build equals the existing entry and the independent rebuild reproduces it (e43998c). |
+| F206 | A failed FCM token fetch crashes the app | Fixed | The token listener checks success before reading the result, so a failed fetch replies `failed` and Dart retries. Read only; the Kotlin was not compiled here. [FlavourTransport.kt](../apps/bloat/android/app/src/fcm/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt) |
+| F207 | A failed UnifiedPush gateway lookup retries itself in a loop | Fixed | One lookup runs at a time; after a failure only a request (Dart's backoff or a tap) starts another. Kotlin unit tests cover the rule but were not run here. [UnifiedPushState.kt](../apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/UnifiedPushState.kt) |
+| F208 | The UnifiedPush distributor screen reopens after it is dismissed and once per account | Fixed | One link screen at a time, and after it is left without a choice only an interactive request reopens it. Read only. [FlavourTransport.kt](../apps/bloat/android/app/src/unifiedpush/kotlin/dev/slopbot/bloat/push/FlavourTransport.kt) |
+| F209 | A UnifiedPush endpoint of 513 to 1000 bytes can never be registered | Fixed | Endpoints over 512 UTF-8 bytes are reported as `unavailable: endpoint`. Kotlin unit tests cover the boundary but were not run here. |
+| F210 | A streamed Android attachment is copied into the cache without a size limit | Fixed | The copy stops at 4 GiB or where it would leave less than 512 MiB free. Kotlin unit tests cover both limits but were not run here. [PickedFiles.kt](../packages/desktop_services/android/src/main/kotlin/dev/slopbot/desktop_services/PickedFiles.kt) |
+| F211 | A room count that arrives after the timeline moved ahead loses the unread range | Fixed | roomUpdate and the projection use timelineUpdate's rule for a timeline ahead of the summary. A new read-state test failed before the fix and passes. [read_state.dart](../apps/bloat/lib/core/read_state.dart) |
+| F212 | Signing in right after removing the last account can register the FCM token being deleted | Fixed | Registration waits for the deletion's Task. Traced, not reproduced; read only. |
+| F213 | A running or failed UnifiedPush gateway lookup is reported as a server without a Matrix gateway | Fixed | The snapshot reports `noGateway` only when the server answered without one; Dart tests cover the status texts. |
+| F214 | Release builds accept a plain-HTTP loopback push gateway | Withdrawn | Android refuses the plain-HTTP gateway lookup outside debug builds, so no loopback gateway reaches Dart or the pusher in a release build. |
+| F215 | An old alert tap is replayed when Bloat is reopened from Recents | Fixed | The launch intent is handled only for an activity that was neither restored nor launched from history. Traced; not run on a device. |
+| F216 | A cancelled verification accept leaves the offer marked as being accepted | Open | Needs a Rust drop guard and so a rebuild of every native library; left for the next pass that changes the Rust core. |
 
 ## How the older reviews relate
 
