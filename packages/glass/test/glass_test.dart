@@ -111,6 +111,29 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('icon buttons announce their label once, without a tooltip', (
+    tester,
+  ) async {
+    // iOS joins a node's label and tooltip, and Windows appends the tooltip
+    // to the name, so the same text in both is read twice.
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      host(
+        GlassIconButton(
+          icon: CupertinoIcons.xmark,
+          label: 'Close',
+          onPressed: () {},
+        ),
+      ),
+    );
+    final data = tester
+        .getSemantics(find.bySemanticsLabel('Close'))
+        .getSemanticsData();
+    expect(data.label, 'Close');
+    expect(data.tooltip, isEmpty);
+    semantics.dispose();
+  });
+
   testWidgets('reduced motion removes the button press scale', (tester) async {
     await tester.pumpWidget(
       host(

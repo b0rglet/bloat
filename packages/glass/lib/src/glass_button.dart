@@ -394,6 +394,8 @@ class GlassIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlassTooltip(
     message: label,
+    // The button's semantic label already says this.
+    excludeFromSemantics: true,
     child: GlassButton(
       onPressed: onPressed,
       semanticLabel: label,

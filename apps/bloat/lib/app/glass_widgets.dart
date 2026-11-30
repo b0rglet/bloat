@@ -133,9 +133,15 @@ class BloatIconButton extends StatelessWidget {
         child: icon,
       ),
     );
+    // The button's semantic label already says this; a screen reader would
+    // otherwise read the tooltip as well.
     return tooltip == null
         ? button
-        : GlassTooltip(message: tooltip!, child: button);
+        : GlassTooltip(
+            message: tooltip!,
+            excludeFromSemantics: true,
+            child: button,
+          );
   }
 }
 

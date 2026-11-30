@@ -434,8 +434,14 @@ class _BloatMenuButtonState<T> extends State<BloatMenuButton<T>> {
       borderRadius: BorderRadius.circular(5),
       child: widget.child ?? widget.icon!,
     );
+    // The button's semantic label already says this; a screen reader would
+    // otherwise read the tooltip as well.
     return widget.tooltip == null
         ? button
-        : GlassTooltip(message: widget.tooltip!, child: button);
+        : GlassTooltip(
+            message: widget.tooltip!,
+            excludeFromSemantics: true,
+            child: button,
+          );
   }
 }
