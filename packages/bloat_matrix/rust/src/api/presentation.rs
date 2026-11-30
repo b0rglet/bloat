@@ -114,8 +114,10 @@ pub(super) fn cached_authenticity(event: &TimelineEvent, encrypted: bool) -> Aut
         return verification(info);
     }
     // An encrypted event awaiting keys has no verified plaintext to decorate.
+    // Any other event without encryption info, such as a sticker or a poll,
+    // was sent in the clear, as the SDK timeline's shield also reports.
     let kind = event.raw().get_field::<String>("type").ok().flatten();
-    if encrypted && kind.as_deref() == Some("m.room.message") {
+    if encrypted && kind.is_some_and(|kind| kind != "m.room.encrypted") {
         Authenticity::SentInClear
     } else {
         Authenticity::Unknown
