@@ -140,6 +140,22 @@ class UnifiedPushStateTest {
     }
 
     @Test
+    fun anEndpointIsRegisteredAgainOncePerProcess() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        // A process that has sent nothing yet registers again with the same token.
+        assertTrue(state.shouldRegister(request = false, sent = null))
+        assertEquals(token, token())
+        assertFalse(state.shouldRegister(request = false, sent = token))
+        assertFalse(state.shouldRegister(request = true, sent = token))
+        // A distributor that lost the registration answers with a new endpoint.
+        assertTrue(state.newEndpoint(token, "https://push.example/up/b"))
+        assertEquals("https://push.example/up/b", state.endpoint)
+        assertTrue(state.needsDiscovery)
+    }
+
+    @Test
     fun theEndpointSentAfterAnOutageClearsTheFailure() {
         state.useDistributor("io.heckel.ntfy")
         val token = token()

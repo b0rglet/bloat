@@ -91,12 +91,9 @@ internal object FlavourTransport : PushTransport {
                 else -> return reply(mapOf("unavailable" to "distributorChoice"))
             }
         }
+        if (state.shouldRegister(request, registering)) register(context, state)
         val endpoint = state.endpoint
-        if (endpoint == null) {
-            if (state.shouldRegister(request, registering)) register(context, state)
-        } else if (state.shouldDiscover(request)) {
-            discover(context, endpoint)
-        }
+        if (endpoint != null && state.shouldDiscover(request)) discover(context, endpoint)
         reply(state.snapshot())
     }
 

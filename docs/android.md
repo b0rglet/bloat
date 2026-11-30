@@ -152,7 +152,10 @@ public gateway, which would learn which rooms get notifications. A
 registration or lookup that fails is retried with the account's backoff,
 from 15 seconds up to five minutes, when Bloat returns to the foreground or
 when the person taps. An endpoint longer than Matrix's 512-byte
-push key limit is reported instead of registered.
+push key limit is reported instead of registered. Each time Bloat starts, it
+registers again with its existing token, as the protocol asks, so a
+distributor that lost the registration (its data cleared, for example) gives
+it a new endpoint.
 
 Bloat implements the UnifiedPush protocol itself instead of using the
 connector library, which would add Tink and protobuf for Web Push decryption

@@ -126,14 +126,16 @@ internal class UnifiedPushState(private val store: PushStore) {
 
     /**
      * Whether a registration should send REGISTER now, given the token already
-     * [sent] in this process. Until an endpoint arrives, one REGISTER is sent
-     * per token unless Dart asks again. After a failure only such a [request]
-     * registers; Dart makes one when it retries with backoff, when Bloat
-     * resumes or when the person taps. The change a failure reports therefore
-     * cannot ask a distributor that keeps failing again at once.
+     * [sent] in this process. With an endpoint, the token is registered again
+     * once per process, as the spec asks, so a distributor that lost the
+     * registration answers with a new endpoint. Until an endpoint arrives, one
+     * REGISTER is sent per token unless Dart asks again. After a failure only
+     * such a [request] registers; Dart makes one when it retries with backoff,
+     * when Bloat resumes or when the person taps. The change a failure reports
+     * therefore cannot ask a distributor that keeps failing again at once.
      */
     fun shouldRegister(request: Boolean, sent: String?): Boolean = when {
-        endpoint != null -> false
+        endpoint != null -> token != sent
         store.get("failed") == "true" -> request
         else -> request || token == null || token != sent
     }
