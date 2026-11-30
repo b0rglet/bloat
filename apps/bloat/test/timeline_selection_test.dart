@@ -236,6 +236,65 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
+  testWidgets('attachment notices stay out of a copied selection', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: BloatSelectionArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('clip.ogg'),
+                AttachmentView(
+                  attachment: const Attachment(
+                    name: 'clip.ogg',
+                    mime: 'audio/x-bloat-test',
+                    size: 2048,
+                    image: false,
+                    encrypted: false,
+                  ),
+                  status: SendStatus.sent,
+                  autoPreview: false,
+                  load: () async => Uint8List(0),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Playback'), findsOneWidget);
+    final region = tester.state<SelectableRegionState>(
+      find.byType(SelectableRegion),
+    );
+    region.selectAll(SelectionChangedCause.keyboard);
+    await tester.pump();
+    region.contextMenuButtonItems
+        .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+        .onPressed!();
+    await tester.pumpAndSettle();
+    expect(copied, 'clip.ogg');
+  });
+
   testWidgets('mouse selection crosses message rows and copies their bodies', (
     tester,
   ) async {

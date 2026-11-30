@@ -618,16 +618,19 @@ class _AttachmentViewState extends State<AttachmentView> {
                   : 'Playback is unavailable on this platform.'
             : null);
     if (text == null) return null;
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Semantics(
-        liveRegion: _error != null || _saved != null,
-        child: Text(
-          text,
-          style: theme.text.small.copyWith(
-            color: _error == null
-                ? theme.colors.secondaryText
-                : theme.colors.error,
+    // A status notice, not message content: a copied selection leaves it out.
+    return SelectionContainer.disabled(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Semantics(
+          liveRegion: _error != null || _saved != null,
+          child: Text(
+            text,
+            style: theme.text.small.copyWith(
+              color: _error == null
+                  ? theme.colors.secondaryText
+                  : theme.colors.error,
+            ),
           ),
         ),
       ),
