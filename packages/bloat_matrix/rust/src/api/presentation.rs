@@ -3,12 +3,13 @@ use matrix_sdk::ruma::events::room::message::MessageType;
 use std::collections::HashMap;
 
 use super::types::{
-    Authenticity, CoreError, MessageKind, MessageReaction, MessageStatus, ReactionDetailsPage,
-    ReactionParticipant, ReplyPreview, TimelineMessage,
+    Authenticity, CoreError, MessageKind, MessageReaction, MessageReader, MessageStatus,
+    ReactionDetailsPage, ReactionParticipant, ReplyPreview, TimelineMessage,
 };
 use matrix_sdk::{
     Room,
     deserialized_responses::{ShieldState, TimelineEvent},
+    ruma::{OwnedUserId, UserId, events::receipt::Receipt},
 };
 use matrix_sdk_ui::timeline::{
     EventSendState, EventTimelineItem, MsgLikeKind, TimelineDetails, TimelineEventShieldState,
@@ -16,6 +17,38 @@ use matrix_sdk_ui::timeline::{
 };
 
 const MAX_VISIBLE_MESSAGES: usize = 500;
+/// Readers listed on one message. Any server in the room can send receipts
+/// for as many made-up users as it likes; `reader_count` still counts them all.
+const MAX_READERS: usize = 64;
+
+/// Up to [`MAX_READERS`] readers other than `own`, keeping the `sender`'s own
+/// receipt, and how many readers there are in all.
+fn bounded_readers<'a>(
+    receipts: impl IntoIterator<Item = (&'a OwnedUserId, &'a Receipt)>,
+    own: Option<&UserId>,
+    sender: &UserId,
+) -> (Vec<MessageReader>, u32) {
+    let reader = |user: &OwnedUserId, receipt: &Receipt| MessageReader {
+        user_id: user.to_string(),
+        timestamp_ms: receipt.ts.map(|time| u64::from(time.get())),
+    };
+    let (mut readers, mut count, mut author) = (Vec::new(), 0u32, None);
+    for (user, receipt) in receipts {
+        if own.is_some_and(|own| own.as_str() == user.as_str()) {
+            continue;
+        }
+        count = count.saturating_add(1);
+        if readers.len() < MAX_READERS {
+            readers.push(reader(user, receipt));
+        } else if user.as_str() == sender.as_str() {
+            author = Some(reader(user, receipt));
+        }
+    }
+    if let (Some(author), Some(last)) = (author, readers.last_mut()) {
+        *last = author;
+    }
+    (readers, count)
+}
 
 impl super::session::ChatSession {
     pub async fn reaction_details(
@@ -359,6 +392,8 @@ pub(super) fn map_window_for_user<'a>(
                 .content()
                 .as_message()
                 .is_some_and(|message| super::message_actions::editable_body(message.msgtype()));
+            let (read_by, reader_count) =
+                bounded_readers(event.read_receipts(), user, event.sender());
             TimelineMessage {
                 poll: super::polls::presentation(event, user),
                 authenticity: timeline_authenticity(event),
@@ -390,15 +425,8 @@ pub(super) fn map_window_for_user<'a>(
                     .map(send_status)
                     .unwrap_or(MessageStatus::Sent),
                 kind,
-                read_by: event
-                    .read_receipts()
-                    .iter()
-                    .filter(|(reader, _)| user.is_none_or(|own| own.as_str() != reader.as_str()))
-                    .map(|(reader, receipt)| super::types::MessageReader {
-                        user_id: reader.to_string(),
-                        timestamp_ms: receipt.ts.map(|time| u64::from(time.get())),
-                    })
-                    .collect(),
+                read_by,
+                reader_count,
                 highlighted: event.is_highlighted(),
                 notifiable: false,
                 edited: event
@@ -440,6 +468,45 @@ pub(super) fn map_window_for_user<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn readers_are_bounded_and_counted_and_keep_the_authors_receipt() {
+        use matrix_sdk::ruma::{MilliSecondsSinceUnixEpoch, UInt, user_id};
+        let own = user_id!("@own:test");
+        let author = user_id!("@author:test");
+        let receipt = Receipt::new(MilliSecondsSinceUnixEpoch(UInt::from(7u32)));
+        // Just over the Dart reader's 100,000-item list limit, with the
+        // author's receipt last.
+        let mut users: Vec<OwnedUserId> = (0..100_001)
+            .map(|index| UserId::parse(format!("@reader-{index}:test")).unwrap())
+            .collect();
+        users.insert(1, own.to_owned());
+        users.push(author.to_owned());
+        let (readers, count) =
+            bounded_readers(users.iter().map(|user| (user, &receipt)), Some(own), author);
+        assert_eq!(count, 100_002);
+        assert_eq!(readers.len(), MAX_READERS);
+        assert_eq!(readers[0].user_id, "@reader-0:test");
+        assert_eq!(readers[1].user_id, "@reader-1:test");
+        assert_eq!(readers[MAX_READERS - 1].user_id, author.as_str());
+        assert_eq!(readers[MAX_READERS - 1].timestamp_ms, Some(7));
+        assert!(readers.iter().all(|reader| reader.user_id != own.as_str()));
+        // One over the cap; within it the list is unchanged.
+        let (readers, count) = bounded_readers(
+            users[..MAX_READERS + 2].iter().map(|user| (user, &receipt)),
+            Some(own),
+            author,
+        );
+        assert_eq!(
+            (readers.len(), count),
+            (MAX_READERS, MAX_READERS as u32 + 1)
+        );
+        let (readers, count) = bounded_readers(
+            users[..5].iter().map(|user| (user, &receipt)),
+            Some(own),
+            author,
+        );
+        assert_eq!((readers.len(), count), (4, 4));
+    }
     #[test]
     fn reaction_details_include_keys_and_senders_beyond_inline_previews() {
         let all = (0..101)

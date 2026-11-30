@@ -78,6 +78,7 @@ record!(
     is_direct
 );
 record!(UnreadThread, root, unread, notifications, mentions);
+record!(UnreadThreadTotals, threads, notifications, mentions);
 record!(
     RoomSummary,
     id,
@@ -97,7 +98,8 @@ record!(
     favourite,
     latest_activity_ms,
     avatar,
-    unread_threads
+    unread_threads,
+    unread_thread_totals
 );
 record!(
     RoomUpdate,
@@ -157,6 +159,7 @@ record!(
     status,
     kind,
     read_by,
+    reader_count,
     highlighted,
     notifiable,
     edited,

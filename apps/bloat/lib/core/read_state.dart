@@ -335,6 +335,7 @@ class ReadTracker extends ChangeNotifier {
     notificationCount: room.notificationCount,
     mentionCount: room.mentionCount,
     unreadThreads: room.unreadThreads,
+    unreadThreadTotals: room.unreadThreadTotals,
     markedUnread: room.markedUnread,
     latestEventId: latest,
     latestActivityMs: room.latestActivityMs,

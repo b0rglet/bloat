@@ -909,7 +909,7 @@ class _MobileUnreadBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = BloatTheme.of(context).colors;
-    final count = room.unreadCount, threads = room.unreadThreads.length;
+    final count = room.unreadCount, threads = room.unreadThreadCount;
     final mention = RoomListFilter.mentions.includes(room);
     final color = mention ? colors.error : colors.accent;
     final icon = mention

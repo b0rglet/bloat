@@ -163,7 +163,7 @@ class MessageReaders extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final readers = message.readers;
+    final readers = message.readers, total = message.readerTotal;
     final shown = visible(readers.length, compact);
     // The author's portrait is in the receipt gutter on this row. Keep it
     // visible even when other readers overflow into the details list.
@@ -180,7 +180,7 @@ class MessageReaders extends StatelessWidget {
     return SelectionContainer.disabled(
       child: Semantics(
         label:
-            'Read up to this message by ${readers.length} ${readers.length == 1 ? 'person' : 'people'}',
+            'Read up to this message by $total ${total == 1 ? 'person' : 'people'}',
         child: CupertinoButton(
           padding: EdgeInsets.zero,
           minimumSize: Size.zero,
@@ -203,12 +203,12 @@ class MessageReaders extends StatelessWidget {
                               avatarKey: message.senderAvatar,
                             )
                           : null,
-                      others: compact ? readers.length - 1 : 0,
+                      others: compact ? total - 1 : 0,
                       room: room,
                       directory: directory,
                     ),
                   ),
-                if (!compact && readers.length > shown)
+                if (!compact && total > shown)
                   Positioned(
                     right: 0,
                     top: 0,
@@ -217,7 +217,7 @@ class MessageReaders extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        '+${readers.length - shown}',
+                        '+${total - shown}',
                         style: BloatTheme.of(context).text.small,
                       ),
                     ),

@@ -172,6 +172,10 @@ typedef UnreadThread = ({
   int mentions,
 });
 
+/// Every unread thread in a room, including any beyond the bounded
+/// [RoomSummary.unreadThreads] list.
+typedef UnreadThreadTotals = ({int threads, int notifications, int mentions});
+
 class RoomSummary {
   const RoomSummary({
     required this.id,
@@ -192,6 +196,7 @@ class RoomSummary {
     this.spaceChildren = const [],
     this.notificationMode,
     this.favourite = false,
+    this.unreadThreadTotals,
   });
   final String id;
   final String name;
@@ -202,6 +207,9 @@ class RoomSummary {
   final int unreadCount;
   final int notificationCount, mentionCount;
   final List<UnreadThread> unreadThreads;
+
+  /// `null` when [unreadThreads] lists every unread thread.
+  final UnreadThreadTotals? unreadThreadTotals;
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final int? latestActivityMs;
@@ -356,6 +364,7 @@ class TimelineMessage {
     required this.status,
     required this.kind,
     this.readers = const [],
+    this.readerCount,
     this.senderAvatar,
     this.highlighted = false,
     this.notifiable = true,
@@ -389,6 +398,10 @@ class TimelineMessage {
   final MessageStatus status;
   final MessageKind kind;
   final List<MessageReader> readers;
+
+  /// Everyone who read up to this message, including any beyond the bounded
+  /// [readers] list; `null` when [readers] lists them all.
+  final int? readerCount;
   final String? senderAvatar;
   final bool highlighted, notifiable;
   final bool edited, canReply, canEdit, canRedact, canReact;

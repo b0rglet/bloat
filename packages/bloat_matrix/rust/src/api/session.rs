@@ -41,6 +41,8 @@ pub(crate) const DEVICE_DISPLAY_NAME: &str = if cfg!(target_os = "android") {
 #[cfg(test)]
 mod action_tests;
 #[cfg(test)]
+mod bounded_lists_tests;
+#[cfg(test)]
 mod login_tests;
 #[cfg(test)]
 mod process_tests;

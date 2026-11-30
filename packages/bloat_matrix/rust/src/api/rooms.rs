@@ -10,6 +10,46 @@ use matrix_sdk::{
 
 use super::{session::ChatSession, types::*};
 
+/// Unread threads listed in a room summary; the totals still count them all.
+const MAX_UNREAD_THREADS: usize = 1_000;
+/// Children listed for a space. Anyone allowed to add children can add any
+/// number of them, but only rooms the user joined appear in the space.
+const MAX_SPACE_CHILDREN: usize = 4_096;
+
+/// Up to [`MAX_UNREAD_THREADS`] threads, those with mentions and then other
+/// notifications first, and totals over every thread.
+fn bounded_unread_threads(
+    mut threads: Vec<UnreadThread>,
+) -> (Vec<UnreadThread>, UnreadThreadTotals) {
+    let totals = UnreadThreadTotals {
+        threads: threads.len() as u64,
+        notifications: threads
+            .iter()
+            .fold(0u64, |sum, thread| sum.saturating_add(thread.notifications)),
+        mentions: threads
+            .iter()
+            .fold(0u64, |sum, thread| sum.saturating_add(thread.mentions)),
+    };
+    if threads.len() > MAX_UNREAD_THREADS {
+        // Stable, so the store's order holds within each group.
+        threads.sort_by_key(|thread| (thread.mentions == 0, thread.notifications == 0));
+        threads.truncate(MAX_UNREAD_THREADS);
+    }
+    (threads, totals)
+}
+
+/// Up to [`MAX_SPACE_CHILDREN`] children, the ones the user joined first.
+fn bounded_space_children(children: Vec<String>, joined: impl Fn(&str) -> bool) -> Vec<String> {
+    if children.len() <= MAX_SPACE_CHILDREN {
+        return children;
+    }
+    let (mut kept, others): (Vec<_>, Vec<_>) =
+        children.into_iter().partition(|child| joined(child));
+    kept.extend(others);
+    kept.truncate(MAX_SPACE_CHILDREN);
+    kept
+}
+
 fn linked_id(value: &str) -> Option<(MatrixId, Vec<OwnedServerName>)> {
     if let Ok(uri) = value.parse::<MatrixToUri>() {
         return Some((uri.id().clone(), uri.via().to_vec()));
@@ -136,13 +176,36 @@ pub(super) async fn summary(
         .await;
     let receipts = room.read_receipts();
     let space_children = if room.is_space() {
-        room.get_state_events_static::<matrix_sdk::ruma::events::space::child::SpaceChildEventContent>()
+        let children = room.get_state_events_static::<matrix_sdk::ruma::events::space::child::SpaceChildEventContent>()
             .await.unwrap_or_default().into_iter().filter_map(|raw| raw.deserialize().ok())
             .filter(|event| event.as_sync().and_then(|event| event.as_original()).is_some_and(|event| !event.content.via.is_empty()))
-            .map(|event| event.state_key().to_string()).collect()
+            .map(|event| event.state_key().to_string()).collect();
+        let client = room.client();
+        bounded_space_children(children, |child| {
+            RoomId::parse(child)
+                .ok()
+                .and_then(|id| client.get_room(&id))
+                .is_some_and(|room| room.state() == RoomState::Joined)
+        })
     } else {
         Vec::new()
     };
+    let (unread_threads, unread_thread_totals) =
+        bounded_unread_threads(match room.client().local_thread_store() {
+            Some(store) => store
+                .unread_threads(room.room_id())
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(root, counts)| UnreadThread {
+                    root: root.to_string(),
+                    unread: counts.unread,
+                    notifications: counts.notifications,
+                    mentions: counts.mentions,
+                })
+                .collect(),
+            None => Vec::new(),
+        });
     let latest = room.latest_event();
     RoomSummary {
         favourite: room.is_favourite(),
@@ -160,21 +223,8 @@ pub(super) async fn summary(
         unread_count: receipts.num_unread.min(u32::MAX as u64) as u32,
         notification_count: receipts.num_notifications.min(u32::MAX as u64) as u32,
         mention_count: receipts.num_mentions.min(u32::MAX as u64) as u32,
-        unread_threads: match room.client().local_thread_store() {
-            Some(store) => store
-                .unread_threads(room.room_id())
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(root, counts)| UnreadThread {
-                    root: root.to_string(),
-                    unread: counts.unread,
-                    notifications: counts.notifications,
-                    mentions: counts.mentions,
-                })
-                .collect(),
-            None => Vec::new(),
-        },
+        unread_threads,
+        unread_thread_totals,
         marked_unread: room.is_marked_unread(),
         latest_event_id: latest.event_id().map(|id| id.to_string()),
         latest_activity_ms: latest.timestamp().map(|ts| u64::from(ts.0)),
@@ -575,6 +625,61 @@ impl ChatSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unread_threads_are_bounded_with_notifying_threads_first_and_counted_in_full() {
+        let thread = |index: usize, notifications, mentions| UnreadThread {
+            root: format!("$thread-{index}"),
+            unread: 1,
+            notifications,
+            mentions,
+        };
+        // Just over the cap, with the threads that notify last.
+        let mut threads: Vec<_> = (0..MAX_UNREAD_THREADS)
+            .map(|index| thread(index, 0, 0))
+            .collect();
+        threads.push(thread(MAX_UNREAD_THREADS, 2, 0));
+        threads.push(thread(MAX_UNREAD_THREADS + 1, 3, 1));
+        let (kept, totals) = bounded_unread_threads(threads);
+        assert_eq!(kept.len(), MAX_UNREAD_THREADS);
+        assert_eq!(
+            totals,
+            UnreadThreadTotals {
+                threads: MAX_UNREAD_THREADS as u64 + 2,
+                notifications: 5,
+                mentions: 1,
+            }
+        );
+        let roots: Vec<_> = kept
+            .iter()
+            .take(3)
+            .map(|thread| thread.root.as_str())
+            .collect();
+        assert_eq!(roots, ["$thread-1001", "$thread-1000", "$thread-0"]);
+        // A list within the cap keeps its order.
+        let (kept, totals) = bounded_unread_threads(vec![thread(1, 0, 0), thread(2, 4, 2)]);
+        let roots: Vec<_> = kept.iter().map(|thread| thread.root.as_str()).collect();
+        assert_eq!(roots, ["$thread-1", "$thread-2"]);
+        assert_eq!(
+            (totals.threads, totals.notifications, totals.mentions),
+            (2, 4, 2)
+        );
+    }
+
+    #[test]
+    fn space_children_are_bounded_with_joined_rooms_first() {
+        // Just over the Dart reader's 100,000-item list limit, with the joined
+        // rooms last.
+        let children: Vec<String> = (0..100_001)
+            .map(|index| format!("!child-{index}:test"))
+            .collect();
+        let joined = |child: &str| child == "!child-100000:test" || child == "!child-7:test";
+        let kept = bounded_space_children(children.clone(), joined);
+        assert_eq!(kept.len(), MAX_SPACE_CHILDREN);
+        assert_eq!(kept[..2], ["!child-7:test", "!child-100000:test"]);
+        assert_eq!(kept[2], "!child-0:test");
+        let within = children[..MAX_SPACE_CHILDREN].to_vec();
+        assert_eq!(bounded_space_children(within.clone(), joined), within);
+    }
     #[test]
     fn room_addresses_are_parsed_as_matrix_identifiers_only() {
         assert_eq!(

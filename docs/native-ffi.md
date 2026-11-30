@@ -397,6 +397,14 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 39 bounds the lists in room summaries and timeline rows that other users
+or servers can grow, which the Dart reader rejects past 100,000 items. A row
+lists at most 64 readers, keeping its author's receipt, followed by
+`reader_count`, the number of all of them. A room summary lists at most 1,000
+unread threads, those with mentions and notifications first, and ends with
+their totals (threads, notifications, mentions); a space lists at most 4,096
+children, the joined rooms first.
+
 ABI 38 appends the pusher's device name and `default_payload` (a JSON object
 of at most 2 KiB) to operation 217, so each app build chooses them: Apple's
 alert on iOS, nothing extra on Android, where the app posts its own alert.

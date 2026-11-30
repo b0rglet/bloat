@@ -520,12 +520,10 @@ class NotificationCoordinator {
         final mentionsOnly = status.value.preferences.mentionsOnly;
         final main = mentionsOnly ? room.mentionCount : room.notificationCount;
         return sum +
-            room.unreadThreads.fold<int>(
-              main,
-              (total, thread) =>
-                  total +
-                  (mentionsOnly ? thread.mentions : thread.notifications),
-            );
+            main +
+            (mentionsOnly
+                ? room.threadMentionCount
+                : room.threadNotificationCount);
       });
       unawaited(
         desktop

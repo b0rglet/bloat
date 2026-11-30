@@ -117,7 +117,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
     final title = Text(_filter.label, style: BloatTheme.of(context).text.small);
     final threadCount = rooms.fold<int>(
       0,
-      (count, room) => count + room.unreadThreads.length,
+      (count, room) => count + room.unreadThreadCount,
     );
     if (unread == 0 && threadCount == 0) return title;
     final label =
