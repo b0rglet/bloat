@@ -376,6 +376,8 @@ void main() {
         'rust/resources/message.dat',
         'rust/nested/target/code.rs',
         'rust/target/ignored',
+        'rust/src/.lib.rs.swp',
+        'rust/.idea/workspace.xml',
       ]) {
         File('${root.path}/$name')
           ..createSync(recursive: true)
@@ -394,6 +396,9 @@ void main() {
       expect(names, contains('rust/resources/message.dat'));
       expect(names, contains('rust/nested/target/code.rs'));
       expect(names, isNot(contains('rust/target/ignored')));
+      // Editor files change while a source is open; they never key the cache.
+      expect(names, isNot(contains('rust/src/.lib.rs.swp')));
+      expect(names, isNot(contains('rust/.idea/workspace.xml')));
     },
   );
 

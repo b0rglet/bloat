@@ -95,6 +95,22 @@ String releaseId(Map<String, dynamic> files) {
       .substring(0, 12);
 }
 
+// Finder, Explorer, Vim, Emacs, JetBrains, Visual Studio and direnv files.
+bool _localFile(String name) {
+  final lower = name.toLowerCase();
+  return const {
+        '.ds_store',
+        'thumbs.db',
+        'desktop.ini',
+        '.idea',
+        '.vs',
+        '.direnv',
+      }.contains(lower) ||
+      name.startsWith('._') ||
+      name.endsWith('~') ||
+      ['.swp', '.swo', '.swn'].any(lower.endsWith);
+}
+
 Iterable<Uri> nativeInputs(Directory root) sync* {
   void rejectLink(String path) {
     if (FileSystemEntity.typeSync(path, followLinks: false) ==
@@ -110,12 +126,15 @@ Iterable<Uri> nativeInputs(Directory root) sync* {
     yield File('${root.path}/$name').uri;
   }
   // Match dnix's Rust workspace filter, including resources and .cargo files.
-  // Only the workspace's own target directory and Git metadata are excluded.
+  // Only the workspace's own target directory and Git metadata are excluded,
+  // and local OS and editor files, which .gitignore keeps out of the flake.
+  // Any other untracked file still fails [trackedNativeInputs].
   Iterable<Uri> scan(Directory directory, {bool workspace = false}) sync* {
     rejectLink(directory.path);
     for (final entity in directory.listSync(followLinks: false)) {
       final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
       if (name == '.git' || (workspace && name == 'target')) continue;
+      if (_localFile(name)) continue;
       if (entity is Link) rejectLink(entity.path);
       if (entity is File) yield entity.uri;
       if (entity is Directory) yield* scan(entity);
@@ -170,9 +189,22 @@ Future<Map<String, int>> trackedNativeInputs(Directory root) async {
     if (name == 'dnix.lock') continue;
     final mode = modes[name];
     if (mode != 0x81a4 && mode != 0x81ed) {
+      // git add refuses an ignored file unless it is forced.
+      final check = mode == null
+          ? await Process.run('git', [
+              'check-ignore',
+              '-q',
+              '--',
+              name,
+            ], workingDirectory: root.path)
+          : null;
+      final ignored = check?.exitCode == 0;
       throw NativeBuildFailure(
-        'Native build input "$name" must be a tracked regular file without merge conflicts. '
-        'Stage native sources and flake files locally so Nix includes them; no push is needed.',
+        ignored
+            ? 'Native build input "$name" is ignored by Git, so Nix cannot see it. '
+                  'Remove it, or add it with git add -f if the native build needs it.'
+            : 'Native build input "$name" must be a tracked regular file without merge conflicts. '
+                  'Stage native sources and flake files locally so Nix includes them; no push is needed.',
       );
     }
     if (name.contains('\n') ||

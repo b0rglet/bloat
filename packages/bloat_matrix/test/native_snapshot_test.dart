@@ -106,6 +106,50 @@ void main() {
     expect(Directory('${temporary.path}/out').existsSync(), isFalse);
   });
 
+  test('local OS and editor files are not native inputs', () async {
+    for (final name in [
+      'rust/src/.DS_Store',
+      'rust/src/._lib.rs',
+      'rust/src/.lib.rs.swp',
+      'rust/src/lib.rs~',
+      'rust/src/Thumbs.db',
+      'rust/DESKTOP.INI',
+      'rust/.idea/workspace.xml',
+      'rust/.vs/state.json',
+      'rust/.direnv/env',
+    ]) {
+      final file = File('${package.path}/$name');
+      await file.parent.create(recursive: true);
+      await file.writeAsString('local');
+    }
+    expect((await trackedNativeInputs(package)).keys.toSet(), {
+      'dnix.json',
+      'flake.nix',
+      'flake.lock',
+      'rust/Cargo.toml',
+      'rust/src/lib.rs',
+      'rust/vendor/run.sh',
+    });
+  });
+
+  test('an ignored native file is refused with advice Git accepts', () async {
+    await File('${repository.path}/.gitignore').writeAsString('*.pem\n');
+    await File('${package.path}/rust/src/key.pem').writeAsString('fixture');
+    await expectLater(
+      trackedNativeInputs(package),
+      throwsA(
+        isA<NativeBuildFailure>().having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains('"rust/src/key.pem" is ignored by Git'),
+            contains('git add -f'),
+          ),
+        ),
+      ),
+    );
+  });
+
   test('stale snapshot contents cannot enter a later source build', () async {
     final output = await Directory('${temporary.path}/out').create();
     await File('${output.path}/stale').writeAsString('old');
