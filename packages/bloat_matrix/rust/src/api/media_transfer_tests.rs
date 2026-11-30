@@ -266,6 +266,71 @@ fn image_upload_metadata_reads_dimensions_without_decoding_pixels() {
     );
 }
 
+#[test]
+fn jpeg_dimensions_follow_the_exif_orientation() {
+    // A baseline frame header for a 3840x2160 sensor image.
+    let mut frame = vec![0xFF, 0xC0, 0x00, 0x11, 0x08];
+    frame.extend(2160u16.to_be_bytes());
+    frame.extend(3840u16.to_be_bytes());
+    frame.extend([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+    let exif = |big: bool, tiff_header: &[u8], orientation: u16| {
+        let u16b = |value: u16| {
+            if big {
+                value.to_be_bytes()
+            } else {
+                value.to_le_bytes()
+            }
+        };
+        let u32b = |value: u32| {
+            if big {
+                value.to_be_bytes()
+            } else {
+                value.to_le_bytes()
+            }
+        };
+        let mut tiff = tiff_header.to_vec();
+        tiff.extend(u32b(8));
+        tiff.extend(u16b(1));
+        tiff.extend(u16b(0x0112));
+        tiff.extend(u16b(3));
+        tiff.extend(u32b(1));
+        tiff.extend(u16b(orientation));
+        tiff.extend([0, 0]);
+        tiff.extend(u32b(0));
+        let mut segment = vec![0xFF, 0xE1];
+        segment.extend(((tiff.len() + 8) as u16).to_be_bytes());
+        segment.extend(b"Exif\0\0");
+        segment.extend(tiff);
+        segment
+    };
+    let size = |app1: Vec<u8>| {
+        let image = [vec![0xFF, 0xD8], app1, frame.clone()].concat();
+        let info = image_upload_info(1000u32.into(), &image);
+        (info.width.map(u64::from), info.height.map(u64::from))
+    };
+    for (big, header) in [(false, &b"II*\0"[..]), (true, &b"MM\0*"[..])] {
+        // Orientations 5 to 8 turn the frame a quarter: a portrait photo.
+        for orientation in 5..=8 {
+            assert_eq!(
+                size(exif(big, header, orientation)),
+                (Some(2160), Some(3840)),
+                "orientation {orientation}"
+            );
+        }
+        for orientation in 1..=4 {
+            assert_eq!(
+                size(exif(big, header, orientation)),
+                (Some(3840), Some(2160)),
+                "orientation {orientation}"
+            );
+        }
+    }
+    // Without Exif the frame is the displayed size.
+    assert_eq!(size(Vec::new()), (Some(3840), Some(2160)));
+    // An Exif block that cannot be read leaves the size out rather than guess.
+    assert_eq!(size(exif(false, b"XX*\0", 6)), (None, None));
+}
+
 #[tokio::test]
 async fn staged_image_dimensions_survive_a_split_header() {
     let server = Server::new(Vec::new());
