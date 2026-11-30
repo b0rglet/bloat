@@ -124,6 +124,8 @@ internal class UnifiedPushState(private val store: PushStore) {
     /**
      * Records the distributor's endpoint. One too long to be a Matrix pushkey
      * replaces the current endpoint with [tooLongEndpoint], which Dart reports.
+     * Any endpoint clears a failure: the distributor sends the same one again
+     * when its server is back after [temporarilyUnavailable].
      */
     fun newEndpoint(token: String?, endpoint: String?): Boolean {
         if (!owns(token) || endpoint.isNullOrEmpty()) return false
@@ -131,6 +133,8 @@ internal class UnifiedPushState(private val store: PushStore) {
             store.put(mapOf("endpoint" to null, "gateway" to null, "failed" to null, "tooLong" to "true"))
         } else if (endpoint != this.endpoint || tooLongEndpoint) {
             store.put(mapOf("endpoint" to endpoint, "gateway" to null, "failed" to null, "tooLong" to null))
+        } else {
+            store.put(mapOf("failed" to null))
         }
         return true
     }

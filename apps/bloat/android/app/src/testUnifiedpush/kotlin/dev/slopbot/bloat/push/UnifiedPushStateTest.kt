@@ -118,6 +118,20 @@ class UnifiedPushStateTest {
     }
 
     @Test
+    fun theEndpointSentAfterAnOutageClearsTheFailure() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        val gateway = "https://push.example/_matrix/push/v1/notify"
+        state.newEndpoint(token, "https://push.example/up/a")
+        state.discovered("https://push.example/up/a", Discovery.Gateway(gateway))
+        assertTrue(state.temporarilyUnavailable(token))
+        assertEquals(true, state.snapshot()["failed"])
+        // The server is back: the distributor sends the same endpoint again.
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        assertEquals(mapOf<String, Any>("token" to "https://push.example/up/a", "gateway" to gateway), state.snapshot())
+    }
+
+    @Test
     fun unregistrationAndDistributorChangesDropTheRegistration() {
         state.useDistributor("io.heckel.ntfy")
         val token = token()
