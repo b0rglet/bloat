@@ -224,9 +224,10 @@ accepts an unverified fallback. WSL is needed to build, not to run the packaged
 application. An installed distribution can be selected through the package's
 `wsl_distribution` hook user define.
 
-Current reference hashes for all nine native targets (macOS, iOS, Linux and
-both Windows architectures) live in
-[dnix.lock](../packages/bloat_matrix/dnix.lock). After native source or toolchain
+[dnix.lock](../packages/bloat_matrix/dnix.lock) holds the current reference
+hashes for every native target, and for the unstripped Android libraries. A
+Windows host builds the Windows and Android targets through WSL; Apple and
+Linux targets are built on their own hosts. After native source or toolchain
 changes, rebuild and independently verify every locked target using the
 [native build workflow](native-ffi.md#source-only-dnix).
 
