@@ -348,10 +348,12 @@ build state records the path a build ran from, so `apps/bloat/build`,
 after that build, except the bundle in
 `apps/bloat/build/windows/<cpu>/runner/Release`; the next Flutter build or test
 recreates them. The bundle is packaged from the checkout's own path, because
-WSL, which compiles the NSIS setup, cannot see a subst drive. If every letter is
-in use, both stop and say so: free a drive letter or use a shorter checkout,
-such as `C:\src\bloat`. An interrupted run can leave its drive mapped; both
-print the letter, and `subst <letter>: /D` removes it. A directory
+WSL, which compiles the NSIS setup, cannot see a subst drive. For the same
+reason, the native build hook builds the Matrix library in WSL from a private
+folder in the Windows temporary directory, not from the checkout. If every
+letter is in use, both stop and say so: free a drive letter or use a shorter
+checkout, such as `C:\src\bloat`. An interrupted run can leave its drive
+mapped; both print the letter, and `subst <letter>: /D` removes it. A directory
 junction does not help, because the build tools resolve it to the long path.
 
 The validator's native fixtures build in

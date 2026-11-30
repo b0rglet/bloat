@@ -315,7 +315,6 @@ Future<File> buildSource(
     artifact = await buildSnapshotWithWsl(
       root,
       target,
-      output,
       rebuild: rebuild,
       wslDistributionName: wslDistributionName,
     );
@@ -359,20 +358,22 @@ typedef WslBuilder = Future<File> Function({
 final _wslAttempts = <String, Directory>{};
 
 /// The Windows half of [buildSource]: WSL builds a snapshot of the tracked
-/// sources in a private directory under [output]. A failed build removes that
-/// directory. A successful one keeps only the library in lib/, and an Android
+/// sources in a private directory under the system temporary directory. A
+/// long checkout builds through a subst drive, which WSL cannot see, so that
+/// directory is never in the checkout or the hook output. A failed build
+/// removes it. A successful one keeps only the library in lib/, and an Android
 /// build its unstripped copy in symbols/, until the caller has read them and
 /// calls [releaseSourceBuild]; each library is about 90 MB.
 Future<File> buildSnapshotWithWsl(
   Directory root,
-  String target,
-  Directory output, {
+  String target, {
   bool rebuild = false,
   Object? wslDistributionName,
   WslBuilder build = buildWithWsl,
 }) async {
-  await output.create(recursive: true);
-  final attempt = await output.createTemp('wsl-');
+  // Resolved, because TEMP can name a folder by its 8.3 short name.
+  final temporary = Directory(Directory.systemTemp.resolveSymbolicLinksSync());
+  final attempt = await temporary.createTemp('bloat-wsl-');
   final snapshot = Directory('${attempt.path}/source');
   var kept = false;
   try {
