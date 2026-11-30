@@ -192,7 +192,13 @@ async fn fetch_json(
         .map_err(|_| format!("{host} returned an unreadable sticker list."))
 }
 
-type CacheEntry = (Instant, Result<Arc<Vec<WidgetPack>>, String>);
+/// The latest result, and the packs last loaded, which a failed refresh
+/// keeps for sends.
+type CacheEntry = (
+    Instant,
+    Result<Arc<Vec<WidgetPack>>, String>,
+    Option<Arc<Vec<WidgetPack>>>,
+);
 
 fn cache() -> &'static Mutex<HashMap<String, CacheEntry>> {
     static CACHE: OnceLock<Mutex<HashMap<String, CacheEntry>>> = OnceLock::new();
@@ -201,21 +207,24 @@ fn cache() -> &'static Mutex<HashMap<String, CacheEntry>> {
 
 /// Packs behind one widget, cached briefly so picker opens, previews and sends
 /// do not refetch. A failing pack file is skipped when others load. `stale`
-/// accepts packs loaded earlier however old they are, as a send does for the
-/// sticker the picker showed.
+/// accepts the packs last loaded however old they are, even after a failed
+/// refresh, as a send does for the sticker the picker showed.
 pub(super) async fn widget_packs(
     widget: &Url,
     stale: bool,
 ) -> Result<Arc<Vec<WidgetPack>>, String> {
     let index = index_url(widget).ok_or("The sticker widget address is invalid.")?;
     let key = index.to_string();
-    if let Some((at, result)) = cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
+    if let Some((at, result, loaded)) = cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
+        if stale && let Some(loaded) = loaded {
+            return Ok(loaded);
+        }
         let ttl = if result.is_ok() {
             CACHE_TTL
         } else {
             FAILURE_TTL
         };
-        if at.elapsed() < ttl || stale && result.is_ok() {
+        if at.elapsed() < ttl {
             return result;
         }
     }
@@ -257,7 +266,11 @@ pub(super) async fn widget_packs(
     }
     .await;
     if let Ok(mut cache) = cache().lock() {
-        cache.insert(key, (Instant::now(), result.clone()));
+        let loaded = match &result {
+            Ok(packs) => Some(packs.clone()),
+            Err(_) => cache.get(&key).and_then(|(_, _, loaded)| loaded.clone()),
+        };
+        cache.insert(key, (Instant::now(), result.clone(), loaded));
     }
     result
 }
@@ -395,7 +408,7 @@ mod tests {
             cache()
                 .lock()
                 .unwrap()
-                .insert(key.clone(), (at, Ok(packs.clone())));
+                .insert(key.clone(), (at, Ok(packs.clone()), Some(packs.clone())));
         };
         // A lookup shares the cached packs instead of copying them.
         insert(Instant::now());
@@ -407,8 +420,14 @@ mod tests {
         let stale = widget_packs(&widget, true).await.unwrap();
         assert!(Arc::ptr_eq(&stale, &packs));
         assert!(widget_packs(&widget, false).await.is_err());
-        // A failure is never used in place of packs.
-        assert!(widget_packs(&widget, true).await.is_err());
+        // That failed refresh does not take the packs away from a send, while
+        // the picker keeps showing the failure until it may try again.
+        let kept = widget_packs(&widget, true).await.unwrap();
+        assert!(Arc::ptr_eq(&kept, &packs));
+        assert!(widget_packs(&widget, false).await.is_err());
+        // A widget that never loaded has nothing to send from.
+        let never = Url::parse("https://127.0.0.1:1/never-loaded/").unwrap();
+        assert!(widget_packs(&never, true).await.is_err());
     }
 
     #[test]
