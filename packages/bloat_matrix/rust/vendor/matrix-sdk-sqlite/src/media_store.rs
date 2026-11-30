@@ -45,7 +45,7 @@ use tokio::{
     fs,
     sync::{Mutex, OwnedMutexGuard},
 };
-use tracing::{debug, instrument};
+use tracing::{debug, instrument, warn};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -205,7 +205,6 @@ impl SqliteMediaStore {
         // durable queue data until finish_chunked marks it complete. Cloned
         // store handles and temporary close/reopen do not run this cleanup.
         conn.execute("DELETE FROM media WHERE EXISTS (SELECT 1 FROM media_chunked c WHERE c.uri = media.uri AND c.format = media.format AND c.complete IS FALSE)", ()).await.map_err(Error::from)?;
-        incremental_vacuum(&conn).await?;
 
         let media_service = MediaService::new();
         let media_retention_policy = conn.get_serialized_kv(keys::MEDIA_RETENTION_POLICY).await?;
@@ -220,14 +219,38 @@ impl SqliteMediaStore {
             write_connection: Some(Arc::new(Mutex::new(conn))),
         };
 
-        Ok(Self {
+        let store = Self {
             store_cipher,
             connections: Arc::new(Mutex::new(Some(connections))),
             db_path,
             pool_config,
             runtime_config,
             media_service,
-        })
+        };
+        // Bloat: the store opens whether or not that space comes back.
+        store.reclaim_free_pages().await;
+        Ok(store)
+    }
+
+    /// Bloat: return the pages that deleted media left free to the file
+    /// system, a bounded step at a time. Each step takes the write connection
+    /// anew, so other writes run between steps. Best effort: a failure is
+    /// logged, and the pages stay free for later writes.
+    async fn reclaim_free_pages(&self) {
+        loop {
+            match async { reclaim_step(&*self.write().await?).await }.await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    warn!("Could not return free media pages to the file system: {error}");
+                    break;
+                }
+            }
+        }
+        // The write-ahead log must not keep the size of the pages moved.
+        if let Ok(conn) = self.write().await {
+            conn.wal_checkpoint().await;
+        }
     }
 
     // Acquire a connection for executing read operations.
@@ -325,18 +348,35 @@ async fn vacuum_incremental(conn: &SqliteAsyncConn) -> Result<()> {
     conn.vacuum().await
 }
 
-/// Bloat: give the database's free pages back to the file system without
-/// rewriting the rest of it. The pragma frees pages as it is stepped, so step
-/// it to the end. It does nothing until the store uses incremental
-/// auto-vacuum.
-async fn incremental_vacuum(conn: &SqliteAsyncConn) -> Result<()> {
-    conn.prepare("PRAGMA incremental_vacuum", |mut statement| {
-        let mut rows = statement.query(())?;
-        while rows.next()?.is_some() {}
-        Ok(())
-    })
+/// Bloat: the most free pages one reclaim step returns. A step moves up to as
+/// many live pages from the end of the file, so it stays short: 2 MiB with
+/// the default 4 KiB pages.
+const RECLAIM_STEP_PAGES: u32 = 512;
+
+/// Bloat: return up to [`RECLAIM_STEP_PAGES`] free pages to the file system
+/// without rewriting the rest of the database, and say whether another step
+/// can return more. The pragma frees pages as it is stepped, so step it to
+/// the end. It does nothing until the store uses incremental auto-vacuum.
+async fn reclaim_step(conn: &SqliteAsyncConn) -> Result<bool> {
+    let before: u64 = conn
+        .query_row("PRAGMA freelist_count", (), |row| row.get(0))
+        .await?;
+    if before == 0 {
+        return Ok(false);
+    }
+    conn.prepare(
+        format!("PRAGMA incremental_vacuum({RECLAIM_STEP_PAGES})"),
+        |mut statement| {
+            let mut rows = statement.query(())?;
+            while rows.next()?.is_some() {}
+            Ok(())
+        },
+    )
     .await?;
-    Ok(())
+    let after: u64 = conn
+        .query_row("PRAGMA freelist_count", (), |row| row.get(0))
+        .await?;
+    Ok(after > 0 && after < before)
 }
 
 /// Run migrations for the given version of the database.
@@ -347,7 +387,7 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     if version < 1 {
         debug!("Creating database");
         // Bloat: deleted attachment staging gives its pages back to the file
-        // system (see `incremental_vacuum`). The mode applies only to a
+        // system (see `reclaim_free_pages`). The mode applies only to a
         // database without tables, so set it first.
         conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
         // First turn on WAL mode, this can't be done in the transaction, it fails with

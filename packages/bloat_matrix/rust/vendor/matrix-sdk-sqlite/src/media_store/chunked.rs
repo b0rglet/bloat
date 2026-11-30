@@ -162,7 +162,8 @@ impl SqliteMediaStore {
             }
             Ok(())
         }).await?;
-        self.release_free_pages().await
+        self.reclaim_free_pages().await;
+        Ok(())
     }
 
     /// Read a bounded piece of a completed attachment. May return fewer bytes
@@ -231,12 +232,8 @@ impl SqliteMediaStore {
     /// and give their space back to the file system.
     pub async fn remove_chunked(&self, request: &MediaRequestParameters) -> Result<()> {
         self.remove_media_content(request).await?;
-        self.release_free_pages().await
-    }
-
-    /// Return the pages that deleted staging left free to the file system.
-    async fn release_free_pages(&self) -> Result<()> {
-        incremental_vacuum(&*self.write().await?).await
+        self.reclaim_free_pages().await;
+        Ok(())
     }
 
     /// Atomically move all chunks with the SDK media key after upload.
@@ -544,6 +541,33 @@ mod tests {
         store.close().await.unwrap();
         let reopened = self::store(root.path()).await;
         assert!(size(&reopened).await < baseline + MAX_CHUNK);
+    }
+
+    #[async_test]
+    async fn test_staging_released_before_live_media_shrinks_the_file_and_the_wal() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(root.path()).await;
+        // A long Save staged first, then media written while it ran, whose
+        // pages now sit after the Save's.
+        let released = request("released");
+        stage(&store, &released, 32).await;
+        store.finish_chunked(&released).await.unwrap();
+        let live = request("live");
+        stage(&store, &live, 32).await;
+        store.finish_chunked(&live).await.unwrap();
+        let full = size(&store).await;
+        store.remove_chunked(&released).await.unwrap();
+        // The live pages move down into the freed space and the file shrinks.
+        assert!(size(&store).await + 28 * MAX_CHUNK < full);
+        assert_eq!(
+            store.read_chunked(&live, (31 * MAX_CHUNK) as u64, MAX_CHUNK).await.unwrap(),
+            Some(vec![7; MAX_CHUNK])
+        );
+        // The write-ahead log does not keep the size of the pages it moved.
+        let wal = std::fs::metadata(root.path().join(format!("{DATABASE_NAME}-wal")))
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        assert!(wal < MAX_CHUNK as u64, "the WAL keeps {wal} bytes");
     }
 
     #[async_test]
