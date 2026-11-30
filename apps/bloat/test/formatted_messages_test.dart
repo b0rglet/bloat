@@ -560,6 +560,32 @@ void main() {
     },
   );
 
+  testWidgets('ordered lists number their items from the start attribute', (
+    tester,
+  ) async {
+    // Markdown emits start=N for a list that begins at N, or resumes after
+    // an interrupting paragraph.
+    await showMessage(
+      tester,
+      html:
+          '<ol start="3"><li>Restart the server</li></ol>'
+          '<p>Then</p><ol start="2"><li>a</li><li>b<ol><li>inner</li></ol></li></ol>'
+          '<ol start="-1"><li>below zero</li></ol>'
+          '<ol start="9223372036854775807"><li>huge</li><li>next</li></ol>'
+          '<ol start="x"><li>invalid</li></ol>',
+    );
+    final text = paragraph(tester).text.toPlainText();
+    expect(text, contains('3. Restart the server'));
+    expect(text, contains('2. a'));
+    expect(text, contains('3. b'));
+    expect(text, contains('1. inner'));
+    expect(text, contains('-1. below zero'));
+    // A huge start is clamped so later items cannot overflow.
+    expect(text, contains('999999999. huge'));
+    expect(text, contains('1000000000. next'));
+    expect(text, contains('1. invalid'));
+  });
+
   testWidgets('excess closing brackets stay outside a web link', (
     tester,
   ) async {

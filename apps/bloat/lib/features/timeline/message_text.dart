@@ -379,7 +379,12 @@ class _MessageTextState extends State<MessageText> {
         TextSpan(text: ordered ? '\n$ordinal. ' : '\n• ', style: next),
       );
     }
-    var listOrdinal = 0;
+    // Markdown writes start for a list that does not begin at 1. Clamp it so
+    // the following items cannot overflow.
+    final start = tag == 'ol'
+        ? int.tryParse(node.attributes['start']?.trim() ?? '')
+        : null;
+    var listOrdinal = (start ?? 1).clamp(-999999999, 999999999) - 1;
     for (final (index, child) in node.nodes.indexed) {
       if (child is html.Element && child.localName == 'li') listOrdinal++;
       result.addAll(
