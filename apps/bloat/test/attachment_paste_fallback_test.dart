@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
 import 'message_actions_controller_test.dart' show ActionBackend, actionMessage;
+import 'support/glass_finders.dart';
 
 class _MediaBackend extends ActionBackend implements MediaBackend {
   final sent = <String>[];
@@ -68,6 +69,7 @@ void main() {
   int nativePastes = 0;
   final pasteArguments = <Object?>[];
   Future<Object?> Function()? nativePaste;
+  Future<Object?> Function()? nativePick;
 
   setUp(() {
     backend = _MediaBackend();
@@ -76,6 +78,7 @@ void main() {
     nativePastes = 0;
     pasteArguments.clear();
     nativePaste = () async => const [];
+    nativePick = () async => const [];
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.getData') {
         clipboardReads++;
@@ -89,6 +92,7 @@ void main() {
         pasteArguments.add(call.arguments);
         return nativePaste!();
       }
+      if (call.method == 'files.pick') return nativePick!();
       return null;
     });
   });
@@ -225,12 +229,60 @@ void main() {
         expect(nativePastes, 1);
         expect(clipboardReads, 0);
         expect(text(tester), 'Keep this draft');
-        expect(find.text('Could not paste the attachment.'), findsOneWidget);
+        // The native reason replaces the generic notice.
+        expect(find.text('File operation failed.'), findsOneWidget);
         expect(find.byKey(const ValueKey('staged-files')), findsNothing);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
   }
+
+  // The native layers explain why they refused a selection or a clipboard.
+  const refusal = 'Choose at most four files.';
+  testWidgets('a refused paste shortcut shows the native reason', (
+    tester,
+  ) async {
+    nativePaste = () async =>
+        throw PlatformException(code: 'invalidInput', message: refusal);
+    await open(tester);
+    await paste(tester);
+    expect(nativePastes, 1);
+    expect(find.text(refusal), findsOneWidget);
+    expect(find.text('Could not paste the attachment.'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a refused Shift-paste shows the native reason', (tester) async {
+    nativePaste = () async =>
+        throw PlatformException(code: 'invalidInput', message: refusal);
+    await open(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(nativePastes, 1);
+    expect(find.text(refusal), findsOneWidget);
+    expect(
+      find.text('Could not open the attachment. Select the file again.'),
+      findsNothing,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a refused file picker selection shows the native reason', (
+    tester,
+  ) async {
+    nativePick = () async =>
+        throw PlatformException(code: 'invalidInput', message: refusal);
+    await open(tester);
+    await tester.tap(findGlassTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    expect(find.text(refusal), findsOneWidget);
+    expect(
+      find.text('Could not open the attachment. Select the file again.'),
+      findsNothing,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets(
     'invalid native file data does not silently paste clipboard text',
@@ -243,7 +295,7 @@ void main() {
       expect(nativePastes, 1);
       expect(clipboardReads, 0);
       expect(text(tester), isEmpty);
-      expect(find.text('Could not paste the attachment.'), findsOneWidget);
+      expect(find.text('Invalid or oversized file payload.'), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );

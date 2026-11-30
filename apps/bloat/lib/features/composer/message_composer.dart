@@ -390,7 +390,10 @@ class _MessageComposerState extends State<MessageComposer> {
       _attachmentError(
         error is PlatformException && error.code == 'unsupported'
             ? 'File attachments are unavailable on this platform.'
-            : 'Could not open the attachment. Select the file again.',
+            : fileFailureMessage(
+                error,
+                'Could not open the attachment. Select the file again.',
+              ),
       );
     }
   }
@@ -1209,9 +1212,7 @@ class _MessageComposerState extends State<MessageComposer> {
                           insertText: _insertText,
                           alive: () =>
                               mounted && widget.active && draftKey == _draftKey,
-                          onError: () => _attachmentError(
-                            'Could not paste the attachment.',
-                          ),
+                          onError: _attachmentError,
                         ),
                     },
                     child: LayoutBuilder(
@@ -1309,7 +1310,11 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
   final bool Function() textOnly;
   final ValueChanged<String> insertText;
   final bool Function() alive;
-  final VoidCallback onError;
+
+  /// Shows a failure notice. Native reasons, such as a file limit, replace
+  /// the generic text.
+  final ValueChanged<String> onError;
+  static const _failure = 'Could not paste the attachment.';
   @override
   Object? invoke(PasteTextIntent intent) {
     onInvoked();
@@ -1350,7 +1355,7 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
           if (text != null && text.isNotEmpty) {
             insertText(text);
           } else if (textOnly()) {
-            onError();
+            onError(_failure);
           } else {
             stage(files);
             keepFiles = true;
@@ -1365,8 +1370,8 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
           fallback?.invoke(intent);
         }
       }
-    } catch (_) {
-      if (alive()) onError();
+    } catch (error) {
+      if (alive()) onError(fileFailureMessage(error, _failure));
     }
   }
 
