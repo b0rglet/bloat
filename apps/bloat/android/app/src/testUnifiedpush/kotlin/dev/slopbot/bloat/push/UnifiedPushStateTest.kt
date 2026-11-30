@@ -156,6 +156,24 @@ class UnifiedPushStateTest {
     }
 
     @Test
+    fun anOutageLeavesAnEndpointRegisteredOncePerProcess() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        assertTrue(state.temporarilyUnavailable(token))
+        // A process that has sent nothing yet still registers, request or not.
+        assertTrue(state.shouldRegister(request = false, sent = null))
+        assertEquals(token, token())
+        // Once sent, Dart's retries, a resume or a tap send nothing more.
+        assertFalse(state.shouldRegister(request = true, sent = token))
+        assertFalse(state.shouldRegister(request = false, sent = token))
+        // The distributor sends the endpoint again when its server is back.
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        assertNull(state.snapshot()["failed"])
+        assertFalse(state.shouldRegister(request = true, sent = token))
+    }
+
+    @Test
     fun theEndpointSentAfterAnOutageClearsTheFailure() {
         state.useDistributor("io.heckel.ntfy")
         val token = token()
