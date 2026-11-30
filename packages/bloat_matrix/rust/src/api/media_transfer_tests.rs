@@ -273,7 +273,7 @@ fn jpeg_dimensions_follow_the_exif_orientation() {
     frame.extend(2160u16.to_be_bytes());
     frame.extend(3840u16.to_be_bytes());
     frame.extend([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-    let exif = |big: bool, tiff_header: &[u8], orientation: u16| {
+    let exif_typed = |big: bool, tiff_header: &[u8], orientation: u16, kind: u16| {
         let u16b = |value: u16| {
             if big {
                 value.to_be_bytes()
@@ -292,7 +292,7 @@ fn jpeg_dimensions_follow_the_exif_orientation() {
         tiff.extend(u32b(8));
         tiff.extend(u16b(1));
         tiff.extend(u16b(0x0112));
-        tiff.extend(u16b(3));
+        tiff.extend(u16b(kind));
         tiff.extend(u32b(1));
         tiff.extend(u16b(orientation));
         tiff.extend([0, 0]);
@@ -302,6 +302,10 @@ fn jpeg_dimensions_follow_the_exif_orientation() {
         segment.extend(b"Exif\0\0");
         segment.extend(tiff);
         segment
+    };
+    // The Orientation tag is a SHORT.
+    let exif = |big: bool, tiff_header: &[u8], orientation: u16| {
+        exif_typed(big, tiff_header, orientation, 3)
     };
     let size = |app1: Vec<u8>| {
         let image = [vec![0xFF, 0xD8], app1, frame.clone()].concat();
@@ -327,8 +331,22 @@ fn jpeg_dimensions_follow_the_exif_orientation() {
     }
     // Without Exif the frame is the displayed size.
     assert_eq!(size(Vec::new()), (Some(3840), Some(2160)));
-    // An Exif block that cannot be read leaves the size out rather than guess.
-    assert_eq!(size(exif(false, b"XX*\0", 6)), (None, None));
+    // Exif that cannot be read keeps the frame's size: a damaged TIFF header,
+    // or an orientation not stored as a SHORT.
+    assert_eq!(size(exif(false, b"XX*\0", 6)), (Some(3840), Some(2160)));
+    assert_eq!(
+        size(exif_typed(false, b"II*\0", 6, 4)),
+        (Some(3840), Some(2160))
+    );
+    // Fill bytes may come before any marker.
+    let filled = [
+        vec![0xFF, 0xD8, 0xFF, 0xFF],
+        exif(false, b"II*\0", 6),
+        vec![0xFF],
+        frame.clone(),
+    ]
+    .concat();
+    assert!(jpeg_transposed(&filled));
 }
 
 #[tokio::test]

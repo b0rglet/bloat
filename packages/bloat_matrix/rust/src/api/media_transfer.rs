@@ -38,7 +38,7 @@ pub const CHUNK_BYTES: usize = 256 * 1024;
 pub(super) fn image_upload_info(size: UInt, bytes: &[u8]) -> BaseImageInfo {
     let header = &bytes[..bytes.len().min(CHUNK_BYTES)];
     // Matrix w and h are the displayed size; a JPEG's frame is turned by its
-    // Exif orientation. An unreadable orientation leaves the size out.
+    // Exif orientation. An orientation that cannot be read keeps the frame's.
     let dimensions = imagesize::blob_size(header)
         .ok()
         .and_then(|image| {
@@ -48,12 +48,12 @@ pub(super) fn image_upload_info(size: UInt, bytes: &[u8]) -> BaseImageInfo {
             ))
         })
         .filter(|(width, height)| *width != 0 && *height != 0)
-        .and_then(|(width, height)| {
-            Some(if jpeg_transposed(header)? {
+        .map(|(width, height)| {
+            if jpeg_transposed(header) {
                 (height, width)
             } else {
                 (width, height)
-            })
+            }
         });
     BaseImageInfo {
         size: Some(size),
@@ -63,30 +63,38 @@ pub(super) fn image_upload_info(size: UInt, bytes: &[u8]) -> BaseImageInfo {
     }
 }
 
-/// Whether a JPEG's Exif orientation (5 to 8) turns its frame a quarter, so
-/// it is displayed with its width and height swapped. `Some(false)` for other
-/// formats and for a JPEG without Exif before its frame header; `None` when
-/// its Exif block cannot be read.
-fn jpeg_transposed(bytes: &[u8]) -> Option<bool> {
-    let Some(mut rest) = bytes.strip_prefix(&[0xFF, 0xD8]) else {
-        return Some(false);
-    };
-    // Exif is an APP1 segment ahead of the frame header and the scan.
-    while let [0xFF, marker, high, low, ..] = *rest {
+/// Whether a JPEG's Exif orientation is read as 5 to 8, which turns its frame
+/// a quarter, so it is displayed with its width and height swapped. Other
+/// images, and orientations that cannot be read, keep the frame's size.
+fn jpeg_transposed(bytes: &[u8]) -> bool {
+    matches!(jpeg_orientation(bytes), Some(5..=8))
+}
+
+/// The orientation in a JPEG's Exif, an APP1 segment ahead of its frame
+/// header and scan.
+fn jpeg_orientation(bytes: &[u8]) -> Option<u16> {
+    let mut rest = bytes.strip_prefix(&[0xFF, 0xD8])?;
+    loop {
+        // Any number of 0xFF fill bytes may come before a marker.
+        while let [0xFF, 0xFF, ..] = rest {
+            rest = &rest[1..];
+        }
+        let [0xFF, marker, high, low, ..] = *rest else {
+            return None;
+        };
         let frame = (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker);
         if marker == 0xDA || frame {
-            break;
+            return None;
         }
         let end = 2 + usize::from(u16::from_be_bytes([high, low]));
         let segment = rest.get(4..end)?;
         if marker == 0xE1
             && let Some(tiff) = segment.strip_prefix(b"Exif\0\0")
         {
-            return exif_orientation(tiff).map(|orientation| (5..=8).contains(&orientation));
+            return exif_orientation(tiff);
         }
         rest = &rest[end..];
     }
-    Some(false)
 }
 
 /// The Orientation tag (0x0112) in the first image directory of an Exif TIFF
