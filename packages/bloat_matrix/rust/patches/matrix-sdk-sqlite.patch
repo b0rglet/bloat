@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,140 @@
 +# Private source-bound media cache patch
 +
 +Snapshot: matrix-sdk-sqlite 0.19.1, published crates.io archive SHA-256
@@ -41,6 +41,14 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +protected staging with no durable owner. An enumeration failure prevents this
 +cleanup. Completed queued files survive restart; unprotected downloaded cache
 +entries retain the ordinary SDK retention policy.
++
++Media-store schema v4 turns on incremental auto-vacuum, running one VACUUM to
++convert an existing file. Releasing or cancelling staged chunks, collecting
++abandoned completed staging and removing incomplete staging at open then step
++`PRAGMA incremental_vacuum` to completion, so a released multi-gigabyte
++transfer gives its pages back to the file system instead of staying in the
++database as free pages, without rewriting the rest of the database.
++Regressions remove staging each of these ways and convert a version 3 store.
 +
 +The event cache also exposes bounded local context around a stable event ID.
 +It follows stored room/thread chunk links, stops at real gaps, and preserves
@@ -6973,7 +6981,7 @@ diff -ruN a/src/media_store/bloat_tests.rs b/src/media_store/bloat_tests.rs
 diff -ruN a/src/media_store/chunked.rs b/src/media_store/chunked.rs
 --- a/src/media_store/chunked.rs
 +++ b/src/media_store/chunked.rs
-@@ -0,0 +1,486 @@
+@@ -0,0 +1,559 @@
 +// Bloat: bounded encrypted attachment staging in the SDK-owned media cache.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -7137,7 +7145,8 @@ diff -ruN a/src/media_store/chunked.rs b/src/media_store/chunked.rs
 +                txn.execute("DELETE FROM media WHERE uri = ? AND format = ?", (uri, format))?;
 +            }
 +            Ok(())
-+        }).await
++        }).await?;
++        self.release_free_pages().await
 +    }
 +
 +    /// Read a bounded piece of a completed attachment. May return fewer bytes
@@ -7202,9 +7211,16 @@ diff -ruN a/src/media_store/chunked.rs b/src/media_store/chunked.rs
 +        }).await
 +    }
 +
-+    /// Cancel unfinished staging or release completed content and all chunks.
++    /// Cancel unfinished staging or release completed content and all chunks,
++    /// and give their space back to the file system.
 +    pub async fn remove_chunked(&self, request: &MediaRequestParameters) -> Result<()> {
-+        self.remove_media_content(request).await
++        self.remove_media_content(request).await?;
++        self.release_free_pages().await
++    }
++
++    /// Return the pages that deleted staging left free to the file system.
++    async fn release_free_pages(&self) -> Result<()> {
++        incremental_vacuum(&*self.write().await?).await
 +    }
 +
 +    /// Atomically move all chunks with the SDK media key after upload.
@@ -7459,6 +7475,71 @@ diff -ruN a/src/media_store/chunked.rs b/src/media_store/chunked.rs
 +        assert_eq!(store.chunked_size(&queued).await.unwrap(), Some(1000));
 +        assert_eq!(store.chunked_size(&cache).await.unwrap(), None);
 +    }
++
++    async fn stage(store: &SqliteMediaStore, request: &MediaRequestParameters, chunks: usize) {
++        let size = (chunks * MAX_CHUNK) as u64;
++        store.begin_chunked(request, Some(size)).await.unwrap();
++        for index in 0..chunks {
++            store
++                .write_chunked(request, (index * MAX_CHUNK) as u64, vec![7; MAX_CHUNK])
++                .await
++                .unwrap();
++        }
++    }
++
++    async fn size(store: &SqliteMediaStore) -> usize {
++        store.get_db_size().await.unwrap().unwrap()
++    }
++
++    #[async_test]
++    async fn test_removed_staging_gives_its_space_back() {
++        let root = tempfile::tempdir().unwrap();
++        let store = store(root.path()).await;
++        let baseline = size(&store).await;
++        // A released Save or a cancelled upload.
++        let released = request("released");
++        stage(&store, &released, 32).await;
++        store.finish_chunked(&released).await.unwrap();
++        assert!(size(&store).await > baseline + 32 * MAX_CHUNK);
++        store.remove_chunked(&released).await.unwrap();
++        assert!(size(&store).await < baseline + MAX_CHUNK);
++        // Completed staging that no queued send refers to any more.
++        let orphaned = request("orphaned");
++        stage(&store, &orphaned, 32).await;
++        store.finish_chunked(&orphaned).await.unwrap();
++        store.remove_unreferenced_chunked(&[]).await.unwrap();
++        assert_eq!(store.chunked_size(&orphaned).await.unwrap(), None);
++        assert!(size(&store).await < baseline + MAX_CHUNK);
++        // Unfinished staging that an earlier process left, removed on open.
++        stage(&store, &request("abandoned"), 32).await;
++        store.close().await.unwrap();
++        let reopened = self::store(root.path()).await;
++        assert!(size(&reopened).await < baseline + MAX_CHUNK);
++    }
++
++    #[async_test]
++    async fn test_a_store_from_an_earlier_build_gives_space_back_too() {
++        let root = tempfile::tempdir().unwrap();
++        let store = store(root.path()).await;
++        // A version 3 store, as earlier builds made it.
++        let write = store.write().await.unwrap();
++        write
++            .execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
++            .await
++            .unwrap();
++        write
++            .with_transaction::<_, Error, _>(|txn| Ok(txn.set_db_version(3)?))
++            .await
++            .unwrap();
++        drop(write);
++        store.close().await.unwrap();
++        let reopened = self::store(root.path()).await;
++        let baseline = size(&reopened).await;
++        let released = request("released");
++        stage(&reopened, &released, 32).await;
++        reopened.remove_chunked(&released).await.unwrap();
++        assert!(size(&reopened).await < baseline + MAX_CHUNK);
++    }
 +}
 diff -ruN a/src/media_store.rs b/src/media_store.rs
 --- a/src/media_store.rs
@@ -7550,7 +7631,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(this)
      }
-@@ -162,15 +200,23 @@
+@@ -162,15 +200,24 @@
              None => None,
          };
  
@@ -7559,6 +7640,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
 +        // durable queue data until finish_chunked marks it complete. Cloned
 +        // store handles and temporary close/reopen do not run this cleanup.
 +        conn.execute("DELETE FROM media WHERE EXISTS (SELECT 1 FROM media_chunked c WHERE c.uri = media.uri AND c.format = media.format AND c.complete IS FALSE)", ()).await.map_err(Error::from)?;
++        incremental_vacuum(&conn).await?;
 +
          let media_service = MediaService::new();
          let media_retention_policy = conn.get_serialized_kv(keys::MEDIA_RETENTION_POLICY).await?;
@@ -7576,7 +7658,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          };
  
          Ok(Self {
-@@ -198,7 +244,9 @@
+@@ -198,7 +245,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
          // connection did enable it before.
@@ -7587,7 +7669,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(connection)
      }
-@@ -209,7 +257,7 @@
+@@ -209,7 +258,7 @@
          let write_connection = {
              let guard = self.connections.lock().await;
              let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
@@ -7596,7 +7678,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          };
  
          let connection = write_connection.lock_owned().await;
-@@ -218,7 +266,9 @@
+@@ -218,7 +267,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
          // connection did enable it before.
@@ -7607,7 +7689,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(connection)
      }
-@@ -227,7 +277,7 @@
+@@ -227,7 +278,7 @@
          let write_connection = {
              let guard = self.connections.lock().await;
              let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
@@ -7616,7 +7698,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          };
          write_connection.lock().await.vacuum().await
      }
-@@ -242,7 +292,7 @@
+@@ -242,7 +293,7 @@
      }
  
      pub async fn close(&self) -> Result<()> {
@@ -7625,7 +7707,27 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          Ok(())
      }
  
-@@ -293,6 +343,16 @@
+@@ -265,6 +316,19 @@
+     }
+ }
+ 
++/// Bloat: give the database's free pages back to the file system without
++/// rewriting the rest of it. The pragma frees pages as it is stepped, so step
++/// it to the end.
++async fn incremental_vacuum(conn: &SqliteAsyncConn) -> Result<()> {
++    conn.prepare("PRAGMA incremental_vacuum", |mut statement| {
++        let mut rows = statement.query(())?;
++        while rows.next()?.is_some() {}
++        Ok(())
++    })
++    .await?;
++    Ok(())
++}
++
+ /// Run migrations for the given version of the database.
+ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
+     // Always enable foreign keys for the current connection.
+@@ -293,6 +357,26 @@
          .await?;
      }
  
@@ -7639,10 +7741,20 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
 +        .await?;
 +    }
 +
++    if version < 4 {
++        // Bloat: deleted attachment staging, up to gigabytes, must give its
++        // pages back to the file system. Incremental auto-vacuum lets each
++        // deletion do that without rewriting the whole database; switching an
++        // existing file to it takes one VACUUM.
++        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
++        conn.vacuum().await?;
++        conn.with_transaction(|txn| txn.set_db_version(4)).await?;
++    }
++
      Ok(())
  }
  
-@@ -354,7 +414,9 @@
+@@ -354,7 +438,9 @@
      ) -> Result<()> {
          let _timer = timer!("method");
  
@@ -7653,7 +7765,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[instrument(skip_all)]
-@@ -366,10 +428,10 @@
+@@ -366,10 +452,10 @@
          let _timer = timer!("method");
  
          let prev_uri = self.encode_key(keys::MEDIA, from.source.unique_key());
@@ -7666,7 +7778,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          let conn = self.write().await?;
          conn.execute(
-@@ -393,10 +455,14 @@
+@@ -393,10 +479,14 @@
          let _timer = timer!("method");
  
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7683,7 +7795,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(())
      }
-@@ -408,7 +474,8 @@
+@@ -408,7 +498,8 @@
          let uri = self.encode_key(keys::MEDIA, uri);
  
          let conn = self.write().await?;
@@ -7693,7 +7805,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(())
      }
-@@ -420,7 +487,9 @@
+@@ -420,7 +511,9 @@
      ) -> Result<(), Self::Error> {
          let _timer = timer!("method");
  
@@ -7704,7 +7816,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[instrument(skip_all)]
-@@ -438,7 +507,9 @@
+@@ -438,7 +531,9 @@
      ) -> Result<(), Self::Error> {
          let _timer = timer!("method");
  
@@ -7715,7 +7827,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[instrument(skip_all)]
-@@ -482,7 +553,8 @@
+@@ -482,7 +577,8 @@
          policy: MediaRetentionPolicy,
      ) -> Result<(), Self::Error> {
          let conn = self.write().await?;
@@ -7725,7 +7837,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          Ok(())
      }
  
-@@ -502,7 +574,7 @@
+@@ -502,7 +598,7 @@
          }
  
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7734,7 +7846,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let timestamp = time_to_timestamp(last_access);
  
          let conn = self.write().await?;
-@@ -521,7 +593,7 @@
+@@ -521,7 +617,7 @@
          ignore_policy: IgnoreMediaRetentionPolicy,
      ) -> Result<(), Self::Error> {
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7743,7 +7855,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let ignore_policy = ignore_policy.is_yes();
  
          let conn = self.write().await?;
-@@ -540,7 +612,7 @@
+@@ -540,7 +636,7 @@
          current_time: SystemTime,
      ) -> Result<Option<Vec<u8>>, Self::Error> {
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7752,7 +7864,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let timestamp = time_to_timestamp(current_time);
  
          let conn = self.write().await?;
-@@ -555,7 +627,7 @@
+@@ -555,7 +651,7 @@
                  )?;
  
                  txn.query_row::<Vec<u8>, _, _>(
@@ -7761,7 +7873,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                      (&uri, &format),
                      |row| row.get(0),
                  )
-@@ -563,7 +635,8 @@
+@@ -563,7 +659,8 @@
              })
              .await?;
  
@@ -7771,7 +7883,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      async fn clean_inner(
-@@ -584,7 +657,7 @@
+@@ -584,7 +681,7 @@
                  // First, check media content that exceed the max filesize.
                  if let Some(max_file_size) = policy.computed_max_file_size() {
                      let count = txn.execute(
@@ -7780,7 +7892,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                          (max_file_size,),
                      )?;
  
-@@ -613,7 +686,7 @@
+@@ -613,7 +710,7 @@
                      // during the conversion of the result.
                      let cache_size = txn
                          .query_row(
@@ -7789,7 +7901,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                              (),
                              |row| {
                                  // `sum()` returns `NULL` if there are no rows.
-@@ -626,7 +699,7 @@
+@@ -626,7 +723,7 @@
                      if cache_size > max_cache_size {
                          // Get the sizes of the media contents ordered by last access.
                          let mut cached_stmt = txn.prepare_cached(
@@ -7798,7 +7910,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                               WHERE ignore_policy IS FALSE ORDER BY last_access DESC",
                          )?;
                          let content_sizes = cached_stmt
-@@ -739,7 +812,9 @@
+@@ -739,7 +836,9 @@
  
          tracing::info!("using media store @ {}", tmpdir_path.to_str().unwrap());
  
@@ -7809,7 +7921,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      media_store_integration_tests!();
-@@ -749,11 +824,15 @@
+@@ -749,11 +848,15 @@
      async fn get_media_store_content_sorted_by_last_access(
          media_store: &SqliteMediaStore,
      ) -> Vec<Vec<u8>> {
@@ -7829,7 +7941,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
              .await
              .expect("querying media cache content by last access failed")
      }
-@@ -763,14 +842,18 @@
+@@ -763,14 +866,18 @@
          let tmpdir_path = new_media_store_workspace();
          let store_open_config = SqliteStoreConfig::new(tmpdir_path).pool_max_size(42);
  
@@ -7850,7 +7962,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let uri = mxc_uri!("mxc://localhost/media");
          let file_request = MediaRequestParameters {
              source: MediaSource::Plain(uri.to_owned()),
-@@ -790,7 +873,11 @@
+@@ -790,7 +897,11 @@
  
          // Add the media.
          media_store
@@ -7863,7 +7975,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
              .await
              .expect("adding file failed");
  
-@@ -811,7 +898,10 @@
+@@ -811,7 +922,10 @@
          let contents = get_media_store_content_sorted_by_last_access(&media_store).await;
  
          assert_eq!(contents.len(), 2, "media cache contents length is wrong");
@@ -7875,7 +7987,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          assert_eq!(contents[1], content, "file is not second-to-last access");
  
          // Since the precision of the timestamp is in seconds, wait so the timestamps
-@@ -830,7 +920,10 @@
+@@ -830,7 +944,10 @@
  
          assert_eq!(contents.len(), 2, "media cache contents length is wrong");
          assert_eq!(contents[0], content, "file is not last access");
@@ -7887,7 +7999,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  }
  
-@@ -937,7 +1030,10 @@
+@@ -937,7 +1054,10 @@
          assert!(err.is_err(), "read should fail when closed");
  
          let err_msg = err.unwrap_err().to_string();
@@ -7899,7 +8011,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -946,12 +1042,19 @@
+@@ -946,12 +1066,19 @@
          store.close().await.unwrap();
  
          let err = store
@@ -7921,7 +8033,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -1012,7 +1115,10 @@
+@@ -1012,7 +1139,10 @@
          // After close, the connections field should be None (pool and write
          // connection have been fully torn down).
          let guard = store.connections.lock().await;
@@ -7933,7 +8045,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -1024,7 +1130,10 @@
+@@ -1024,7 +1154,10 @@
  
          // Read should work immediately after reopen.
          let result = store.get_media_content(&test_request()).await;
@@ -7945,7 +8057,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          // Write should work immediately after reopen.
          let result = store
-@@ -1034,7 +1143,10 @@
+@@ -1034,7 +1167,10 @@
                  IgnoreMediaRetentionPolicy::No,
              )
              .await;
@@ -7957,7 +8069,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -1055,14 +1167,20 @@
+@@ -1055,14 +1191,20 @@
          tokio::time::sleep(std::time::Duration::from_millis(200)).await;
  
          // The close task should still be running because we hold a connection.
@@ -7980,7 +8092,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          timeout.unwrap().unwrap();
  
          // Verify the store is fully closed.
-@@ -1095,9 +1213,11 @@
+@@ -1095,9 +1237,11 @@
  
          tracing::info!("using media store @ {}", tmpdir_path.to_str().unwrap());
  

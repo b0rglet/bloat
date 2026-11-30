@@ -161,7 +161,8 @@ impl SqliteMediaStore {
                 txn.execute("DELETE FROM media WHERE uri = ? AND format = ?", (uri, format))?;
             }
             Ok(())
-        }).await
+        }).await?;
+        self.release_free_pages().await
     }
 
     /// Read a bounded piece of a completed attachment. May return fewer bytes
@@ -226,9 +227,16 @@ impl SqliteMediaStore {
         }).await
     }
 
-    /// Cancel unfinished staging or release completed content and all chunks.
+    /// Cancel unfinished staging or release completed content and all chunks,
+    /// and give their space back to the file system.
     pub async fn remove_chunked(&self, request: &MediaRequestParameters) -> Result<()> {
-        self.remove_media_content(request).await
+        self.remove_media_content(request).await?;
+        self.release_free_pages().await
+    }
+
+    /// Return the pages that deleted staging left free to the file system.
+    async fn release_free_pages(&self) -> Result<()> {
+        incremental_vacuum(&*self.write().await?).await
     }
 
     /// Atomically move all chunks with the SDK media key after upload.
@@ -482,5 +490,70 @@ mod tests {
         store.clean_inner(policy, SystemTime::now()).await.unwrap();
         assert_eq!(store.chunked_size(&queued).await.unwrap(), Some(1000));
         assert_eq!(store.chunked_size(&cache).await.unwrap(), None);
+    }
+
+    async fn stage(store: &SqliteMediaStore, request: &MediaRequestParameters, chunks: usize) {
+        let size = (chunks * MAX_CHUNK) as u64;
+        store.begin_chunked(request, Some(size)).await.unwrap();
+        for index in 0..chunks {
+            store
+                .write_chunked(request, (index * MAX_CHUNK) as u64, vec![7; MAX_CHUNK])
+                .await
+                .unwrap();
+        }
+    }
+
+    async fn size(store: &SqliteMediaStore) -> usize {
+        store.get_db_size().await.unwrap().unwrap()
+    }
+
+    #[async_test]
+    async fn test_removed_staging_gives_its_space_back() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(root.path()).await;
+        let baseline = size(&store).await;
+        // A released Save or a cancelled upload.
+        let released = request("released");
+        stage(&store, &released, 32).await;
+        store.finish_chunked(&released).await.unwrap();
+        assert!(size(&store).await > baseline + 32 * MAX_CHUNK);
+        store.remove_chunked(&released).await.unwrap();
+        assert!(size(&store).await < baseline + MAX_CHUNK);
+        // Completed staging that no queued send refers to any more.
+        let orphaned = request("orphaned");
+        stage(&store, &orphaned, 32).await;
+        store.finish_chunked(&orphaned).await.unwrap();
+        store.remove_unreferenced_chunked(&[]).await.unwrap();
+        assert_eq!(store.chunked_size(&orphaned).await.unwrap(), None);
+        assert!(size(&store).await < baseline + MAX_CHUNK);
+        // Unfinished staging that an earlier process left, removed on open.
+        stage(&store, &request("abandoned"), 32).await;
+        store.close().await.unwrap();
+        let reopened = self::store(root.path()).await;
+        assert!(size(&reopened).await < baseline + MAX_CHUNK);
+    }
+
+    #[async_test]
+    async fn test_a_store_from_an_earlier_build_gives_space_back_too() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(root.path()).await;
+        // A version 3 store, as earlier builds made it.
+        let write = store.write().await.unwrap();
+        write
+            .execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
+            .await
+            .unwrap();
+        write
+            .with_transaction::<_, Error, _>(|txn| Ok(txn.set_db_version(3)?))
+            .await
+            .unwrap();
+        drop(write);
+        store.close().await.unwrap();
+        let reopened = self::store(root.path()).await;
+        let baseline = size(&reopened).await;
+        let released = request("released");
+        stage(&reopened, &released, 32).await;
+        reopened.remove_chunked(&released).await.unwrap();
+        assert!(size(&reopened).await < baseline + MAX_CHUNK);
     }
 }

@@ -205,6 +205,7 @@ impl SqliteMediaStore {
         // durable queue data until finish_chunked marks it complete. Cloned
         // store handles and temporary close/reopen do not run this cleanup.
         conn.execute("DELETE FROM media WHERE EXISTS (SELECT 1 FROM media_chunked c WHERE c.uri = media.uri AND c.format = media.format AND c.complete IS FALSE)", ()).await.map_err(Error::from)?;
+        incremental_vacuum(&conn).await?;
 
         let media_service = MediaService::new();
         let media_retention_policy = conn.get_serialized_kv(keys::MEDIA_RETENTION_POLICY).await?;
@@ -315,6 +316,19 @@ impl SqliteMediaStore {
     }
 }
 
+/// Bloat: give the database's free pages back to the file system without
+/// rewriting the rest of it. The pragma frees pages as it is stepped, so step
+/// it to the end.
+async fn incremental_vacuum(conn: &SqliteAsyncConn) -> Result<()> {
+    conn.prepare("PRAGMA incremental_vacuum", |mut statement| {
+        let mut rows = statement.query(())?;
+        while rows.next()?.is_some() {}
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
 /// Run migrations for the given version of the database.
 async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     // Always enable foreign keys for the current connection.
@@ -351,6 +365,16 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
             txn.set_db_version(3)
         })
         .await?;
+    }
+
+    if version < 4 {
+        // Bloat: deleted attachment staging, up to gigabytes, must give its
+        // pages back to the file system. Incremental auto-vacuum lets each
+        // deletion do that without rewriting the whole database; switching an
+        // existing file to it takes one VACUUM.
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
+        conn.vacuum().await?;
+        conn.with_transaction(|txn| txn.set_db_version(4)).await?;
     }
 
     Ok(())
