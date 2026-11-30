@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/app/symbols.dart';
 import 'package:bloat/core/maintenance_backend.dart';
 import 'package:bloat/core/account_navigation.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/rooms/room_sidebar.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glass/glass.dart' show GlassButton, GlassButtonStyle;
 
 import 'support/room_backend.dart';
 
@@ -305,11 +307,91 @@ void main() {
       owner.publish();
       await tester.pumpAndSettle();
       await search('something else');
-      await tester.tap(find.byKey(const ValueKey('show-unread-conversations')));
+      final unreadBubble = find.byKey(
+        const ValueKey('show-unread-conversations'),
+      );
+      final clearMark = find.descendant(
+        of: unreadBubble,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is BloatSymbolIcon && widget.symbol == BloatSymbol.close,
+        ),
+      );
+      expect(clearMark, findsNothing);
+      await tester.tap(unreadBubble);
       await tester.pumpAndSettle();
       expect(navigation.selectedSpace, isNull);
       expect(find.text('Team  Notes'), findsOneWidget);
       expect(find.text('Lobby'), findsNothing);
+      // While the filter is on the bubble reads as switched on and offers the
+      // way back, even once everything is read.
+      final semantics = tester.ensureSemantics();
+      expect(
+        tester.widget<GlassButton>(unreadBubble).style,
+        GlassButtonStyle.filled,
+      );
+      expect(clearMark, findsOneWidget);
+      expect(
+        tester.getSemantics(unreadBubble),
+        isSemantics(
+          isButton: true,
+          hasToggledState: true,
+          isToggled: true,
+          label: 'Showing 1 unread conversation. Show all conversations',
+        ),
+      );
+      owner.joined = [
+        for (final room in owner.joined)
+          if (room.id == '!notes:test')
+            room.withReadCounts(
+              unread: 0,
+              notifications: 0,
+              mentions: 0,
+              reminder: false,
+            )
+          else
+            room,
+      ];
+      owner.publish();
+      await tester.pumpAndSettle();
+      expect(find.text('Team  Notes'), findsNothing);
+      expect(find.text('Lobby'), findsNothing);
+      expect(find.text('0 unread'), findsOneWidget);
+      expect(clearMark, findsOneWidget);
+      await tester.tap(unreadBubble);
+      await tester.pumpAndSettle();
+      expect(find.text('Lobby'), findsNWidgets(accountCount));
+      expect(find.text('All conversations'), findsOneWidget);
+      // With nothing unread and the filter off, the bubble goes away again.
+      expect(unreadBubble, findsNothing);
+      owner.joined = [
+        for (final room in owner.joined)
+          if (room.id == '!notes:test')
+            room.withReadCounts(
+              unread: 2,
+              notifications: 2,
+              mentions: 0,
+              reminder: false,
+            )
+          else
+            room,
+      ];
+      owner.publish();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<GlassButton>(unreadBubble).style,
+        GlassButtonStyle.tinted,
+      );
+      expect(clearMark, findsNothing);
+      expect(
+        tester.getSemantics(unreadBubble),
+        isSemantics(
+          hasToggledState: true,
+          isToggled: false,
+          label: 'Show 1 unread conversation across all spaces',
+        ),
+      );
+      semantics.dispose();
       expect(tester.takeException(), isNull);
     });
   }
