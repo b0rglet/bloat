@@ -242,7 +242,11 @@ The installer writes the absolute executable path into the desktop entry's
 `Exec` and `TryExec` and into the D-Bus service file, refreshes the desktop
 database and makes Bloat the handler of
 `x-scheme-handler/dev.slopbot.bloat` (with `gio mime` or `xdg-mime`) so browser
-sign-in returns to it. [`uninstall.sh`](../tool/linux/uninstall.sh) removes
+sign-in returns to it. It then asks the session bus to reload its configuration
+(`ReloadConfig` through `gdbus`, `busctl` or `dbus-send`), because dbus-broker
+does not see a `dbus-1/services` directory created after it started, and
+GNOME's launcher would otherwise fail to start Bloat until the next login. This
+is best effort and is skipped when there is no session bus. [`uninstall.sh`](../tool/linux/uninstall.sh) removes
 exactly those files and that one association. Neither touches saved accounts,
 encrypted data or the keyring. `tool/test_linux_package.dart` covers the audit,
 the archive and both scripts in a temporary home, including a modified package

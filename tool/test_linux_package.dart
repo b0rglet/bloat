@@ -483,6 +483,85 @@ void main() {
         expect(account.existsSync(), isTrue);
       });
 
+      test('asks the session bus to reload, best effort', () async {
+        if (!Platform.isLinux) {
+          markTestSkipped(_linuxHostOnly);
+          return;
+        }
+        // Each stub records whether the service file existed when it ran,
+        // writes output the installer must discard, and fails when its name
+        // is listed in BLOAT_TEST_FAIL.
+        final shim = await Directory('${root.path}/bus-shim').create();
+        final log = File('${root.path}/bus.log');
+        for (final name in ['gdbus', 'busctl', 'dbus-send']) {
+          final stub = File('${shim.path}/$name')
+            ..writeAsStringSync(
+              '#!/bin/sh\n'
+              r'service=$XDG_DATA_HOME/dbus-1/services/dev.slopbot.bloat.service'
+              '\n'
+              r'[ -f "$service" ] && state=service || state=missing'
+              '\n'
+              r'''printf '%s %s %s\n' "${0##*/}" "$state" "$*" >> "$BLOAT_TEST_BUS_LOG"'''
+              '\n'
+              'echo bus-noise; echo bus-noise >&2\n'
+              r'case " $BLOAT_TEST_FAIL " in *" ${0##*/} "*) exit 1 ;; esac'
+              '\n',
+            );
+          await Process.run('chmod', ['755', stub.path]);
+        }
+        environment['PATH'] = '${shim.path}:${environment['PATH']}';
+        environment['BLOAT_TEST_BUS_LOG'] = log.path;
+        const gdbus =
+            'gdbus service call --session --timeout 5 --dest org.freedesktop.DBus '
+            '--object-path /org/freedesktop/DBus '
+            '--method org.freedesktop.DBus.ReloadConfig';
+        const busctl =
+            'busctl service --user --timeout=5 call org.freedesktop.DBus '
+            '/org/freedesktop/DBus org.freedesktop.DBus ReloadConfig';
+        const dbusSend =
+            'dbus-send service --session --print-reply --reply-timeout=5000 '
+            '--dest=org.freedesktop.DBus /org/freedesktop/DBus '
+            'org.freedesktop.DBus.ReloadConfig';
+        Future<List<String>> install(String failing) async {
+          environment['BLOAT_TEST_FAIL'] = failing;
+          if (log.existsSync()) log.deleteSync();
+          final result = await script('install.sh');
+          expect(result.exitCode, 0, reason: '${result.stderr}');
+          expect('${result.stdout}${result.stderr}', isNot(contains('noise')));
+          expect('${result.stdout}', contains('Installed Bloat'));
+          return log.existsSync() ? log.readAsLinesSync() : const [];
+        }
+
+        // A first install reloads once the service file is in place.
+        expect(await install(''), [gdbus]);
+        expect(await install('gdbus'), [gdbus, busctl]);
+        expect(await install('gdbus busctl'), [gdbus, busctl, dbusSend]);
+        // A bus that refuses every client does not fail the installation.
+        expect(await install('gdbus busctl dbus-send'), [
+          gdbus,
+          busctl,
+          dbusSend,
+        ]);
+        // Without a session bus nothing is called, so none is autolaunched.
+        final runtime = await Directory('${root.path}/runtime').create();
+        environment['DBUS_SESSION_BUS_ADDRESS'] = '';
+        environment['XDG_RUNTIME_DIR'] = runtime.path;
+        expect(await install(''), isEmpty);
+        // systemd's user bus socket is enough without the address variable.
+        final bus = await ServerSocket.bind(
+          InternetAddress(
+            '${runtime.path}/bus',
+            type: InternetAddressType.unix,
+          ),
+          0,
+        );
+        try {
+          expect(await install(''), [gdbus]);
+        } finally {
+          await bus.close();
+        }
+      });
+
       test('refuses a modified package or a running Bloat', () async {
         if (!Platform.isLinux) {
           markTestSkipped(_linuxHostOnly);
