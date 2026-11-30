@@ -952,8 +952,9 @@ async fn quoted_image_thumbnail_files_stay_within_the_preview_limit() {
         .reply_image_thumbnail(ROOM.to_owned(), "$photo".to_owned(), revision)
         .await;
     assert!(!matches!(thumbnail, Ok(Some(_))));
-    // The sender-chosen file is never read or cached past the preview limit,
-    // so a later mount does not read it back only to discard it.
+    // The sender-chosen file is refused at the preview limit, so nothing is
+    // cached: each later mount requests it again and stops at that limit,
+    // instead of reading up to 16 MiB and discarding it.
     let request = MediaRequestParameters {
         source: MediaSource::Plain("mxc://localhost/oversized-thumbnail".into()),
         format: MediaFormat::File,
