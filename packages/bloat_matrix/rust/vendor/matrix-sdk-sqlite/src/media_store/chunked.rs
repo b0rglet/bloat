@@ -507,10 +507,23 @@ mod tests {
         store.get_db_size().await.unwrap().unwrap()
     }
 
+    /// 0 for none, 2 for incremental.
+    async fn auto_vacuum(store: &SqliteMediaStore) -> u8 {
+        store
+            .write()
+            .await
+            .unwrap()
+            .query_row("PRAGMA auto_vacuum", (), |row| row.get(0))
+            .await
+            .unwrap()
+    }
+
     #[async_test]
     async fn test_removed_staging_gives_its_space_back() {
         let root = tempfile::tempdir().unwrap();
         let store = store(root.path()).await;
+        // A new store uses incremental auto-vacuum from its first table.
+        assert_eq!(auto_vacuum(&store).await, 2);
         let baseline = size(&store).await;
         // A released Save or a cancelled upload.
         let released = request("released");
@@ -534,26 +547,46 @@ mod tests {
     }
 
     #[async_test]
-    async fn test_a_store_from_an_earlier_build_gives_space_back_too() {
-        let root = tempfile::tempdir().unwrap();
-        let store = store(root.path()).await;
-        // A version 3 store, as earlier builds made it.
-        let write = store.write().await.unwrap();
-        write
-            .execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
-            .await
-            .unwrap();
-        write
-            .with_transaction::<_, Error, _>(|txn| Ok(txn.set_db_version(3)?))
-            .await
-            .unwrap();
-        drop(write);
-        store.close().await.unwrap();
-        let reopened = self::store(root.path()).await;
-        let baseline = size(&reopened).await;
-        let released = request("released");
-        stage(&reopened, &released, 32).await;
-        reopened.remove_chunked(&released).await.unwrap();
-        assert!(size(&reopened).await < baseline + MAX_CHUNK);
+    async fn test_an_earlier_store_switches_at_its_next_vacuum_not_at_open() {
+        for optimize in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let store = store(root.path()).await;
+            // A version 3 store without auto-vacuum, as earlier builds made it.
+            let write = store.write().await.unwrap();
+            write
+                .execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
+                .await
+                .unwrap();
+            write
+                .with_transaction::<_, Error, _>(|txn| Ok(txn.set_db_version(3)?))
+                .await
+                .unwrap();
+            drop(write);
+            store.close().await.unwrap();
+            // Opening it does not rewrite the whole database.
+            let reopened = self::store(root.path()).await;
+            assert_eq!(auto_vacuum(&reopened).await, 0, "optimize: {optimize}");
+            // The next VACUUM that the store runs anyway switches it: a
+            // cleanup that removed something, or an explicit optimization.
+            if optimize {
+                reopened.optimize().await.unwrap();
+            } else {
+                let cached = request("cached");
+                reopened
+                    .add_media_content(&cached, vec![1; 1000], IgnoreMediaRetentionPolicy::No)
+                    .await
+                    .unwrap();
+                let mut policy = MediaRetentionPolicy::default();
+                policy.max_file_size = Some(500);
+                reopened.clean_inner(policy, SystemTime::now()).await.unwrap();
+                assert_eq!(reopened.get_media_content(&cached).await.unwrap(), None);
+            }
+            assert_eq!(auto_vacuum(&reopened).await, 2, "optimize: {optimize}");
+            let baseline = size(&reopened).await;
+            let released = request("released");
+            stage(&reopened, &released, 32).await;
+            reopened.remove_chunked(&released).await.unwrap();
+            assert!(size(&reopened).await < baseline + MAX_CHUNK, "optimize: {optimize}");
+        }
     }
 }

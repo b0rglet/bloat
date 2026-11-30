@@ -280,7 +280,7 @@ impl SqliteMediaStore {
             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
             conns.write_connection.clone().ok_or(Error::StoreClosed)?
         };
-        write_connection.lock().await.vacuum().await
+        vacuum_incremental(&*write_connection.lock().await).await
     }
 
     async fn get_db_size(&self) -> Result<Option<usize>> {
@@ -316,9 +316,19 @@ impl SqliteMediaStore {
     }
 }
 
+/// Bloat: VACUUM into incremental auto-vacuum. A store created before Bloat
+/// used it switches here, at a VACUUM that runs anyway, rather than by
+/// rewriting the database when it opens. A failed VACUUM leaves the mode
+/// unchanged, and the next one tries again.
+async fn vacuum_incremental(conn: &SqliteAsyncConn) -> Result<()> {
+    conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
+    conn.vacuum().await
+}
+
 /// Bloat: give the database's free pages back to the file system without
 /// rewriting the rest of it. The pragma frees pages as it is stepped, so step
-/// it to the end.
+/// it to the end. It does nothing until the store uses incremental
+/// auto-vacuum.
 async fn incremental_vacuum(conn: &SqliteAsyncConn) -> Result<()> {
     conn.prepare("PRAGMA incremental_vacuum", |mut statement| {
         let mut rows = statement.query(())?;
@@ -336,6 +346,10 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
 
     if version < 1 {
         debug!("Creating database");
+        // Bloat: deleted attachment staging gives its pages back to the file
+        // system (see `incremental_vacuum`). The mode applies only to a
+        // database without tables, so set it first.
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
         // First turn on WAL mode, this can't be done in the transaction, it fails with
         // the error message: "cannot change into wal mode from within a transaction".
         conn.execute_batch("PRAGMA journal_mode = wal;").await?;
@@ -365,16 +379,6 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
             txn.set_db_version(3)
         })
         .await?;
-    }
-
-    if version < 4 {
-        // Bloat: deleted attachment staging, up to gigabytes, must give its
-        // pages back to the file system. Incremental auto-vacuum lets each
-        // deletion do that without rewriting the whole database; switching an
-        // existing file to it takes one VACUUM.
-        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
-        conn.vacuum().await?;
-        conn.with_transaction(|txn| txn.set_db_version(4)).await?;
     }
 
     Ok(())
@@ -785,7 +789,7 @@ impl MediaStoreInner for SqliteMediaStore {
         // If we removed media, defragment the database and free space on the
         // filesystem.
         if removed {
-            conn.vacuum().await?;
+            vacuum_incremental(&conn).await?;
         }
 
         Ok(())
