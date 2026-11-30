@@ -491,9 +491,21 @@ void main() {
     // A Matrix ID typed without its @ still names its server. It is sent as
     // a full ID: a homeserver qualifies a bare name as its own localpart.
     (null, 'alice:example.org', 'example.org', '@alice:example.org'),
-    // Client discovery uses the server name's hostname, not its port.
-    (null, '@alice:example.org:8448', 'example.org', '@alice:example.org:8448'),
-    (null, '@alice:[::1]:8448', '[::1]', '@alice:[::1]:8448'),
+    (
+      'https://matrix.example.org',
+      'alice:example.org',
+      'https://matrix.example.org',
+      '@alice:example.org',
+    ),
+    // The server name keeps its port: without .well-known, sign-in falls
+    // back to the client API at that host and port.
+    (
+      null,
+      '@alice:example.org:8448',
+      'example.org:8448',
+      '@alice:example.org:8448',
+    ),
+    (null, '@alice:[::1]:8448', '[::1]:8448', '@alice:[::1]:8448'),
     // A bare username has no server of its own.
     (null, 'alice', 'https://matrix.org', 'alice'),
   ]) {

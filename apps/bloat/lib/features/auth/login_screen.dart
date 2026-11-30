@@ -186,28 +186,24 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   /// A full Matrix ID names its own server, also when typed without its @:
-  /// a localpart cannot contain a colon. With the prefilled default left in
-  /// place, sign in there instead, so its password never reaches an
-  /// unrelated default server. Sign-in discovers the homeserver from the
-  /// server name's hostname, without its port, as client discovery does. An
-  /// ID typed without its @ is sent with it, because a homeserver qualifies
-  /// a bare name as its own localpart. A homeserver the user entered is kept
-  /// with the username as typed: it can serve a delegated server name.
+  /// a localpart cannot contain a colon. Such an ID is always sent with its
+  /// @, because a homeserver qualifies a bare name as its own localpart.
+  /// With the prefilled default left in place, sign in at the ID's server
+  /// name instead, port included, so its password never reaches an
+  /// unrelated default server; sign-in discovers the homeserver from that
+  /// name and falls back to its host and port. A homeserver the user
+  /// entered is kept: it can serve a delegated server name.
   ({String homeserver, String username}) _passwordTarget(String username) {
     final server = _server.text.trim();
     final id = username.startsWith('@') ? username.substring(1) : username;
     final separator = id.indexOf(':');
-    if (server != _defaultServer ||
-        separator <= 0 ||
-        separator == id.length - 1) {
+    if (separator <= 0 || separator == id.length - 1) {
       return (homeserver: server, username: username);
     }
-    final name = id.substring(separator + 1);
-    final end = name.startsWith('[')
-        ? name.indexOf(']') + 1
-        : name.indexOf(':');
     return (
-      homeserver: end > 0 ? name.substring(0, end) : name,
+      homeserver: server == _defaultServer
+          ? id.substring(separator + 1)
+          : server,
       username: '@$id',
     );
   }
