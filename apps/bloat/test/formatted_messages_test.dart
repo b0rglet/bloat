@@ -302,7 +302,10 @@ void main() {
           '<a href="matrix:future/thing">#news:matrix.org</a>',
       matrix: (_) {},
     );
-    final text = paragraph(tester).text.toPlainText();
+    // The destination is drawn in a left-to-right isolate.
+    final text = paragraph(tester).text
+        .toPlainText()
+        .replaceAll(RegExp('[\u2066\u2069]'), '');
     expect(text, contains('#official-support:matrix.org (!XyZ:matrix.org)'));
     expect(text, contains('this message (#rust:matrix.org)'));
     expect(text, contains('rust room (#rust:matrix.org)'));
@@ -521,6 +524,60 @@ void main() {
   });
 
   testWidgets(
+    'direction controls cannot reverse the destination a named link shows',
+    (tester) async {
+      // Lays out [needle] and reports whether its characters are drawn left
+      // to right in their logical order, as the destination must be read.
+      bool drawnInOrder(String needle) {
+        final render = paragraph(tester);
+        final start = render.text.toPlainText().indexOf(needle);
+        expect(start, isNonNegative, reason: 'Shows $needle');
+        final lefts = [
+          for (var i = start; i < start + needle.length; i++)
+            render
+                .getBoxesForSelection(
+                  TextSelection(baseOffset: i, extentOffset: i + 1),
+                )
+                .single
+                .left,
+        ];
+        for (var i = 1; i < lefts.length; i++) {
+          if (lefts[i] <= lefts[i - 1]) return false;
+        }
+        return true;
+      }
+
+      for (final html in [
+        // An unterminated override in the label would otherwise draw this
+        // host as "ten.live.google.com".
+        '<a href="https://moc.elgoog.evil.net/login">Sign in \u202e</a>'
+            '\u202c to keep your account',
+        // An override before the link reverses a pre-reversed label and the
+        // host Bloat appends to it.
+        '\u202e<a href="https://moc.elgoog.evil.net/login">ni ngiS</a>'
+            '\u202c to keep your account',
+        // Right-to-left isolates and embeddings in the label.
+        '<a href="https://moc.elgoog.evil.net/login">Sign in \u2067</a>',
+        '<a href="https://moc.elgoog.evil.net/login">Sign in \u202b</a>',
+      ]) {
+        await showMessage(tester, html: html, web: (_) {});
+        expect(drawnInOrder('moc.elgoog.evil.net'), isTrue, reason: html);
+      }
+      for (final (html, room) in [
+        ('<a href="matrix:r/rust:evil.net">Rust \u202e</a>', '#rust:evil.net'),
+        // A direction control inside the room cannot end Bloat's isolate.
+        (
+          '<a href="matrix:r/sup%E2%81%A9port:evil.net">Help \u202e</a>',
+          '#support:evil.net',
+        ),
+      ]) {
+        await showMessage(tester, html: html, matrix: (_) {});
+        expect(drawnInOrder(room), isTrue, reason: html);
+      }
+    },
+  );
+
+  testWidgets(
     'unsafe anchors are inert and named links expose destination host',
     (tester) async {
       final opened = <String>[];
@@ -536,7 +593,10 @@ void main() {
           .where((s) => s.recognizer != null)
           .toList();
       expect(links, hasLength(1));
-      expect(links.single.text, 'https://trusted.test (elsewhere.test)');
+      expect(
+        links.single.text,
+        'https://trusted.test \u2066(elsewhere.test)\u2069',
+      );
       (links.single.recognizer! as TapGestureRecognizer).onTap!();
       expect(opened, ['https://elsewhere.test/path']);
       expect(paragraph(tester).text.toPlainText(), isNot(contains('HIDDEN')));

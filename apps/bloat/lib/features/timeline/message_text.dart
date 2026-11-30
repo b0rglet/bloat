@@ -56,6 +56,16 @@ class _MessageTextState extends State<MessageText> {
     return rest.trim().isEmpty ? text : rest;
   }
 
+  static final _directionControls = RegExp(
+    r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]',
+  );
+
+  /// The destination a named link appends, in a left-to-right isolate. An
+  /// override in the sender's label or before the link cannot then draw it
+  /// reversed, and its own direction controls cannot end the isolate early.
+  static String _isolated(String destination) =>
+      '\u2066(${destination.replaceAll(_directionControls, '')})\u2069';
+
   static const _discard = {
     'script',
     'style',
@@ -194,10 +204,10 @@ class _MessageTextState extends State<MessageText> {
               caption == target ||
               matrixPermalink(caption) == permalink
           ? label
-          : '$label ($destination)';
+          : '$label ${_isolated(destination)}';
     } else {
       shown = label != target && label != web!.host
-          ? '$label (${web.host})'
+          ? '$label ${_isolated(web.host)}'
           : label;
     }
     return TextSpan(
