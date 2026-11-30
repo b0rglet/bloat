@@ -512,9 +512,10 @@ class MessageRow extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Read position sits at the bottom right of the message.
                   if (message.readers.isNotEmpty)
                     Positioned(
-                      top: 0,
+                      bottom: 0,
                       right: 20,
                       child: IgnoreBaseline(
                         child: MessageReaders(
