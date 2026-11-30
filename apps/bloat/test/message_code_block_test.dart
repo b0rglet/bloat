@@ -7,6 +7,7 @@ import 'package:bloat/features/timeline/code_highlighting.dart';
 import 'package:bloat/features/timeline/message_code_block.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/features/timeline/timeline_selection.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -363,6 +364,162 @@ void main() {
     expect(copied, isNot(contains('\uFFFC')));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'IRC copy keeps inline code and mentions in reading order on one line',
+    (tester) async {
+      Future<void> show(String html) => tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: BloatSelectionArea(
+              child: TimelineSelection(
+                messageIds: const ['first', 'second'],
+                child: Column(
+                  children: [
+                    TimelineSelectionRow(
+                      messageId: 'first',
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('12:34 Alice '),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: MessageText(
+                              body: 'fallback',
+                              formattedBody: html,
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const TimelineSelectionRow(
+                      messageId: 'second',
+                      child: Text('12:35 Bob Next message'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final words = List.filled(30, 'word').join(' ');
+      for (final (html, expected) in [
+        (
+          '<p>Run <code>flutter test</code> then check <code>dnix.lock</code> '
+              'and ask <a href="https://matrix.to/#/@ada:remote.test">Ada</a>.</p>',
+          'Run flutter test then check dnix.lock and ask @Ada.',
+        ),
+        // A chip on a wrapped line still follows the text before it.
+        ('<p>$words <code>chip</code> end</p>', '$words chip end'),
+        // Paragraphs and code blocks still start on lines of their own.
+        (
+          '<p>Run <code>x</code> now</p><pre><code>block()</code></pre>'
+              '<p>After <code>y</code>.</p>',
+          'Run x now\nblock()\nAfter y.',
+        ),
+      ]) {
+        await show(html);
+        await tester.pumpAndSettle();
+        tester
+            .state<SelectableRegionState>(find.byType(SelectableRegion))
+            .selectAll(SelectionChangedCause.keyboard);
+        await tester.pump();
+        copied = null;
+        await copySelection(tester);
+        expect(copied, contains(expected));
+        expect(copied!.indexOf('Alice'), lessThan(copied!.indexOf(expected)));
+        expect(copied!.indexOf(expected), lessThan(copied!.indexOf('Bob')));
+        expect(copied, isNot(contains('\uFFFC')));
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets(
+    'short inline code is a chip in the platform code font within the line',
+    (tester) async {
+      const message = ValueKey('message');
+      Future<void> show(String html) async {
+        await tester.pumpWidget(
+          BloatApplication(
+            home: CupertinoPageScaffold(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 500,
+                  child: MessageText(
+                    key: message,
+                    body: 'fallback',
+                    formattedBody: html,
+                    style: const TextStyle(fontSize: 14, height: 1.5),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await show('<p>Run flutter test now</p>');
+      final plainHeight = tester.getSize(find.byKey(message)).height;
+      await show('<p>Run <code>flutter test</code> now</p>');
+      final chip = find.byType(MessageInlineCode);
+      expect(chip, findsOneWidget);
+      final text = tester.widget<Text>(
+        find.descendant(of: chip, matching: find.byType(Text)),
+      );
+      expect(text.data, 'flutter test');
+      expect(text.style!.fontFamily, switch (defaultTargetPlatform) {
+        TargetPlatform.windows => 'Consolas',
+        TargetPlatform.macOS => 'Menlo',
+        _ => 'DejaVu Sans Mono',
+      });
+      expect(text.style!.fontSize, moreOrLessEquals(14 * inlineCodeScale));
+      // The chip fits inside the line rather than making it taller.
+      expect(
+        tester.getSize(find.byKey(message)).height,
+        moreOrLessEquals(plainHeight),
+      );
+      final line = tester.getRect(find.byKey(message));
+      final bounds = tester.getRect(chip);
+      expect(bounds.top, greaterThanOrEqualTo(line.top));
+      expect(bounds.bottom, lessThanOrEqualTo(line.bottom));
+      // Long code and code with markup inside keep wrapping as text in the
+      // same font.
+      await show(
+        '<p>Run <code>${'x' * 49}</code> and <code>a<b>b</b></code></p>',
+      );
+      expect(chip, findsNothing);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find
+            .descendant(
+              of: find.byKey(message),
+              matching: find.byType(RichText),
+            )
+            .first,
+      );
+      final code = StringBuffer();
+      paragraph.text.visitChildren((span) {
+        if (span is TextSpan &&
+            span.text != null &&
+            span.style?.fontFamily == bloatMonospaceFamily) {
+          code.write(span.text);
+        }
+        return true;
+      });
+      expect(code.toString(), '${'x' * 49}ab');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
 
   testWidgets(
     'long lines scroll horizontally without overflowing at large text',

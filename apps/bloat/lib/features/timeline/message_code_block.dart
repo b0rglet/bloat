@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:glass/glass.dart';
 
@@ -100,13 +99,8 @@ class _MessageCodeBlockState extends State<MessageCodeBlock> {
     const border = Color(0xff414752);
     const muted = Color(0xffa1a9b7);
     final style = TextStyle(
-      fontFamily: switch (defaultTargetPlatform) {
-        TargetPlatform.macOS || TargetPlatform.iOS => 'Menlo',
-        TargetPlatform.windows => 'Consolas',
-        TargetPlatform.android => 'monospace',
-        _ => 'DejaVu Sans Mono',
-      },
-      fontFamilyFallback: const ['monospace'],
+      fontFamily: bloatMonospaceFamily,
+      fontFamilyFallback: bloatMonospaceFallback,
       fontSize: widget.style.fontSize ?? 14,
       height: 1.55,
       color: foreground,
@@ -347,4 +341,43 @@ Color _tokenColor(String? scope, Color fallback, {String? language}) {
     'deletion' => const Color(0xffef596f),
     _ => fallback,
   };
+}
+
+/// Inline code relative to the surrounding text. A monospace face looks larger
+/// than the proportional one at the same size.
+const inlineCodeScale = .9;
+
+/// Short inline code as a small rounded chip in the code font. The chip sits
+/// on the text baseline and stays within the line height, and its text is
+/// selectable and copies as the code alone.
+class MessageInlineCode extends StatelessWidget {
+  const MessageInlineCode({super.key, required this.code, required this.style});
+  final String code;
+
+  /// The surrounding message style, including any bold or italic markup.
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BloatTheme.of(context).colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.text.withValues(alpha: .06),
+        border: Border.all(color: colors.border),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          code,
+          style: style.copyWith(
+            fontFamily: bloatMonospaceFamily,
+            fontFamilyFallback: bloatMonospaceFallback,
+            fontSize: (style.fontSize ?? 14) * inlineCodeScale,
+            height: 1.35,
+          ),
+        ),
+      ),
+    );
+  }
 }

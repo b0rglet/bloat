@@ -90,7 +90,7 @@ class _MessageTextState extends State<MessageText> {
   final _recognizers = <TapGestureRecognizer>[];
   final _revealed = <String>{};
   List<InlineSpan>? _spans;
-  int _nodes = 0, _linkCount = 0, _codeBlocks = 0;
+  int _nodes = 0, _linkCount = 0, _codeBlocks = 0, _inlineCode = 0;
   bool _truncated = false;
   Uri? _previewTarget;
   final _selection = _MessageSelectionDelegate();
@@ -343,6 +343,22 @@ class _MessageTextState extends State<MessageText> {
         ),
       ];
     }
+    // Short inline code is a chip. A chip cannot break across lines, so longer
+    // code, code with markup inside, and code past the bound stay as wrapping
+    // text in the same font.
+    if (tag == 'code' &&
+        !code &&
+        _inlineCode < 32 &&
+        node.nodes.every((child) => child is html.Text)) {
+      final text = node.text;
+      if (text.trim().isNotEmpty &&
+          text.length <= 48 &&
+          !text.contains('\n') &&
+          !text.contains('\r')) {
+        _inlineCode++;
+        return [_InlineCodeSpan(code: text, style: widget.style.merge(style))];
+      }
+    }
     var next = style;
     if (const {
       'strong',
@@ -364,9 +380,12 @@ class _MessageTextState extends State<MessageText> {
     }
     if (tag == 'u') next = next.copyWith(decoration: TextDecoration.underline);
     final isCode = code || tag == 'pre' || tag == 'code';
-    if (isCode) {
+    if (isCode && !code) {
       next = next.copyWith(
-        fontFamily: 'monospace',
+        fontFamily: bloatMonospaceFamily,
+        fontFamilyFallback: bloatMonospaceFallback,
+        fontSize:
+            (next.fontSize ?? widget.style.fontSize ?? 14) * inlineCodeScale,
         backgroundColor: _colors.secondaryText.withValues(alpha: .10),
       );
     }
@@ -430,7 +449,7 @@ class _MessageTextState extends State<MessageText> {
 
   List<InlineSpan> _body() {
     if (_spans != null) return _spans!;
-    _nodes = _linkCount = _codeBlocks = 0;
+    _nodes = _linkCount = _codeBlocks = _inlineCode = 0;
     _truncated = false;
     final markup = widget.formattedBody;
     List<InlineSpan> fallback() =>
@@ -463,7 +482,7 @@ class _MessageTextState extends State<MessageText> {
       for (var i = 0; i < spans.length; i++) {
         final span = spans[i];
         if (span is! TextSpan ||
-            span.style?.fontFamily == 'monospace' ||
+            span.style?.fontFamily == bloatMonospaceFamily ||
             span.recognizer != null) {
           break;
         }
@@ -513,6 +532,8 @@ class _MessageTextState extends State<MessageText> {
           ),
         ),
     ];
+    // Text groups a paragraph with its inline chips and mentions into one
+    // selectable, so they copy in reading order on one line.
     if (!spans.any((span) => span is _CodeBlockSpan)) {
       return _withPreview(
         Text.rich(TextSpan(children: spans), style: widget.style),
@@ -658,6 +679,15 @@ class _CodeBlockSpan extends WidgetSpan {
   }) : super(
          child: MessageCodeBlock(code: code, language: language, style: style),
        );
+}
+
+class _InlineCodeSpan extends WidgetSpan {
+  _InlineCodeSpan({required String code, required TextStyle style})
+    : super(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        child: MessageInlineCode(code: code, style: style),
+      );
 }
 
 class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {
