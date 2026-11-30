@@ -987,12 +987,14 @@ impl ChatSession {
         let Some(request) = resolved.thumbnail else {
             return Ok(None);
         };
-        let bytes = self
-            .client
-            .media()
-            .get_media_content(&request, true)
-            .await
-            .map_err(|_| CoreError::invalid("Could not load the image thumbnail."))?;
+        // A thumbnail file that the sender chose is still only a preview:
+        // never download or cache more of it than the preview limit.
+        let bytes = with_file_limit(
+            1024 * 1024,
+            self.client.media().get_media_content(&request, true),
+        )
+        .await
+        .map_err(|_| CoreError::invalid("Could not load the image thumbnail."))?;
         Ok((bytes.len() <= 1024 * 1024).then_some(bytes))
     }
 

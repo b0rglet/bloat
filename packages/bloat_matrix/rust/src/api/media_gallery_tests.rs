@@ -428,6 +428,10 @@ impl ServerState {
         }
         if let Some((_, media)) = path.split_once("/media/download/") {
             self.downloads.push(media.to_owned());
+            if media == "localhost/oversized-thumbnail" {
+                // Just over the 1 MiB preview limit.
+                return Some((200, "x".repeat(1024 * 1024 + 1)));
+            }
             return Some((200, "validated latest media".to_owned()));
         }
         Some((
@@ -926,6 +930,48 @@ async fn gallery_lists_plaintext_stickers_with_the_rooms_images() {
     assert!(sticker.attachment.image);
     assert_eq!(sticker.attachment.name, "Waving cat.png");
     assert!(page.items.iter().any(|item| item.event_id == "$photo"));
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn quoted_image_thumbnail_files_stay_within_the_preview_limit() {
+    let fixture = Fixture::new(&["$photo"], &[("$photo", Relations::Empty)]);
+    fixture.state.lock().unwrap().history[0]["content"] = json!({
+        "msgtype": "m.image", "body": "photo.png", "url": "mxc://localhost/photo",
+        "info": {"mimetype": "image/png", "thumbnail_url": "mxc://localhost/oversized-thumbnail"}
+    });
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let event = room
+        .event(EventId::parse("$photo").unwrap().as_ref(), None)
+        .await
+        .unwrap();
+    let content = TimelineItemContent::from_event(&room, event).await.unwrap();
+    let revision = reply_image(&content).unwrap().content_revision;
+    let thumbnail = session
+        .reply_image_thumbnail(ROOM.to_owned(), "$photo".to_owned(), revision)
+        .await;
+    assert!(!matches!(thumbnail, Ok(Some(_))));
+    // The sender-chosen file is never read or cached past the preview limit,
+    // so a later mount does not read it back only to discard it.
+    let request = MediaRequestParameters {
+        source: MediaSource::Plain("mxc://localhost/oversized-thumbnail".into()),
+        format: MediaFormat::File,
+    };
+    let cached = session
+        .client
+        .media_store()
+        .lock()
+        .await
+        .unwrap()
+        .get_media_content(&request)
+        .await
+        .unwrap();
+    assert!(cached.is_none());
+    assert_eq!(
+        fixture.state.lock().unwrap().downloads,
+        ["localhost/oversized-thumbnail"]
+    );
     session.shutdown().await;
 }
 
