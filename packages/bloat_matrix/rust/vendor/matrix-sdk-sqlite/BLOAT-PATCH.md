@@ -46,11 +46,12 @@ Releasing or cancelling staged chunks, collecting abandoned completed staging
 and removing incomplete staging at open then return the freed pages to the
 file system in bounded `PRAGMA incremental_vacuum(512)` steps, each stepped to
 completion on the write connection taken anew so that other writes run
-between steps, until no page is free or a step frees none, followed by a
-truncating WAL checkpoint. A released multi-gigabyte transfer thus does not
-stay in the database as free pages, and the rest of the database is not
-rewritten. Reclaiming is best effort: a failure is logged, and neither the
-store's open nor the removal fails because of it. Regressions remove staging
+between steps, until no page is free or a step frees none. Only when a step
+freed pages does a truncating WAL checkpoint follow. A released
+multi-gigabyte transfer thus does not stay in the database as free pages,
+and the rest of the database is not rewritten. Reclaiming is best effort: a
+failure is logged, and neither the store's open nor the removal fails
+because of it; closing the store ends a reclaim without a warning. Regressions remove staging
 each of these ways, release staging that live media was written after and
 check that the file and the WAL shrink, and check that an earlier store keeps
 its mode at open and switches at its next cleanup or optimization.

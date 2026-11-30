@@ -237,18 +237,27 @@ impl SqliteMediaStore {
     /// anew, so other writes run between steps. Best effort: a failure is
     /// logged, and the pages stay free for later writes.
     async fn reclaim_free_pages(&self) {
+        let mut freed = false;
         loop {
             match async { reclaim_step(&*self.write().await?).await }.await {
-                Ok(true) => {}
-                Ok(false) => break,
+                Ok((0, _)) => break,
+                Ok((_, left)) => {
+                    freed = true;
+                    if left == 0 {
+                        break;
+                    }
+                }
+                // Closing the store ends the reclaim; nothing went wrong.
+                Err(Error::StoreClosed) => return,
                 Err(error) => {
                     warn!("Could not return free media pages to the file system: {error}");
                     break;
                 }
             }
         }
-        // The write-ahead log must not keep the size of the pages moved.
-        if let Ok(conn) = self.write().await {
+        // The write-ahead log must not keep the size of the pages moved. A
+        // checkpoint syncs and waits for readers, so only after a move.
+        if freed && let Ok(conn) = self.write().await {
             conn.wal_checkpoint().await;
         }
     }
@@ -354,15 +363,15 @@ async fn vacuum_incremental(conn: &SqliteAsyncConn) -> Result<()> {
 const RECLAIM_STEP_PAGES: u32 = 512;
 
 /// Bloat: return up to [`RECLAIM_STEP_PAGES`] free pages to the file system
-/// without rewriting the rest of the database, and say whether another step
-/// can return more. The pragma frees pages as it is stepped, so step it to
-/// the end. It does nothing until the store uses incremental auto-vacuum.
-async fn reclaim_step(conn: &SqliteAsyncConn) -> Result<bool> {
+/// without rewriting the rest of the database: how many it returned, and how
+/// many stay free. The pragma frees pages as it is stepped, so step it to the
+/// end. It does nothing until the store uses incremental auto-vacuum.
+async fn reclaim_step(conn: &SqliteAsyncConn) -> Result<(u64, u64)> {
     let before: u64 = conn
         .query_row("PRAGMA freelist_count", (), |row| row.get(0))
         .await?;
     if before == 0 {
-        return Ok(false);
+        return Ok((0, 0));
     }
     conn.prepare(
         format!("PRAGMA incremental_vacuum({RECLAIM_STEP_PAGES})"),
@@ -376,7 +385,7 @@ async fn reclaim_step(conn: &SqliteAsyncConn) -> Result<bool> {
     let after: u64 = conn
         .query_row("PRAGMA freelist_count", (), |row| row.get(0))
         .await?;
-    Ok(after > 0 && after < before)
+    Ok((before.saturating_sub(after), after))
 }
 
 /// Run migrations for the given version of the database.

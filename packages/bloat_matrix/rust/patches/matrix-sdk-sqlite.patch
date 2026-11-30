@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,150 @@
 +# Private source-bound media cache patch
 +
 +Snapshot: matrix-sdk-sqlite 0.19.1, published crates.io archive SHA-256
@@ -50,11 +50,12 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +and removing incomplete staging at open then return the freed pages to the
 +file system in bounded `PRAGMA incremental_vacuum(512)` steps, each stepped to
 +completion on the write connection taken anew so that other writes run
-+between steps, until no page is free or a step frees none, followed by a
-+truncating WAL checkpoint. A released multi-gigabyte transfer thus does not
-+stay in the database as free pages, and the rest of the database is not
-+rewritten. Reclaiming is best effort: a failure is logged, and neither the
-+store's open nor the removal fails because of it. Regressions remove staging
++between steps, until no page is free or a step frees none. Only when a step
++freed pages does a truncating WAL checkpoint follow. A released
++multi-gigabyte transfer thus does not stay in the database as free pages,
++and the rest of the database is not rewritten. Reclaiming is best effort: a
++failure is logged, and neither the store's open nor the removal fails
++because of it; closing the store ends a reclaim without a warning. Regressions remove staging
 +each of these ways, release staging that live media was written after and
 +check that the file and the WAL shrink, and check that an earlier store keeps
 +its mode at open and switches at its next cleanup or optimization.
@@ -6990,7 +6991,7 @@ diff -ruN a/src/media_store/bloat_tests.rs b/src/media_store/bloat_tests.rs
 diff -ruN a/src/media_store/chunked.rs b/src/media_store/chunked.rs
 --- a/src/media_store/chunked.rs
 +++ b/src/media_store/chunked.rs
-@@ -0,0 +1,616 @@
+@@ -0,0 +1,645 @@
 +// Bloat: bounded encrypted attachment staging in the SDK-owned media cache.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -7564,6 +7565,35 @@ diff -ruN a/src/media_store/chunked.rs b/src/media_store/chunked.rs
 +    }
 +
 +    #[async_test]
++    async fn test_a_reclaim_that_frees_nothing_leaves_the_wal_alone() {
++        let root = tempfile::tempdir().unwrap();
++        let store = store(root.path()).await;
++        let cached = request("cached");
++        store
++            .add_media_content(&cached, vec![1; 1000], IgnoreMediaRetentionPolicy::No)
++            .await
++            .unwrap();
++        let free: u64 = store
++            .write()
++            .await
++            .unwrap()
++            .query_row("PRAGMA freelist_count", (), |row| row.get(0))
++            .await
++            .unwrap();
++        assert_eq!(free, 0);
++        let wal = || {
++            std::fs::metadata(root.path().join(format!("{DATABASE_NAME}-wal")))
++                .map(|metadata| metadata.len())
++                .unwrap_or(0)
++        };
++        let before = wal();
++        assert!(before > 0);
++        // No checkpoint, which would sync and wait for readers for nothing.
++        store.reclaim_free_pages().await;
++        assert_eq!(wal(), before);
++    }
++
++    #[async_test]
 +    async fn test_an_earlier_store_switches_at_its_next_vacuum_not_at_open() {
 +        for optimize in [false, true] {
 +            let root = tempfile::tempdir().unwrap();
@@ -7698,7 +7728,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(this)
      }
-@@ -162,27 +200,59 @@
+@@ -162,27 +200,68 @@
              None => None,
          };
  
@@ -7743,18 +7773,27 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
 +    /// anew, so other writes run between steps. Best effort: a failure is
 +    /// logged, and the pages stay free for later writes.
 +    async fn reclaim_free_pages(&self) {
++        let mut freed = false;
 +        loop {
 +            match async { reclaim_step(&*self.write().await?).await }.await {
-+                Ok(true) => {}
-+                Ok(false) => break,
++                Ok((0, _)) => break,
++                Ok((_, left)) => {
++                    freed = true;
++                    if left == 0 {
++                        break;
++                    }
++                }
++                // Closing the store ends the reclaim; nothing went wrong.
++                Err(Error::StoreClosed) => return,
 +                Err(error) => {
 +                    warn!("Could not return free media pages to the file system: {error}");
 +                    break;
 +                }
 +            }
 +        }
-+        // The write-ahead log must not keep the size of the pages moved.
-+        if let Ok(conn) = self.write().await {
++        // The write-ahead log must not keep the size of the pages moved. A
++        // checkpoint syncs and waits for readers, so only after a move.
++        if freed && let Ok(conn) = self.write().await {
 +            conn.wal_checkpoint().await;
 +        }
 +    }
@@ -7762,7 +7801,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      // Acquire a connection for executing read operations.
      #[instrument(skip_all)]
      async fn read(&self) -> Result<SqliteAsyncConn> {
-@@ -198,7 +268,9 @@
+@@ -198,7 +277,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
          // connection did enable it before.
@@ -7773,7 +7812,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(connection)
      }
-@@ -209,7 +281,7 @@
+@@ -209,7 +290,7 @@
          let write_connection = {
              let guard = self.connections.lock().await;
              let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
@@ -7782,7 +7821,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          };
  
          let connection = write_connection.lock_owned().await;
-@@ -218,7 +290,9 @@
+@@ -218,7 +299,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
          // connection did enable it before.
@@ -7793,7 +7832,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(connection)
      }
-@@ -227,9 +301,9 @@
+@@ -227,9 +310,9 @@
          let write_connection = {
              let guard = self.connections.lock().await;
              let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
@@ -7805,7 +7844,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      async fn get_db_size(&self) -> Result<Option<usize>> {
-@@ -242,7 +316,7 @@
+@@ -242,7 +325,7 @@
      }
  
      pub async fn close(&self) -> Result<()> {
@@ -7814,7 +7853,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          Ok(())
      }
  
-@@ -265,6 +339,46 @@
+@@ -265,6 +348,46 @@
      }
  }
  
@@ -7833,15 +7872,15 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
 +const RECLAIM_STEP_PAGES: u32 = 512;
 +
 +/// Bloat: return up to [`RECLAIM_STEP_PAGES`] free pages to the file system
-+/// without rewriting the rest of the database, and say whether another step
-+/// can return more. The pragma frees pages as it is stepped, so step it to
-+/// the end. It does nothing until the store uses incremental auto-vacuum.
-+async fn reclaim_step(conn: &SqliteAsyncConn) -> Result<bool> {
++/// without rewriting the rest of the database: how many it returned, and how
++/// many stay free. The pragma frees pages as it is stepped, so step it to the
++/// end. It does nothing until the store uses incremental auto-vacuum.
++async fn reclaim_step(conn: &SqliteAsyncConn) -> Result<(u64, u64)> {
 +    let before: u64 = conn
 +        .query_row("PRAGMA freelist_count", (), |row| row.get(0))
 +        .await?;
 +    if before == 0 {
-+        return Ok(false);
++        return Ok((0, 0));
 +    }
 +    conn.prepare(
 +        format!("PRAGMA incremental_vacuum({RECLAIM_STEP_PAGES})"),
@@ -7855,13 +7894,13 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
 +    let after: u64 = conn
 +        .query_row("PRAGMA freelist_count", (), |row| row.get(0))
 +        .await?;
-+    Ok(after > 0 && after < before)
++    Ok((before.saturating_sub(after), after))
 +}
 +
  /// Run migrations for the given version of the database.
  async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
      // Always enable foreign keys for the current connection.
-@@ -272,6 +386,10 @@
+@@ -272,6 +395,10 @@
  
      if version < 1 {
          debug!("Creating database");
@@ -7872,7 +7911,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          // First turn on WAL mode, this can't be done in the transaction, it fails with
          // the error message: "cannot change into wal mode from within a transaction".
          conn.execute_batch("PRAGMA journal_mode = wal;").await?;
-@@ -293,6 +411,16 @@
+@@ -293,6 +420,16 @@
          .await?;
      }
  
@@ -7889,7 +7928,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      Ok(())
  }
  
-@@ -354,7 +482,9 @@
+@@ -354,7 +491,9 @@
      ) -> Result<()> {
          let _timer = timer!("method");
  
@@ -7900,7 +7939,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[instrument(skip_all)]
-@@ -366,10 +496,10 @@
+@@ -366,10 +505,10 @@
          let _timer = timer!("method");
  
          let prev_uri = self.encode_key(keys::MEDIA, from.source.unique_key());
@@ -7913,7 +7952,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          let conn = self.write().await?;
          conn.execute(
-@@ -393,10 +523,14 @@
+@@ -393,10 +532,14 @@
          let _timer = timer!("method");
  
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7930,7 +7969,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(())
      }
-@@ -408,7 +542,8 @@
+@@ -408,7 +551,8 @@
          let uri = self.encode_key(keys::MEDIA, uri);
  
          let conn = self.write().await?;
@@ -7940,7 +7979,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(())
      }
-@@ -420,7 +555,9 @@
+@@ -420,7 +564,9 @@
      ) -> Result<(), Self::Error> {
          let _timer = timer!("method");
  
@@ -7951,7 +7990,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[instrument(skip_all)]
-@@ -438,7 +575,9 @@
+@@ -438,7 +584,9 @@
      ) -> Result<(), Self::Error> {
          let _timer = timer!("method");
  
@@ -7962,7 +8001,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[instrument(skip_all)]
-@@ -482,7 +621,8 @@
+@@ -482,7 +630,8 @@
          policy: MediaRetentionPolicy,
      ) -> Result<(), Self::Error> {
          let conn = self.write().await?;
@@ -7972,7 +8011,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          Ok(())
      }
  
-@@ -502,7 +642,7 @@
+@@ -502,7 +651,7 @@
          }
  
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7981,7 +8020,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let timestamp = time_to_timestamp(last_access);
  
          let conn = self.write().await?;
-@@ -521,7 +661,7 @@
+@@ -521,7 +670,7 @@
          ignore_policy: IgnoreMediaRetentionPolicy,
      ) -> Result<(), Self::Error> {
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7990,7 +8029,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let ignore_policy = ignore_policy.is_yes();
  
          let conn = self.write().await?;
-@@ -540,7 +680,7 @@
+@@ -540,7 +689,7 @@
          current_time: SystemTime,
      ) -> Result<Option<Vec<u8>>, Self::Error> {
          let uri = self.encode_key(keys::MEDIA, request.source.unique_key());
@@ -7999,7 +8038,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let timestamp = time_to_timestamp(current_time);
  
          let conn = self.write().await?;
-@@ -555,7 +695,7 @@
+@@ -555,7 +704,7 @@
                  )?;
  
                  txn.query_row::<Vec<u8>, _, _>(
@@ -8008,7 +8047,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                      (&uri, &format),
                      |row| row.get(0),
                  )
-@@ -563,7 +703,8 @@
+@@ -563,7 +712,8 @@
              })
              .await?;
  
@@ -8018,7 +8057,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      async fn clean_inner(
-@@ -584,7 +725,7 @@
+@@ -584,7 +734,7 @@
                  // First, check media content that exceed the max filesize.
                  if let Some(max_file_size) = policy.computed_max_file_size() {
                      let count = txn.execute(
@@ -8027,7 +8066,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                          (max_file_size,),
                      )?;
  
-@@ -613,7 +754,7 @@
+@@ -613,7 +763,7 @@
                      // during the conversion of the result.
                      let cache_size = txn
                          .query_row(
@@ -8036,7 +8075,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                              (),
                              |row| {
                                  // `sum()` returns `NULL` if there are no rows.
-@@ -626,7 +767,7 @@
+@@ -626,7 +776,7 @@
                      if cache_size > max_cache_size {
                          // Get the sizes of the media contents ordered by last access.
                          let mut cached_stmt = txn.prepare_cached(
@@ -8045,7 +8084,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
                               WHERE ignore_policy IS FALSE ORDER BY last_access DESC",
                          )?;
                          let content_sizes = cached_stmt
-@@ -688,7 +829,7 @@
+@@ -688,7 +838,7 @@
          // If we removed media, defragment the database and free space on the
          // filesystem.
          if removed {
@@ -8054,7 +8093,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          }
  
          Ok(())
-@@ -739,7 +880,9 @@
+@@ -739,7 +889,9 @@
  
          tracing::info!("using media store @ {}", tmpdir_path.to_str().unwrap());
  
@@ -8065,7 +8104,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      media_store_integration_tests!();
-@@ -749,11 +892,15 @@
+@@ -749,11 +901,15 @@
      async fn get_media_store_content_sorted_by_last_access(
          media_store: &SqliteMediaStore,
      ) -> Vec<Vec<u8>> {
@@ -8085,7 +8124,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
              .await
              .expect("querying media cache content by last access failed")
      }
-@@ -763,14 +910,18 @@
+@@ -763,14 +919,18 @@
          let tmpdir_path = new_media_store_workspace();
          let store_open_config = SqliteStoreConfig::new(tmpdir_path).pool_max_size(42);
  
@@ -8106,7 +8145,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          let uri = mxc_uri!("mxc://localhost/media");
          let file_request = MediaRequestParameters {
              source: MediaSource::Plain(uri.to_owned()),
-@@ -790,7 +941,11 @@
+@@ -790,7 +950,11 @@
  
          // Add the media.
          media_store
@@ -8119,7 +8158,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
              .await
              .expect("adding file failed");
  
-@@ -811,7 +966,10 @@
+@@ -811,7 +975,10 @@
          let contents = get_media_store_content_sorted_by_last_access(&media_store).await;
  
          assert_eq!(contents.len(), 2, "media cache contents length is wrong");
@@ -8131,7 +8170,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          assert_eq!(contents[1], content, "file is not second-to-last access");
  
          // Since the precision of the timestamp is in seconds, wait so the timestamps
-@@ -830,7 +988,10 @@
+@@ -830,7 +997,10 @@
  
          assert_eq!(contents.len(), 2, "media cache contents length is wrong");
          assert_eq!(contents[0], content, "file is not last access");
@@ -8143,7 +8182,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  }
  
-@@ -937,7 +1098,10 @@
+@@ -937,7 +1107,10 @@
          assert!(err.is_err(), "read should fail when closed");
  
          let err_msg = err.unwrap_err().to_string();
@@ -8155,7 +8194,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -946,12 +1110,19 @@
+@@ -946,12 +1119,19 @@
          store.close().await.unwrap();
  
          let err = store
@@ -8177,7 +8216,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -1012,7 +1183,10 @@
+@@ -1012,7 +1192,10 @@
          // After close, the connections field should be None (pool and write
          // connection have been fully torn down).
          let guard = store.connections.lock().await;
@@ -8189,7 +8228,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -1024,7 +1198,10 @@
+@@ -1024,7 +1207,10 @@
  
          // Read should work immediately after reopen.
          let result = store.get_media_content(&test_request()).await;
@@ -8201,7 +8240,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          // Write should work immediately after reopen.
          let result = store
-@@ -1034,7 +1211,10 @@
+@@ -1034,7 +1220,10 @@
                  IgnoreMediaRetentionPolicy::No,
              )
              .await;
@@ -8213,7 +8252,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
      }
  
      #[async_test]
-@@ -1055,14 +1235,20 @@
+@@ -1055,14 +1244,20 @@
          tokio::time::sleep(std::time::Duration::from_millis(200)).await;
  
          // The close task should still be running because we hold a connection.
@@ -8236,7 +8275,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          timeout.unwrap().unwrap();
  
          // Verify the store is fully closed.
-@@ -1095,9 +1281,11 @@
+@@ -1095,9 +1290,11 @@
  
          tracing::info!("using media store @ {}", tmpdir_path.to_str().unwrap());
  

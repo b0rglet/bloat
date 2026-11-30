@@ -571,6 +571,35 @@ mod tests {
     }
 
     #[async_test]
+    async fn test_a_reclaim_that_frees_nothing_leaves_the_wal_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(root.path()).await;
+        let cached = request("cached");
+        store
+            .add_media_content(&cached, vec![1; 1000], IgnoreMediaRetentionPolicy::No)
+            .await
+            .unwrap();
+        let free: u64 = store
+            .write()
+            .await
+            .unwrap()
+            .query_row("PRAGMA freelist_count", (), |row| row.get(0))
+            .await
+            .unwrap();
+        assert_eq!(free, 0);
+        let wal = || {
+            std::fs::metadata(root.path().join(format!("{DATABASE_NAME}-wal")))
+                .map(|metadata| metadata.len())
+                .unwrap_or(0)
+        };
+        let before = wal();
+        assert!(before > 0);
+        // No checkpoint, which would sync and wait for readers for nothing.
+        store.reclaim_free_pages().await;
+        assert_eq!(wal(), before);
+    }
+
+    #[async_test]
     async fn test_an_earlier_store_switches_at_its_next_vacuum_not_at_open() {
         for optimize in [false, true] {
             let root = tempfile::tempdir().unwrap();
