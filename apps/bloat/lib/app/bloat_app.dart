@@ -1032,21 +1032,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           _syncWindowAppearance();
         }
       }
-      final requests = widget.loadAccounts != null
-          ? await widget.loadAccounts!()
-          : [
-              for (final info in await AccountRegistry().list())
-                AccountRestoreRequest(
-                  id: info.storeId,
-                  userId: info.userId,
-                  restore: () => NativeBackend.restore(
-                    vault: SessionVault.forAccount(info.storeId),
-                  ),
-                  removeSavedSignIn: () => NativeBackend.removeSavedSignIn(
-                    vault: SessionVault.forAccount(info.storeId),
-                  ),
-                ),
-            ];
+      final requests = await _savedSignIns();
       if (!mounted || _exitApproved) return;
       for (final request in requests) {
         _savedAccounts[request.id] = request;
@@ -1100,6 +1086,60 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     } finally {
       if (mounted) _syncSettingsAvailability();
     }
+  }
+
+  Future<List<AccountRestoreRequest>> _savedSignIns() async =>
+      widget.loadAccounts != null
+      ? await widget.loadAccounts!()
+      : [
+          for (final info in await AccountRegistry().list())
+            AccountRestoreRequest(
+              id: info.storeId,
+              userId: info.userId,
+              restore: () => NativeBackend.restore(
+                vault: SessionVault.forAccount(info.storeId),
+              ),
+              removeSavedSignIn: () => NativeBackend.removeSavedSignIn(
+                vault: SessionVault.forAccount(info.storeId),
+              ),
+            ),
+        ];
+
+  /// A sign-in can save its account and still fail on a later secure-storage
+  /// write. Signing in again is then refused as a duplicate of an account
+  /// the user cannot see. Open each saved account that this process has not
+  /// shown yet, as a restore would.
+  void _signInFailed(Object error) {
+    if (_exitPending ||
+        error is! ChatFailure ||
+        error.kind != ChatFailureKind.storage &&
+            error is! DuplicateAccountFailure ||
+        // Injected accounts and previews have no saved catalog.
+        widget.initialBackend != null ||
+        widget.initialBackends.isNotEmpty ||
+        widget.restoreSession != null ||
+        const bool.fromEnvironment('BLOAT_PREVIEW')) {
+      return;
+    }
+    unawaited(() async {
+      try {
+        final requests = await _savedSignIns();
+        if (!mounted || _exitPending) return;
+        final added = [
+          for (final request in requests)
+            if (!_savedAccounts.containsKey(request.id) &&
+                !_accounts.containsKey(request.id))
+              request,
+        ];
+        for (final request in added) {
+          _savedAccounts[request.id] = request;
+        }
+        await Future.wait(added.map(_restoreAccount));
+      } catch (_) {
+        // The sign-in shows its own error, and the next launch restores
+        // any saved account.
+      }
+    }());
   }
 
   /// A sign-out that completes while its account restores never attached
@@ -1522,6 +1562,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         browserAttempt: widget.browserAttempt,
         onAbout: _requestAbout,
         onCancel: closeRoute,
+        onSignInFailed: _signInFailed,
         onSignedIn: (backend) {
           if (!mounted) {
             unawaited(backend.shutdown().catchError((Object _) {}));
@@ -1924,6 +1965,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                   onAbout: _requestAbout,
                   browserAttempt: widget.browserAttempt,
                   signIn: widget.signIn ?? NativeBackend.login,
+                  onSignInFailed: _signInFailed,
                   onSignedIn: (backend) => setState(() => _attach(backend)),
                 ),
         ),

@@ -31,6 +31,7 @@ class LoginScreen extends StatefulWidget {
     this.onAbout,
     this.onArchives,
     this.onCancel,
+    this.onSignInFailed,
   });
   final SignIn signIn;
   final BrowserLoginAttempt Function()? browserAttempt;
@@ -41,6 +42,10 @@ class LoginScreen extends StatefulWidget {
   final ValueChanged<ChatBackend> onSignedIn;
   final VoidCallback? onAbout, onArchives;
   final VoidCallback? onCancel;
+
+  /// Receives each password or browser sign-in error. A sign-in can save its
+  /// account and still report a failure.
+  final ValueChanged<Object>? onSignInFailed;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -123,6 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       widget.onSignedIn(backend);
     } catch (error) {
+      widget.onSignInFailed?.call(error);
       if (mounted) {
         setState(
           () => _error = error is ChatFailure
@@ -164,6 +170,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _password.clear();
       widget.onSignedIn(backend);
     } catch (error) {
+      widget.onSignInFailed?.call(error);
       if (mounted) {
         setState(() {
           _error = error is ChatFailure

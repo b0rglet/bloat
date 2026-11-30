@@ -146,4 +146,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
   });
+
+  for (final adding in [false, true]) {
+    genericTestWidgets(
+      'a sign-in saved before a storage error opens its account${adding ? ' beside another' : ''}',
+      (tester) async {
+        prepare(tester);
+        final existing = _Backend('@a:test'), saved = _Backend('@saved:test');
+        final catalog = [
+          if (adding)
+            AccountRestoreRequest(
+              id: 'existing-store',
+              userId: existing.userId,
+              restore: () async => existing,
+            ),
+        ];
+        var attempts = 0;
+        await tester.pumpWidget(
+          BloatApp(
+            loadAccounts: () async => List.of(catalog),
+            signIn:
+                ({
+                  required homeserver,
+                  required username,
+                  required password,
+                }) async {
+                  attempts++;
+                  // The registry committed the account before a later secure
+                  // write failed, so the sign-in reports a storage error.
+                  catalog.add(
+                    AccountRestoreRequest(
+                      id: 'saved-store',
+                      userId: saved.userId,
+                      restore: () async => saved,
+                    ),
+                  );
+                  throw const ChatFailure(
+                    'Secure storage is in use. Retry when it is available.',
+                    kind: ChatFailureKind.storage,
+                    retryable: true,
+                  );
+                },
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (adding) {
+          await tester.tap(find.byKey(const ValueKey('add-account')));
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(LoginScreen), findsOneWidget);
+        await tester.enterText(
+          find.byType(BloatTextFormField).at(1),
+          '@saved:test',
+        );
+        await tester.enterText(
+          find.byType(BloatTextFormField).at(2),
+          'fixture-only',
+        );
+        await tester.ensureVisible(find.text('Sign in'));
+        await tester.tap(find.text('Sign in'));
+        await tester.pumpAndSettle();
+        expect(attempts, 1);
+        final account = _shell(tester).navigation!.account('saved-store');
+        expect(account?.controller?.backend, same(saved));
+        expect(account!.restoring, isFalse);
+      },
+    );
+  }
 }
