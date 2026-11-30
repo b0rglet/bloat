@@ -176,6 +176,52 @@ void main() {
     );
   }
 
+  for (final last in [false, true]) {
+    phoneTest(
+      last ? 'a removal finished at launch withdraws the device push token' : 'a removal finished at launch clears its alerts and keeps the token',
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final calls = <(String, Object?)>[];
+        messenger.setMockMethodCallHandler(MobilePushService.channel, (
+          call,
+        ) async {
+          calls.add((call.method, call.arguments));
+          return null;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(
+            MobilePushService.channel,
+            null,
+          ),
+        );
+        final available = _LongRoomList('@available:test');
+        await tester.pumpWidget(
+          BloatApp(
+            loadAccounts: () async => [
+              if (!last)
+                AccountRestoreRequest(
+                  id: available.userId,
+                  userId: available.userId,
+                  restore: () async => available,
+                ),
+              // An interrupted Remove saved sign-in completes while restoring.
+              AccountRestoreRequest(
+                id: '@removed:test',
+                userId: '@removed:test',
+                restore: () async => null,
+                removeSavedSignIn: () async {},
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('@removed:test'), findsNothing);
+        expect(calls, contains(('clear', '@removed:test')));
+        expect(calls.any((call) => call.$1 == 'unregister'), last);
+      },
+    );
+  }
+
   phoneTest('room can be reopened while its previous route is animating out', (
     tester,
   ) async {

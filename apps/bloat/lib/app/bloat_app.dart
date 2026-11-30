@@ -1159,6 +1159,13 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         await _refreshArchives();
         _savedAccounts.remove(request.id);
         _forgetNotificationScope(request.id);
+        // Restore finished an interrupted removal or sign-out, whose own
+        // path never reached its mobile cleanup. Finish it as _removeAccount
+        // does: local removal cannot withdraw the account's pusher.
+        await _mobilePush?.clear(request.id).catchError((Object _) {});
+        if (_savedAccounts.isEmpty && _accounts.isEmpty) {
+          await _mobilePush?.unregister().catchError((Object _) {});
+        }
       }
     } catch (error) {
       if (error is LogoutCleanupFailure && error.retryCleanup != null) {
