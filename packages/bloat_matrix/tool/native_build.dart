@@ -390,6 +390,12 @@ Future<void> _discardAttempt(Directory attempt) async {
   }
 }
 
+/// The checked library that [buildVerified] keeps in [entry], a
+/// `.dart_tool/dnix-source/<target>/<source id>` directory. The macOS bundle
+/// audit reads it from there too.
+File cachedSourceLibrary(Directory entry, String target) =>
+    File('${entry.path}/lib/${libraryName(target)}');
+
 /// Builds [target] from source, or reuses a checked local build, and copies the
 /// library into output/verified/target/ once its hash matches dnix.lock. An
 /// Android source build must also reproduce the locked unstripped library;
@@ -439,7 +445,7 @@ Future<File> buildVerified(
   await cache.create(recursive: true);
   final guard = await File('${cache.path}/build.lock')
       .open(mode: FileMode.append);
-  final cached = File('${cache.path}/lib/${libraryName(target)}');
+  final cached = cachedSourceLibrary(cache, target);
   final cachedSymbols = symbolsBeside(cached);
   late final List<int> bytes;
   List<int>? symbolBytes;

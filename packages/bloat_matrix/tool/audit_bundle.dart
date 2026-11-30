@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'native_build.dart' show cachedSourceLibrary;
+
 class NativeAuditFailure implements Exception {
   const NativeAuditFailure(this.message);
   final String message;
@@ -424,7 +426,7 @@ Future<Map<String, Object>> auditBundle(
                 .toList()
             ..sort((a, b) => a.path.compareTo(b.path));
       for (final directory in candidates) {
-        final candidate = File('${directory.path}/libbloat_core.dylib');
+        final candidate = cachedSourceLibrary(directory as Directory, target);
         if (!await candidate.exists()) continue;
         final value = await candidate.readAsBytes();
         if (digest(value) == files['$target/libbloat_core.dylib']) {

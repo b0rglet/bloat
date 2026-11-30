@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 
 import 'audit_bundle.dart';
+import 'native_build.dart' show buildVerified, releaseId;
 
 Uint8List library({
   String constant = 'expected runtime text\u0000',
@@ -263,7 +264,7 @@ void main() {
       }),
     );
     final cached = File(
-      '${package.path}/.dart_tool/dnix-source/aarch64-apple-darwin/key/libbloat_core.dylib',
+      '${package.path}/.dart_tool/dnix-source/aarch64-apple-darwin/key/lib/libbloat_core.dylib',
     );
     await cached.create(recursive: true);
     await cached.writeAsBytes(source);
@@ -322,5 +323,53 @@ void main() {
       ),
       fails('No local source build'),
     );
+  });
+  test('the audit finds the source build that the build hook cached', () async {
+    final root = await Directory.systemTemp.createTemp('bloat-audit-test-');
+    addTearDown(() => root.delete(recursive: true));
+    final package = Directory('${root.path}/package');
+    final source = library();
+    final header = File('${package.path}/rust/include/bloat_matrix.h');
+    await header.create(recursive: true);
+    await header.writeAsString('Desktop ABI v17');
+    for (final name in ['dnix.json', 'flake.nix', 'flake.lock']) {
+      await File('${package.path}/$name').writeAsString('fixture');
+    }
+    final files = {'aarch64-apple-darwin/libbloat_core.dylib': digest(source)};
+    await File(
+      '${package.path}/dnix.lock',
+    ).writeAsString(jsonEncode({'release': releaseId(files), 'files': files}));
+    final built = File('${root.path}/source build/libbloat_core.dylib');
+    await built.create(recursive: true);
+    await built.writeAsBytes(source);
+    // The hook's own cache fill, so the audit follows wherever it keeps it.
+    await buildVerified(
+      package,
+      'aarch64-apple-darwin',
+      Directory('${root.path}/hook output'),
+      sourceBuilder: (
+        root,
+        target,
+        output, {
+        bool rebuild = false,
+        Object? wslDistributionName,
+      }) async => built,
+    );
+    final binary = File(
+      '${root.path}/Bloat.app/Contents/Frameworks/bloat_core.framework/Versions/A/bloat_core',
+    );
+    await binary.create(recursive: true);
+    await binary.writeAsBytes(
+      library(installName: '@rpath/bloat_core.framework/bloat_core'),
+    );
+    final result = await auditBundle(
+      Directory('${root.path}/Bloat.app'),
+      package: package,
+      captureCommand: (_) async =>
+          '\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)',
+      verifyCommand: (_) async {},
+      loadAbi: (_) => 17,
+    );
+    expect(result['abi'], 17);
   });
 }
