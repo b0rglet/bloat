@@ -4,7 +4,10 @@ namespace bloat {
 std::optional<desktop_services::Activation> ParseStartupArguments(const std::vector<std::string>& args) {
   using namespace desktop_services;
   Activation value{ActivationKind::kShow, {}, {}, {}, {}};
-  if (args.empty() || (args.size() == 1 && (args[0] == "--bloat-show" || args[0] == "-Embedding"))) return value;
+  if (args.empty() || (args.size() == 1 && args[0] == "--bloat-show")) return value;
+  // COM appends -Embedding to the registered "<exe>" -Embedding command, so a
+  // toast activation that starts Bloat passes the flag twice.
+  if (args.size() <= 2 && args.front() == "-Embedding" && args.back() == "-Embedding") return value;
   if (args.size() == 2 && args[0] == "--bloat-callback") {
     value.kind = ActivationKind::kBrowser;
     value.uri = args[1];
