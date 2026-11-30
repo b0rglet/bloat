@@ -578,6 +578,115 @@ void main() {
   );
 
   testWidgets(
+    'a copied named link leaves out the isolate Bloat draws around its destination',
+    (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      Future<void> copy() async {
+        tester
+            .state<SelectableRegionState>(find.byType(SelectableRegion))
+            .contextMenuButtonItems
+            .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+            .onPressed!();
+        await tester.pumpAndSettle();
+      }
+
+      // The sender's own override, pop and right-to-left isolate stay.
+      const prose =
+          '<a href="https://moc.elgoog.evil.net/login">Sign in \u202e</a>'
+          '\u202c and <a href="matrix:r/rust:evil.net">Rust</a>, '
+          'from \u2067\u05e9\u05dc\u05d5\u05dd\u2069';
+      for (final code in [false, true]) {
+        await tester.pumpWidget(
+          BloatApplication(
+            home: CupertinoPageScaffold(
+              child: BloatSelectionArea(
+                child: MessageText(
+                  // A fresh body each time: one that loses its code block
+                  // while selected trips a framework assertion (unrelated).
+                  key: ValueKey(code),
+                  body: 'plain fallback',
+                  formattedBody: code
+                      ? '<p>$prose</p><pre><code>x</code></pre>'
+                      : prose,
+                  style: const TextStyle(fontSize: 14),
+                  onWebLink: (_) {},
+                  onMessageLink: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          paragraph(tester).text.toPlainText(),
+          contains('Sign in \u202e \u2066(moc.elgoog.evil.net)\u2069'),
+          reason: 'The destination is still drawn in its isolate.',
+        );
+        tester
+            .state<SelectableRegionState>(find.byType(SelectableRegion))
+            .selectAll(SelectionChangedCause.keyboard);
+        await tester.pump();
+        await copy();
+        expect(
+          copied,
+          'Sign in \u202e (moc.elgoog.evil.net)\u202c and '
+          'Rust (#rust:evil.net), from \u2067\u05e9\u05dc\u05d5\u05dd\u2069'
+          '${code ? '\nx' : ''}',
+          reason: 'code=$code',
+        );
+      }
+
+      // A selection that ends inside the destination leaves no mark either.
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: BloatSelectionArea(
+              child: MessageText(
+                key: const ValueKey('partial'),
+                body: 'plain fallback',
+                formattedBody: prose,
+                style: const TextStyle(fontSize: 14),
+                onWebLink: (_) {},
+                onMessageLink: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final render = paragraph(tester);
+      Offset caret(int offset) => render.localToGlobal(
+        render.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) +
+            const Offset(0, 8),
+      );
+      final inside = render.text.toPlainText().indexOf('elgoog') + 2;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: caret(0));
+      await mouse.down(caret(0));
+      await mouse.moveTo(caret(inside));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      copied = null;
+      await copy();
+      expect(copied, startsWith('Sign in \u202e (moc.el'));
+      expect(copied, isNot(contains('\u2066')));
+      expect(copied, isNot(contains('\u2069')));
+      await mouse.removePointer();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
     'unsafe anchors are inert and named links expose destination host',
     (tester) async {
       final opened = <String>[];

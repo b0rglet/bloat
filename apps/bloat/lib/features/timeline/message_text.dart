@@ -1,5 +1,13 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/rendering.dart'
+    show
+        Selectable,
+        SelectedContent,
+        SelectedContentRange,
+        SelectionEvent,
+        SelectionGeometry,
+        SelectionRegistrar,
+        SelectionResult;
 import 'package:html/dom.dart' as html;
 import 'package:html/parser.dart' as html;
 
@@ -106,6 +114,7 @@ class _MessageTextState extends State<MessageText> {
   bool _truncated = false;
   Uri? _previewTarget;
   final _selection = _MessageSelectionDelegate();
+  _CopyRegistrar? _copyRegistrar;
   BloatColors? _spanColors;
   BloatColors get _colors => _spanColors ??= BloatTheme.of(context).colors;
 
@@ -537,7 +546,9 @@ class _MessageTextState extends State<MessageText> {
     ];
     if (!spans.any((span) => span is _CodeBlockSpan)) {
       return _withPreview(
-        Text.rich(TextSpan(children: spans), style: widget.style),
+        _copiedWithoutIsolates(
+          Text.rich(TextSpan(children: spans), style: widget.style),
+        ),
       );
     }
     final parts = <Widget>[];
@@ -571,15 +582,29 @@ class _MessageTextState extends State<MessageText> {
     // The IRC selection registrar sorts columns horizontally. Register this
     // structured body once, then order its paragraphs/code vertically inside it.
     return _withPreview(
-      SelectionContainer(
-        delegate: _selection,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: parts,
+      _copiedWithoutIsolates(
+        SelectionContainer(
+          delegate: _selection,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: parts,
+          ),
         ),
       ),
     );
+  }
+
+  /// Registers [body] with the enclosing selection through proxies that copy
+  /// it without the marks [_isolated] adds. The selection keeps its shape: a
+  /// nested container would change how the timeline selects whole rows.
+  Widget _copiedWithoutIsolates(Widget body) {
+    final parent = SelectionContainer.maybeOf(context);
+    if (parent == null) return body;
+    if (_copyRegistrar?.parent != parent) {
+      _copyRegistrar = _CopyRegistrar(parent);
+    }
+    return SelectionRegistrarScope(registrar: _copyRegistrar!, child: body);
   }
 
   Widget _withPreview(Widget body) {
@@ -680,6 +705,91 @@ class _CodeBlockSpan extends WidgetSpan {
   }) : super(
          child: MessageCodeBlock(code: code, language: language, style: style),
        );
+}
+
+// The isolate pair [_MessageTextState._isolated] puts around an appended
+// destination, whose inside has no direction controls. A selection may cut
+// the pair, leaving a mark at either end of the copied text.
+const _destinationText = r'[^\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]*';
+final _insertedIsolate = RegExp(r'\u2066(\(' + _destinationText + r'\))\u2069');
+final _cutIsolateStart = RegExp(r'^(' + _destinationText + r'\))?\u2069');
+final _cutIsolateEnd = RegExp(r'\u2066(\(' + _destinationText + r')?$');
+
+/// Copied text without the marks Bloat draws around a link's destination.
+/// Direction controls the sender wrote stay.
+String _withoutInsertedIsolates(String text) => text
+    .replaceAllMapped(_insertedIsolate, (match) => match[1]!)
+    .replaceFirstMapped(_cutIsolateStart, (match) => match[1] ?? '')
+    .replaceFirstMapped(_cutIsolateEnd, (match) => match[1] ?? '');
+
+class _CopyRegistrar implements SelectionRegistrar {
+  _CopyRegistrar(this.parent);
+  final SelectionRegistrar parent;
+  final _proxies = <Selectable, _CopyWithoutIsolates>{};
+
+  @override
+  void add(Selectable selectable) => parent.add(
+    _proxies.putIfAbsent(selectable, () => _CopyWithoutIsolates(selectable)),
+  );
+
+  @override
+  void remove(Selectable selectable) {
+    final proxy = _proxies.remove(selectable);
+    if (proxy != null) parent.remove(proxy);
+  }
+}
+
+/// Forwards everything to [inner] except the copied text.
+class _CopyWithoutIsolates with Selectable {
+  _CopyWithoutIsolates(this.inner);
+  final Selectable inner;
+
+  @override
+  SelectedContent? getSelectedContent() {
+    final content = inner.getSelectedContent();
+    return content == null
+        ? null
+        : SelectedContent(
+            plainText: _withoutInsertedIsolates(content.plainText),
+          );
+  }
+
+  @override
+  SelectedContentRange? getSelection() => inner.getSelection();
+
+  @override
+  SelectionResult dispatchSelectionEvent(SelectionEvent event) =>
+      inner.dispatchSelectionEvent(event);
+
+  @override
+  int get contentLength => inner.contentLength;
+
+  @override
+  void pushHandleLayers(LayerLink? startHandle, LayerLink? endHandle) =>
+      inner.pushHandleLayers(startHandle, endHandle);
+
+  @override
+  SelectionGeometry get value => inner.value;
+
+  @override
+  void addListener(VoidCallback listener) => inner.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => inner.removeListener(listener);
+
+  @override
+  Matrix4 getTransformTo(RenderObject? ancestor) =>
+      inner.getTransformTo(ancestor);
+
+  @override
+  Size get size => inner.size;
+
+  @override
+  List<Rect> get boundingBoxes => inner.boundingBoxes;
+
+  // The inner selectable belongs to its own widget.
+  @override
+  void dispose() {}
 }
 
 class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {
