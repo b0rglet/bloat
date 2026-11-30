@@ -52,19 +52,30 @@ with the same key, so either can update the other and keep its accounts.
 Firebase's libraries are closed source. Gradle checks every file it
 downloads against the SHA-256 hashes in
 `apps/bloat/android/gradle/verification-metadata.xml`, and refuses a file
-that is missing or different. The Flutter engine's own artifacts (group
-`io.flutter`) are trusted by group instead, since they change with every
-Flutter version and CPU type and come with the pinned Flutter SDK. After
-changing a Gradle dependency, regenerate the file from `apps/bloat/android`
-and review the difference:
+that is missing or different. That includes the Flutter engine's artifacts
+(group `io.flutter`), which Flutter's Gradle plugin downloads from
+download.flutter.io rather than taking from the Flutter SDK; the
+`arm64_v8a` and `x86_64` jars hold the `libflutter.so` that ships in the
+APK. Their entries cover debug and release builds for those two CPU types.
+The wrapper checks the Gradle distribution it downloads against
+`distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`.
+After changing a Gradle dependency, regenerate the file from
+`apps/bloat/android` and review the difference:
 
 ```sh
 ./gradlew --write-verification-metadata sha256 \
   :app:assembleFcmDebug :app:assembleUnifiedpushDebug \
   :app:assembleFcmRelease :app:assembleUnifiedpushRelease \
   :app:testFcmDebugUnitTest :app:testUnifiedpushDebugUnitTest \
-  :desktop_services:testDebugUnitTest -Ptarget-platform=android-x64
+  :desktop_services:testDebugUnitTest \
+  -Ptarget-platform=android-arm64,android-x64
 ```
+
+A Flutter upgrade changes the engine version, so regenerate then too and
+check each new `io.flutter` file against the MD5 that download.flutter.io
+sends in its `x-goog-hash` header, since it publishes no checksum files. A
+Gradle upgrade needs the new distribution's SHA-256 from
+<https://gradle.org/release-checksums/>.
 
 Gradle records only what the host it runs on downloads. The Android resource
 compiler, `com.android.tools.build:aapt2`, comes as a separate jar for each
@@ -200,7 +211,9 @@ homeserver to a tapped alert. The host runs:
 - `tool/android/push_test_distributor`, a test distributor installed on the
   device, built with
   `apps/bloat/android/gradlew -p tool/android/push_test_distributor assembleDebug`
-  and configured with
+  (it has its own `gradle/verification-metadata.xml`; regenerate it the same
+  way with `assembleDebug` when its Android Gradle plugin changes, and keep
+  all three `aapt2` host jars) and configured with
   `adb shell am broadcast -n dev.slopbot.bloat.pushtest/.DistributorReceiver -a dev.slopbot.bloat.pushtest.CONFIGURE --es base http://127.0.0.1:<gateway port>`.
 
 Forward both ports with `adb reverse`, then run the test through
