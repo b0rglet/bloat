@@ -524,8 +524,7 @@ class _MessageComposerState extends State<MessageComposer> {
             DesktopDropFailed(:final context) => context,
             _ => null,
           };
-          if (!widget.active ||
-              context == null ||
+          if (context == null ||
               (widget.controller.attachmentComposer.value ?? widget.room.id) !=
                   _draftKey ||
               !widget.controller.attachmentDrops.accepts(
@@ -536,8 +535,10 @@ class _MessageComposerState extends State<MessageComposer> {
             return;
           }
           if (event is DesktopFilesDropped) {
+            // No other composer takes a drop for this destination. Staging
+            // closes the files when this composer is covered and inactive.
             _stage(event.files);
-          } else if (event is DesktopDropFailed) {
+          } else if (event is DesktopDropFailed && widget.active) {
             _attachmentError(
               'Could not open dropped files. Choose up to four nonempty files.',
             );

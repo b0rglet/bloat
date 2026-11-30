@@ -4,12 +4,14 @@ import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/app/connected_account.dart';
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/attachment_drop_state.dart';
 import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/workspace.dart';
 import 'package:bloat/features/about/licenses_panel.dart';
 import 'package:bloat/features/auth/login_screen.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'notification_coordinator_test.dart' show TestDesktop;
@@ -213,4 +215,48 @@ void main() {
       },
     );
   }
+
+  genericTestWidgets(
+    'a drop that no destination accepts is closed, and a current one is left',
+    (tester) async {
+      prepare(tester);
+      final backend = _Backend('@a:test');
+      final desktop = _Desktop()
+        ..current = const DesktopStatus(permission: 'denied', focused: true);
+      await tester.pumpWidget(
+        BloatApp(
+          desktopServices: desktop,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: backend.userId,
+              userId: backend.userId,
+              restore: () async => backend,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final owner = _shell(tester).controller;
+      final closed = <String>[];
+      DesktopFilesDropped drop(String id, AttachmentDropDestination at) =>
+          DesktopFilesDropped([
+            DesktopFile.decode(
+              {'id': id, 'name': '$id.txt', 'mime': 'text/plain', 'size': 1},
+              read: (_, _, _) async => Uint8List(1),
+              close: (id) async => closed.add(id),
+            ),
+          ], context: DesktopDropContext(context: at.context, epoch: at.epoch));
+      final stale = owner.attachmentDrops.current!;
+      // Native code read the files for this destination, which then moved on
+      // before Bloat received them.
+      final reveal = owner.obscureConversation();
+      reveal();
+      desktop.eventStream.add(drop('stale', stale));
+      await tester.pump();
+      expect(closed, ['stale']);
+      desktop.eventStream.add(drop('current', owner.attachmentDrops.current!));
+      await tester.pump();
+      expect(closed, ['stale']);
+    },
+  );
 }

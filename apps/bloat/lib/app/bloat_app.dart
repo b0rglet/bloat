@@ -213,7 +213,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   bool _retryingLogoutCleanup = false;
   AppearancePreferences _appearance = const AppearancePreferences();
   os.DisplayPreferences? _displayPreferences;
-  StreamSubscription<os.DesktopEvent>? _displayEvents;
+  StreamSubscription<os.DesktopEvent>? _displayEvents, _unclaimedDrops;
   bool _nativeBackdrop = false;
   int _windowAppearanceGeneration = 0;
   final _settingsAppearance = ValueNotifier(const AppearancePreferences());
@@ -670,6 +670,10 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     widget.windows?.onCloseAbout = _closeAboutWindow;
     _watchDisplayPreferences();
     _syncWindowAppearance();
+    _unclaimedDrops = widget.desktopServices.events.listen(
+      _closeUnclaimedDrop,
+      onError: (Object _) {},
+    );
     _lifecycle = AppLifecycleListener(
       onExitRequested: _requestExit,
       onResume: () {
@@ -1416,6 +1420,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _notificationRetry?.cancel();
     _windowAppearanceGeneration++;
     unawaited(_displayEvents?.cancel());
+    unawaited(_unclaimedDrops?.cancel());
     _closePendingBackend();
     widget.quitPresentation.dispose();
     _aboutMenu.dispose();
@@ -1463,6 +1468,29 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           )
           .catchError((Object _) {}),
     );
+  }
+
+  /// Native code keeps a dropped file open until it is closed. A composer
+  /// takes only a drop for its account's current destination, which can move
+  /// on before the drop arrives, so close the files of any other drop here.
+  void _closeUnclaimedDrop(os.DesktopEvent event) {
+    if (event is! DesktopFilesDropped) return;
+    final drop = event.context;
+    for (final account in _accounts.values) {
+      final drops = account.controller.attachmentDrops;
+      final current = drops.current;
+      if (current != null &&
+          drops.accepts(
+            target: current.target,
+            context: drop.context,
+            epoch: drop.epoch,
+          )) {
+        return;
+      }
+    }
+    for (final file in event.files) {
+      unawaited(file.close().catchError((Object _) {}));
+    }
   }
 
   void _unbindAttachmentDrops() {
