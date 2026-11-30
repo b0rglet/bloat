@@ -73,8 +73,12 @@ class _MessageTextState extends State<MessageText> {
   /// The destination a named link appends, in a left-to-right isolate. An
   /// override in the sender's label or before the link cannot then draw it
   /// reversed, and its own direction controls cannot end the isolate early.
-  static String _isolated(String destination) =>
-      '\u2066(${destination.replaceAll(_directionControls, '')})\u2069';
+  /// Copies leave out the isolate marks around what this build appended.
+  String _isolated(String destination) {
+    final shown = '(${destination.replaceAll(_directionControls, '')})';
+    _appended.add(shown);
+    return '\u2066$shown\u2069';
+  }
 
   static const _discard = {
     'script',
@@ -115,6 +119,7 @@ class _MessageTextState extends State<MessageText> {
   Uri? _previewTarget;
   final _selection = _MessageSelectionDelegate();
   _CopyRegistrar? _copyRegistrar;
+  Set<String> _appended = {};
   BloatColors? _spanColors;
   BloatColors get _colors => _spanColors ??= BloatTheme.of(context).colors;
 
@@ -125,6 +130,7 @@ class _MessageTextState extends State<MessageText> {
     _recognizers.clear();
     _spans = null;
     _previewTarget = null;
+    _appended = {};
   }
 
   @override
@@ -463,6 +469,7 @@ class _MessageTextState extends State<MessageText> {
     if (_spans != null) return _spans!;
     _nodes = _linkCount = _codeBlocks = 0;
     _truncated = false;
+    _appended = {};
     final markup = widget.formattedBody;
     List<InlineSpan> fallback() =>
         _plain(_withoutForwardSeparator(concealedPreview(widget.body, markup)));
@@ -602,7 +609,7 @@ class _MessageTextState extends State<MessageText> {
     final parent = SelectionContainer.maybeOf(context);
     if (parent == null) return body;
     if (_copyRegistrar?.parent != parent) {
-      _copyRegistrar = _CopyRegistrar(parent);
+      _copyRegistrar = _CopyRegistrar(parent, () => _appended);
     }
     return SelectionRegistrarScope(registrar: _copyRegistrar!, child: body);
   }
@@ -708,28 +715,43 @@ class _CodeBlockSpan extends WidgetSpan {
 }
 
 // The isolate pair [_MessageTextState._isolated] puts around an appended
-// destination, whose inside has no direction controls. A selection may cut
-// the pair, leaving a mark at either end of the copied text.
+// "(destination)", whose inside has no direction controls. A selection may
+// cut the pair, leaving a mark and part of the destination at either end.
 const _destinationText = r'[^\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]*';
-final _insertedIsolate = RegExp(r'\u2066(\(' + _destinationText + r'\))\u2069');
-final _cutIsolateStart = RegExp(r'^(' + _destinationText + r'\))?\u2069');
-final _cutIsolateEnd = RegExp(r'\u2066(\(' + _destinationText + r')?$');
+final _isolatePair = RegExp(r'\u2066(\(' + _destinationText + r'\))\u2069');
+final _cutPairStart = RegExp(r'^(' + _destinationText + r'\))\u2069');
+final _cutPairEnd = RegExp(r'\u2066(\(' + _destinationText + r')$');
 
-/// Copied text without the marks Bloat draws around a link's destination.
-/// Direction controls the sender wrote stay.
-String _withoutInsertedIsolates(String text) => text
-    .replaceAllMapped(_insertedIsolate, (match) => match[1]!)
-    .replaceFirstMapped(_cutIsolateStart, (match) => match[1] ?? '')
-    .replaceFirstMapped(_cutIsolateEnd, (match) => match[1] ?? '');
+/// [text] without the isolate marks around the [appended] destinations.
+/// Marks the sender wrote, and marks around any other text, stay.
+String _withoutInsertedIsolates(String text, Set<String> appended) {
+  if (appended.isEmpty) return text;
+  String keep(Match match, bool Function(String) ours) =>
+      ours(match[1]!) ? match[1]! : match[0]!;
+  return text
+      .replaceAllMapped(_isolatePair, (m) => keep(m, appended.contains))
+      .replaceFirstMapped(
+        _cutPairStart,
+        (m) => keep(m, (part) => appended.any((s) => s.endsWith(part))),
+      )
+      .replaceFirstMapped(
+        _cutPairEnd,
+        (m) => keep(m, (part) => appended.any((s) => s.startsWith(part))),
+      );
+}
 
 class _CopyRegistrar implements SelectionRegistrar {
-  _CopyRegistrar(this.parent);
+  _CopyRegistrar(this.parent, this.appended);
   final SelectionRegistrar parent;
+  final Set<String> Function() appended;
   final _proxies = <Selectable, _CopyWithoutIsolates>{};
 
   @override
   void add(Selectable selectable) => parent.add(
-    _proxies.putIfAbsent(selectable, () => _CopyWithoutIsolates(selectable)),
+    _proxies.putIfAbsent(
+      selectable,
+      () => _CopyWithoutIsolates(selectable, appended),
+    ),
   );
 
   @override
@@ -741,8 +763,9 @@ class _CopyRegistrar implements SelectionRegistrar {
 
 /// Forwards everything to [inner] except the copied text.
 class _CopyWithoutIsolates with Selectable {
-  _CopyWithoutIsolates(this.inner);
+  _CopyWithoutIsolates(this.inner, this.appended);
   final Selectable inner;
+  final Set<String> Function() appended;
 
   @override
   SelectedContent? getSelectedContent() {
@@ -750,7 +773,7 @@ class _CopyWithoutIsolates with Selectable {
     return content == null
         ? null
         : SelectedContent(
-            plainText: _withoutInsertedIsolates(content.plainText),
+            plainText: _withoutInsertedIsolates(content.plainText, appended()),
           );
   }
 

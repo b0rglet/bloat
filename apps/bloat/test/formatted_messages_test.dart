@@ -686,6 +686,71 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
+  testWidgets('copies keep the direction controls the sender wrote', (
+    tester,
+  ) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    // An isolate the sender typed around "(a)", a pop at the start of the
+    // copy and an isolate at its end.
+    const typed = '\u2069x = "\u2066(a)\u2069"\u2066';
+    const code = 'y = "\u2066(b)\u2069"';
+    for (final (name, body, html, expected) in [
+      ('plain body', typed, null, typed),
+      ('formatted', 'fallback', '<p>$typed</p>', typed),
+      (
+        'code block',
+        'fallback',
+        '<p>$typed</p><pre><code>$code</code></pre>',
+        '$typed\n$code',
+      ),
+      // Only the isolate around the destination Bloat appended goes.
+      (
+        'named link',
+        'fallback',
+        '<a href="https://example.org/x">Docs</a> and $typed',
+        'Docs (example.org) and $typed',
+      ),
+    ]) {
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: BloatSelectionArea(
+              child: MessageText(
+                key: ValueKey(name),
+                body: body,
+                formattedBody: html,
+                style: const TextStyle(fontSize: 14),
+                onWebLink: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final region = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      region.selectAll(SelectionChangedCause.keyboard);
+      await tester.pump();
+      copied = null;
+      region.contextMenuButtonItems
+          .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+          .onPressed!();
+      await tester.pumpAndSettle();
+      expect(copied, expected, reason: name);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets(
     'unsafe anchors are inert and named links expose destination host',
     (tester) async {
