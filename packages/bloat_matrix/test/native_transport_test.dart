@@ -122,13 +122,7 @@ void main() {
     var received = 0;
     late StreamSubscription<int> sub;
     sub = NativeTransport.instance
-        .watch(
-          65,
-          0,
-          null,
-          (reader) => reader.u32(),
-          owner: streamOwner,
-        )
+        .watch(65, 0, null, (reader) => reader.u32(), owner: streamOwner)
         .listen(
           (_) {
             received++;
