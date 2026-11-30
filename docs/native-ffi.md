@@ -47,7 +47,8 @@ Nix flakes include locally Git-tracked inputs. Stage the Rust sources, config,
 and flake files locally before building; no commit or remote operation is
 required. The build refuses omitted native inputs: any untracked file under
 `rust/`, including one Git ignores, except local OS and editor files such as
-`.DS_Store`, `Thumbs.db`, Vim swap files and `.idea/`. Toolchain/config/source
+`.DS_Store`, `Thumbs.db`, Vim and Kate swap files, Emacs auto-save and lock
+files and `.idea/`. Toolchain/config/source
 changes require an independent second compilation. The lock updater preserves
 the old hash for each target omitted from its arguments. When shared Rust
 inputs change, rebuild and verify every target declared in `dnix.json`.

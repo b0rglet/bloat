@@ -377,6 +377,8 @@ void main() {
         'rust/nested/target/code.rs',
         'rust/target/ignored',
         'rust/src/.lib.rs.swp',
+        'rust/src/#lib.rs#',
+        'rust/src/.lib.rs.kate-swp',
         'rust/.idea/workspace.xml',
       ]) {
         File('${root.path}/$name')
@@ -398,6 +400,8 @@ void main() {
       expect(names, isNot(contains('rust/target/ignored')));
       // Editor files change while a source is open; they never key the cache.
       expect(names, isNot(contains('rust/src/.lib.rs.swp')));
+      expect(names, isNot(contains('rust/src/#lib.rs#')));
+      expect(names, isNot(contains('rust/src/.lib.rs.kate-swp')));
       expect(names, isNot(contains('rust/.idea/workspace.xml')));
     },
   );

@@ -95,7 +95,9 @@ String releaseId(Map<String, dynamic> files) {
       .substring(0, 12);
 }
 
-// Finder, Explorer, Vim, Emacs, JetBrains, Visual Studio and direnv files.
+// Finder, Explorer, Vim, Emacs, Kate, JetBrains, Visual Studio and direnv
+// files. Emacs keeps #name# auto-saves and a .#name lock link while a buffer
+// has unsaved changes, and Kate keeps .name.kate-swp.
 bool _localFile(String name) {
   final lower = name.toLowerCase();
   return const {
@@ -107,8 +109,10 @@ bool _localFile(String name) {
         '.direnv',
       }.contains(lower) ||
       name.startsWith('._') ||
+      name.startsWith('.#') ||
+      (name.length > 1 && name.startsWith('#') && name.endsWith('#')) ||
       name.endsWith('~') ||
-      ['.swp', '.swo', '.swn'].any(lower.endsWith);
+      ['.swp', '.swo', '.swn', '.kate-swp'].any(lower.endsWith);
 }
 
 Iterable<Uri> nativeInputs(Directory root) sync* {

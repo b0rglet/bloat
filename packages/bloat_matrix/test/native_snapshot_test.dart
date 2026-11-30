@@ -112,6 +112,8 @@ void main() {
       'rust/src/._lib.rs',
       'rust/src/.lib.rs.swp',
       'rust/src/lib.rs~',
+      'rust/src/#lib.rs#',
+      'rust/src/.lib.rs.kate-swp',
       'rust/src/Thumbs.db',
       'rust/DESKTOP.INI',
       'rust/.idea/workspace.xml',
@@ -122,6 +124,9 @@ void main() {
       await file.parent.create(recursive: true);
       await file.writeAsString('local');
     }
+    // Emacs's lock is a dangling link, which an input may never be.
+    await Link('${package.path}/rust/src/.#lib.rs')
+        .create('user@host.1234:1700000000');
     expect((await trackedNativeInputs(package)).keys.toSet(), {
       'dnix.json',
       'flake.nix',
