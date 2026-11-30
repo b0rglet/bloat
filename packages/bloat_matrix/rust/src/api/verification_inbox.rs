@@ -19,7 +19,7 @@ use matrix_sdk::{
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -33,8 +33,10 @@ struct Pending {
     received: Instant,
     /// Sent in a direct-message room with its sender.
     direct: bool,
-    /// The user is accepting it, so a new request must not displace it.
-    accepting: bool,
+    /// Live while the user is accepting it, so a new request must not
+    /// displace it. The accepting call owns the mark, so it ends with that
+    /// call, also when the call is cancelled at an await.
+    accepting: Weak<()>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -317,7 +319,7 @@ impl VerificationInbox {
                 .map(|p| Slot {
                     remote: p.key.room.is_some(),
                     direct: p.direct,
-                    accepting: p.accepting,
+                    accepting: p.accepting.strong_count() > 0,
                     received: p.received,
                 })
                 .collect();
@@ -342,7 +344,7 @@ impl VerificationInbox {
                 offer,
                 received: Instant::now(),
                 direct,
-                accepting: false,
+                accepting: Weak::new(),
             },
         );
         drop(pending);
@@ -395,20 +397,17 @@ impl ChatSession {
         self.ensure_open()?;
         let _ = self.verification_inbox.offers().await;
         // Marked under the lock, so a request arriving during the checks
-        // below cannot displace and cancel the offer being accepted.
+        // below cannot displace and cancel the offer being accepted. The mark
+        // ends when this call returns or is cancelled.
+        let accepting = Arc::new(());
         let request = {
             let mut pending = self.verification_inbox.pending.lock().await;
             let pending = pending.get_mut(&id).ok_or_else(unavailable)?;
-            pending.accepting = true;
+            pending.accepting = Arc::downgrade(&accepting);
             pending.request.clone()
         };
-        if !request.is_self_verification()
-            && let Err(error) = self.ensure_user_verification_ready().await
-        {
-            if let Some(pending) = self.verification_inbox.pending.lock().await.get_mut(&id) {
-                pending.accepting = false;
-            }
-            return Err(error);
+        if !request.is_self_verification() {
+            self.ensure_user_verification_ready().await?;
         }
         if !valid_scope(&self.client, &request).await {
             self.verification_inbox.pending.lock().await.remove(&id);
@@ -531,6 +530,40 @@ mod tests {
     use super::*;
     use matrix_sdk::ruma::{device_id, room_id, user_id};
     use std::collections::BTreeSet;
+
+    #[test]
+    fn a_cancelled_acceptance_no_longer_keeps_its_offer_from_being_displaced() {
+        use futures_util::FutureExt;
+        let start = Instant::now();
+        let slots = |accepting: &Weak<()>| {
+            [
+                Slot {
+                    remote: false,
+                    direct: false,
+                    accepting: false,
+                    received: start,
+                },
+                Slot {
+                    remote: true,
+                    direct: false,
+                    accepting: accepting.strong_count() > 0,
+                    received: start,
+                },
+            ]
+        };
+        // As in accept_verification_offer, the call owns the mark across its
+        // awaits, and the FFI can drop that call at any of them.
+        let mark = Arc::new(());
+        let accepting = Arc::downgrade(&mark);
+        let mut call = Box::pin(async move {
+            let _accepting = mark;
+            std::future::pending::<()>().await
+        });
+        assert!((&mut call).now_or_never().is_none());
+        assert_eq!(displaceable(&slots(&accepting), true), None);
+        drop(call);
+        assert_eq!(displaceable(&slots(&accepting), true), Some(1));
+    }
 
     #[test]
     fn untrusted_transaction_ids_cannot_alias_another_sender_or_room() {
