@@ -12789,9 +12789,9 @@
         "method": "Read install.sh, dbus-broker src/launch/launcher.c and src/util/dirwatch.c, and GLib gio/gdesktopappinfo.c (upstream sources).",
         "note": "Confirmed, and found independently by a blind reviewer: launcher_load_service_dir returns on ENOENT before dirwatch_add, nothing watches the parent, and GLib's DBusActivatable launch has no Exec fallback. All recorded Linux validation ran on Ubuntu 24.04 (dbus-daemon). Correction: uninstall.sh needs no reload (if the directory is watched, removing the file triggers one; if not, the broker never loaded the service). A running Bloat owns its name, so browser callbacks still work; only cold launches fail. Fix: a best-effort ReloadConfig (gdbus, busctl or dbus-send) after publishing the service file in install.sh. The earlier verification (reproduction pass at 460ad89 on the Windows 11 host) is in commit 7e9eb5e and summarised in evidence_note."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": null,
+      "status": "fixed",
+      "fixed_in": "1bdf08d35d1e867998b3fe1969c8ee9a84de3177",
+      "resolution": "After a successful install, install.sh sends org.freedesktop.DBus.ReloadConfig through gdbus, falling back to busctl --user and then dbus-send, with output discarded and failures ignored, and skips it when there is no session bus (no DBUS_SESSION_BUS_ADDRESS and no $XDG_RUNTIME_DIR/bus) so none is autolaunched. A new test in tool/test_linux_package.dart runs the packaged installer with recording stubs (reload after the service file is published, each fallback only after a failure, refusals do not fail the install, no call without a bus); it failed before. Remaining: activation through a systemd user manager under dbus-broker, and a fresh Fedora or Arch account, were not run.",
       "updated": "2026-11-30",
       "notes": [
         {
@@ -12813,6 +12813,11 @@
           "date": "2026-11-30",
           "by": "Fix pass on slop/review-fixes-20261130 (Apple Silicon macOS host)",
           "note": "Not fixed in this pass: install.sh needs a Linux host (/proc/self/fd, GNU stat -c, mv -T, flock) and a session bus, and the installer tests in tool/test_linux_package.dart are Linux-only. Fix: after publishing the service file, a best-effort org.freedesktop.DBus.ReloadConfig through gdbus, then busctl --user, then dbus-send, with output discarded and || true, tested on a Linux host with a recording stub and a failing stub on PATH."
+        },
+        {
+          "date": "2026-11-30",
+          "by": "Linux fix pass on slop/review-fixes-20261130 (Ubuntu 24.04 x86_64 host)",
+          "note": "Fixed. With the packaged installer against a private dbus-broker 37 whose services directory did not exist at start, the name was activatable right after install; before the fix StartServiceByName answered 'The name is not activatable'. dbus-daemon 1.14 found Bloat either way. Ubuntu's GLib 2.80 'gio launch' never uses D-Bus activation (it runs Exec), so the check launched by desktop ID as GNOME Shell does."
         }
       ]
     },
@@ -14360,6 +14365,11 @@
           "date": "2026-11-30",
           "by": "Check of the second review at 4b0e742 (Windows 11 host)",
           "note": "Checked again with the real trackedNativeInputs on the Windows host by a reviewer told to refute it: holds. The list of names to leave out should also cover Windows and tool files: Thumbs.db, desktop.ini (any case), .vs/ and .direnv/."
+        },
+        {
+          "date": "2026-11-30",
+          "by": "Linux fix pass on slop/review-fixes-20261130 (Ubuntu 24.04 x86_64 host)",
+          "note": "Fix checked on Linux: the real check accepts .lib.rs.swp, lib.rs~ and .idea/ and leaves them out of the cache key. Emacs auto-save (#lib.rs#) and lock (.#lib.rs, a dangling link) files and Kate swap files (.lib.rs.kate-swp), which exist while a buffer has unsaved changes, still stopped the build; 4f5d52040c1464bf49ee61d41330bf8f74198422 adds them to .gitignore and to the skipped names, with tests that failed before."
         }
       ]
     },
