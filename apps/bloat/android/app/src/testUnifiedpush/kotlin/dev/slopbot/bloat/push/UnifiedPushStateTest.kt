@@ -118,6 +118,28 @@ class UnifiedPushStateTest {
     }
 
     @Test
+    fun afterAFailedRegistrationOnlyARequestRegistersAgain() {
+        state.useDistributor("io.heckel.ntfy")
+        assertTrue(state.shouldRegister(request = false, sent = null))
+        val first = token()
+        // One REGISTER per token unless Dart asks again.
+        assertFalse(state.shouldRegister(request = false, sent = first))
+        assertTrue(state.shouldRegister(request = true, sent = first))
+        assertTrue(state.registrationFailed(first))
+        // The change reported after the failure refreshes without a request.
+        assertFalse(state.shouldRegister(request = false, sent = first))
+        assertTrue(state.shouldRegister(request = true, sent = first))
+        // Dart's retry registers with a new token; the failure stays until an
+        // endpoint arrives, so the retries keep backing off.
+        val second = token()
+        assertTrue(second != first)
+        assertEquals(true, state.snapshot()["failed"])
+        assertFalse(state.shouldRegister(request = false, sent = second))
+        assertTrue(state.newEndpoint(second, "https://push.example/up/b"))
+        assertEquals(mapOf<String, Any>("token" to "https://push.example/up/b"), state.snapshot())
+    }
+
+    @Test
     fun theEndpointSentAfterAnOutageClearsTheFailure() {
         state.useDistributor("io.heckel.ntfy")
         val token = token()

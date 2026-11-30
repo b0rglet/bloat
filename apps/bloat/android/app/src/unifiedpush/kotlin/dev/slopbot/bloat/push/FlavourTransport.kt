@@ -93,7 +93,7 @@ internal object FlavourTransport : PushTransport {
         }
         val endpoint = state.endpoint
         if (endpoint == null) {
-            register(context, state, request)
+            if (state.shouldRegister(request, registering)) register(context, state)
         } else if (state.shouldDiscover(request)) {
             discover(context, endpoint)
         }
@@ -138,13 +138,12 @@ internal object FlavourTransport : PushTransport {
         else -> data.getParcelableExtra(UnifiedPushProtocol.EXTRA_PI)
     }
 
+    /** The token of the last REGISTER this process sent. */
     private var registering: String? = null
 
-    private fun register(context: Context, state: UnifiedPushState, request: Boolean) {
+    private fun register(context: Context, state: UnifiedPushState) {
         val distributor = state.distributor ?: return
         val token = state.registrationToken { UUID.randomUUID().toString() }
-        // One REGISTER per token unless Dart asks again (a tap to retry).
-        if (registering == token && !request) return
         registering = token
         send(
             context,

@@ -148,9 +148,10 @@ leaves that screen without choosing, it opens again only when they tap
 **Background notifications**. The distributor's server must also
 relay Matrix notifications (ntfy does): Bloat asks the endpoint's server for
 its Matrix gateway and reports a server without one. It never falls back to a
-public gateway, which would learn which rooms get notifications. A lookup
-that fails is retried with the account's backoff, from 15 seconds up to five
-minutes, or when the person taps. An endpoint longer than Matrix's 512-byte
+public gateway, which would learn which rooms get notifications. A
+registration or lookup that fails is retried with the account's backoff,
+from 15 seconds up to five minutes, when Bloat returns to the foreground or
+when the person taps. An endpoint longer than Matrix's 512-byte
 push key limit is reported instead of registered.
 
 Bloat implements the UnifiedPush protocol itself instead of using the
