@@ -56,6 +56,8 @@ class _MessageTextState extends State<MessageText> {
     return rest.trim().isEmpty ? text : rest;
   }
 
+  static final _htmlInteger = RegExp(r'^[\t\n\f\r ]*([+-]?[0-9]+)');
+
   static final _directionControls = RegExp(
     r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]',
   );
@@ -389,12 +391,17 @@ class _MessageTextState extends State<MessageText> {
         TextSpan(text: ordered ? '\n$ordinal. ' : '\n• ', style: next),
       );
     }
-    // Markdown writes start for a list that does not begin at 1. Clamp it so
-    // the following items cannot overflow.
+    // Markdown writes start for a list that does not begin at 1. Read it as
+    // HTML does (ASCII whitespace, a sign, the leading digits) and clamp it
+    // so the following items cannot overflow.
     final start = tag == 'ol'
-        ? int.tryParse(node.attributes['start']?.trim() ?? '')
+        ? _htmlInteger.firstMatch(node.attributes['start'] ?? '')?.group(1)
         : null;
-    var listOrdinal = (start ?? 1).clamp(-999999999, 999999999) - 1;
+    final first = start == null
+        ? 1
+        : int.tryParse(start) ??
+              (start.startsWith('-') ? -999999999 : 999999999);
+    var listOrdinal = first.clamp(-999999999, 999999999) - 1;
     for (final (index, child) in node.nodes.indexed) {
       if (child is html.Element && child.localName == 'li') listOrdinal++;
       result.addAll(

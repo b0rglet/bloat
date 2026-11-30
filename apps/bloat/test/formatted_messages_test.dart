@@ -632,7 +632,14 @@ void main() {
           '<p>Then</p><ol start="2"><li>a</li><li>b<ol><li>inner</li></ol></li></ol>'
           '<ol start="-1"><li>below zero</li></ol>'
           '<ol start="9223372036854775807"><li>huge</li><li>next</li></ol>'
-          '<ol start="x"><li>invalid</li></ol>',
+          '<ol start="x"><li>invalid</li></ol>'
+          // HTML's rules for parsing integers: ASCII whitespace, a sign and
+          // the leading digits; anything else keeps 1.
+          '<ol start="0x10"><li>hex</li></ol>'
+          '<ol start="\t+7"><li>signed</li></ol>'
+          '<ol start="3rd"><li>suffix</li></ol>'
+          '<ol start="\u00a05"><li>no-break space</li></ol>'
+          '<ol start="99999999999999999999"><li>overflow</li></ol>',
     );
     final text = paragraph(tester).text.toPlainText();
     expect(text, contains('3. Restart the server'));
@@ -644,6 +651,11 @@ void main() {
     expect(text, contains('999999999. huge'));
     expect(text, contains('1000000000. next'));
     expect(text, contains('1. invalid'));
+    expect(text, contains('\n0. hex'));
+    expect(text, contains('\n7. signed'));
+    expect(text, contains('\n3. suffix'));
+    expect(text, contains('\n1. no-break space'));
+    expect(text, contains('\n999999999. overflow'));
   });
 
   testWidgets('excess closing brackets stay outside a web link', (
