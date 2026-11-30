@@ -326,12 +326,25 @@ impl ServerState {
                     .to_string(),
                 ));
             }
+            // Return only the requested event types, as a server does.
+            let types: Option<Vec<String>> = query
+                .get("filter")
+                .and_then(|filter| serde_json::from_str::<Value>(filter).ok())
+                .and_then(|filter| serde_json::from_value(filter.get("types")?.clone()).ok());
+            let chunk: Vec<&Value> = if older { &self.older } else { &self.history }
+                .iter()
+                .filter(|event| {
+                    types
+                        .as_ref()
+                        .is_none_or(|types| types.iter().any(|kind| event["type"] == *kind))
+                })
+                .collect();
             return Some((
                 200,
                 json!({
                     "start": "response-start-not-reusable",
                     "end": if older { None } else { self.next_batch },
-                    "chunk": if older { &self.older } else { &self.history },
+                    "chunk": chunk,
                     "state": [],
                 })
                 .to_string(),
@@ -888,6 +901,31 @@ async fn sticker_send_rejects_replaced_media_and_accepts_a_fresh_selection() {
         .expect("queued m.sticker");
     assert_eq!(event["body"], "Dog");
     assert_eq!(event["url"], "mxc://localhost/Dog");
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn gallery_lists_plaintext_stickers_with_the_rooms_images() {
+    let fixture = Fixture::new(&["$photo", "$sticker"], &[]);
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state.history[1]["type"] = json!("m.sticker");
+        state.history[1]["content"] = json!({
+            "body": "Waving cat", "url": "mxc://localhost/wave",
+            "info": {"mimetype": "image/png", "w": 128, "h": 128, "size": 4}
+        });
+    }
+    let session = fixture.session().await;
+    let page = page(&session, "initial-page").await.unwrap();
+    assert_eq!(page.scanned, 2);
+    let sticker = page
+        .items
+        .iter()
+        .find(|item| item.event_id == "$sticker")
+        .expect("an unencrypted room's stickers are listed");
+    assert!(sticker.attachment.image);
+    assert_eq!(sticker.attachment.name, "Waving cat.png");
+    assert!(page.items.iter().any(|item| item.event_id == "$photo"));
     session.shutdown().await;
 }
 

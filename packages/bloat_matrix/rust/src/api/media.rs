@@ -700,8 +700,13 @@ impl ChatSession {
         let room = self.room(&room_id)?;
         let mut options = matrix_sdk::room::MessagesOptions::backward().from(from.as_deref());
         options.limit = 100u32.into();
-        // Encrypted attachments cannot be filtered by URL on the server.
-        options.filter.types = Some(vec!["m.room.message".into(), "m.room.encrypted".into()]);
+        // Encrypted attachments cannot be filtered by URL on the server. A
+        // sticker keeps its own type unless the room encrypts it.
+        options.filter.types = Some(vec![
+            "m.room.message".into(),
+            "m.room.encrypted".into(),
+            "m.sticker".into(),
+        ]);
         let response = room.messages(options).await.map_err(|_| {
             CoreError::new(
                 CoreErrorKind::Network,
