@@ -476,4 +476,36 @@ void main() {
       TargetPlatform.linux,
     }),
   );
+
+  // The password must reach only the homeserver of the account it belongs to.
+  for (final (typed, username, expected) in [
+    // A full Matrix ID with the prefilled default discovers its own server.
+    (null, '@alice:example.org', 'example.org'),
+    // A typed homeserver can serve a delegated server name and is kept.
+    (
+      'https://matrix.example.org',
+      '@alice:example.org',
+      'https://matrix.example.org',
+    ),
+    // A bare username has no server of its own.
+    (null, 'alice', 'https://matrix.org'),
+  ]) {
+    testWidgets('password sign-in for $username uses $expected', (
+      tester,
+    ) async {
+      await showLogin(tester);
+      if (typed != null) await tester.enterText(field(0), typed);
+      await tester.enterText(field(1), username);
+      await tester.enterText(field(2), 'fixture-only-password');
+      await press(tester, 'Sign in');
+      await tester.pumpAndSettle();
+      expect(signIns, [
+        (
+          server: expected,
+          username: username,
+          password: 'fixture-only-password',
+        ),
+      ]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }
 }

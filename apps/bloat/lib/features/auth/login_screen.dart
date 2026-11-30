@@ -49,7 +49,8 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _nativeCredentials = os.DesktopCredentialFieldsController();
-  final _server = TextEditingController(text: 'https://matrix.org');
+  static const _defaultServer = 'https://matrix.org';
+  final _server = TextEditingController(text: _defaultServer);
   final _username = TextEditingController();
   final _password = TextEditingController();
   final _clientId = TextEditingController();
@@ -150,9 +151,10 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
       }
       if (!_form.currentState!.validate()) return;
+      final username = _username.text.trim();
       final backend = await widget.signIn(
-        homeserver: _server.text.trim(),
-        username: _username.text.trim(),
+        homeserver: _passwordServer(username),
+        username: username,
         password: _password.text,
       );
       if (!mounted) {
@@ -174,6 +176,22 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// A full Matrix ID names its own server. With the prefilled default left
+  /// in place, sign in there instead, so its password never reaches an
+  /// unrelated default server; sign-in discovers the homeserver from the
+  /// name. A homeserver the user entered is kept: it can serve a delegated
+  /// server name.
+  String _passwordServer(String username) {
+    final server = _server.text.trim();
+    final separator = username.indexOf(':');
+    return server == _defaultServer &&
+            username.startsWith('@') &&
+            separator > 1 &&
+            separator < username.length - 1
+        ? username.substring(separator + 1)
+        : server;
   }
 
   @override
