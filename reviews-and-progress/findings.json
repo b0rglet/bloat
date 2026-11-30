@@ -14019,9 +14019,9 @@
         "method": "Read gradle-wrapper.properties, the distributor's Gradle root, verification-metadata.xml and the pinned Flutter SDK's Gradle plugin; inspected the io.flutter jars in the Gradle cache read-only.",
         "note": "Confirmed and widened. A blind reviewer found the unchecked wrapper distribution and the unverified distributor build independently, and added that the io.flutter group trust covers artifacts Gradle downloads at build time, including the shipped libflutter.so (the arm64_v8a_release jar in the Gradle cache holds only lib/arm64-v8a/libflutter.so); the SDK's bin/cache holds only gen_snapshot for Android, and the Flutter tool checks its own downloads only against the server-sent MD5. Corrections: the downloads are HTTPS, so the threat is a compromised origin or CDN or a TLS-intercepting proxy, not a poisoned local cache (write access to GRADLE_USER_HOME already means code execution); the group trust adds no new trust root, since the Dart SDK and desktop engines come from the same host unpinned; the test distributor is never shipped. Adding distributionSha256Sum sticks, because flutter_tools does not overwrite an existing gradle-wrapper.properties. Fix: add distributionSha256Sum, record SHA-256 entries for the pinned engine's io.flutter artifacts (or correct docs/android.md), and give the distributor its own verification metadata or document that it is unverified. The earlier verification (reproduction pass at 460ad89 on the Windows 11 host) is in commit 7e9eb5e and summarised in evidence_note."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": null,
+      "status": "fixed",
+      "fixed_in": "e39b8ba7192833a52cf3c5fee7afbc4aa09a1070",
+      "resolution": "With the user's approval to change the verification data: gradle-wrapper.properties pins the Gradle 9.5.0 -all distribution with distributionSha256Sum (the same SHA-256 from services.gradle.org's .sha256 file, gradle.org/release-checksums and the copy already cached on this Mac). The app's verification-metadata.xml no longer trusts the io.flutter group; it lists SHA-256 entries for the pinned engine's (1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7) flutter_embedding, arm64_v8a and x86_64 jars and POMs for debug and release, each matching the MD5 that download.flutter.io sends in x-goog-hash and, where Gradle had cached it, the cached copy (download.flutter.io publishes no checksum files). tool/android/push_test_distributor has its own verification-metadata.xml: 530 of its 546 entries equal the app's, the 16 Kotlin 2.2.10 compiler files match Maven Central's published SHA-1, and it keeps all three aapt2 host jars, each matching Google Maven's published SHA-1. docs/android.md says what is checked, names both target platforms in the regeneration command and says what to check after a Flutter or Gradle upgrade. Tests on this Mac: a wrong distributionSha256Sum failed 'Verification of Gradle distribution failed!' from an empty Gradle home and the right one downloaded and ran Gradle 9.5.0; a wrong io.flutter hash failed dependency verification, where the group trust passed any bytes; the distributor built with --dependency-verification strict and no metadata before (nothing checked), failed with a wrong aapt2 hash and built with the new file; with the new files both flavours built in debug (through Gradle) and release (flutter build apk) for android-arm64 and android-x64, and the app and desktop_services unit tests passed. Not covered: Android profile builds and 32-bit ARM have no io.flutter entries (neither is built), and the Windows and Linux hosts may resolve a host-specific file the Mac did not, which docs/android.md already describes how to add.",
       "updated": "2026-11-30",
       "notes": [
         {
@@ -14315,6 +14315,11 @@
           "date": "2026-11-30",
           "by": "Fix pass on slop/review-fixes-20261130 (Apple Silicon macOS host)",
           "note": "Not fixed in this pass: every fix that makes Bloat register needs a distributor picker, which is new UI. Options: (A) a Cupertino action sheet on the Background notifications tile listing installed distributors, used both when no link screen exists and for a manual switch, which first sends UNREGISTER to the old distributor; (B) a native Android dialog when link() fails (not Cupertino); (C) pick one automatically; (D) a message only. A is recommended."
+        },
+        {
+          "date": "2026-11-30",
+          "by": "Coordinator, Apple Silicon macOS host",
+          "note": "Deferred by the user until more work is done on UnifiedPush; the options in the 2026-11-30 note stand."
         }
       ]
     },
@@ -14509,7 +14514,13 @@
         "method": "Read invitation_summaries, its use in the RoomUpdate and the Dart list limit.",
         "note": "Same failure as F218 if reached. Fix: cap the list well below the limit (for example newest or direct invites first) and send the total if the UI shows one; it changes the ABI, so do it in the next pass that rebuilds the native lock."
       },
-      "notes": []
+      "notes": [
+        {
+          "date": "2026-11-30",
+          "by": "Coordinator, Apple Silicon macOS host",
+          "note": "Deferred by the user. What other Matrix clients do, from their source code and changelogs read on 2026-11-30 (not re-run here): none caps the invite list; each keeps every invite and bounds only what it renders or hands to the view. matrix-rust-sdk 0.20.0's RoomListService syncs invites in its all_rooms sliding-sync list (range grown by 100 until complete) and RoomList::entries_with_dynamic_adapters(page_size) sends the UI only the first N filtered rooms, with add_one_page/reset_to_one_page and an Invite filter; Element X uses pages of 20 (Android) and 100 (iOS). Element Web (1.12.x) shows invites in a section that starts collapsed, renders the list virtualized, and has Accept all / Reject all in Settings > Security, run one at a time with 429 back-off. FluffyChat pins invites to the top of a lazily built list; Nheko loads every cached invite into its room list model. Spam is mostly handled before the list: decline and ignore the inviter (Element X, Element Web, FluffyChat, Nheko, NeoChat, Fractal; ignored users' invites are not sent by the server), block all invites with m.invite_permission_config (spec v1.18: new invites fail with M_INVITE_BLOCKED and stored ones are not served over sync; Element Web, NeoChat, SDK 0.20.0 set_invite_permission), and hidden invite avatars (MSC4278). Cinny sorts invites into Known (shares a joined room), Unknown (avatars hidden, Decline All) and Spam (word match or sender banned in a shared room; Decline, Report and Block All); NeoChat can forget invites from users with no mutual room on the client. Sliding sync (MSC4186) lists take a range and return the total count, and Synapse's rc_invites.per_user rate-limits invites a user receives (default burst 5, about 260 a day), which slows a flood but does not bound the backlog. For Bloat this supports the suggested fix: send known-sender and direct invites first, then the newest, up to a cap well below the reader limit, plus the total (the sliding-sync range-plus-count shape), and since the UI would no longer hold every invite id, run any bulk decline in Rust; exposing decline-and-ignore and block-all-invites would let the server shrink the list. Sources: github.com/element-hq/element-web (stores/room-list-v3/section.ts, SecurityUserSettingsTab.tsx, DeclineAndBlockInviteDialog.tsx), github.com/matrix-org/matrix-rust-sdk (crates/matrix-sdk-ui/src/room_list_service), github.com/cinnyapp/cinny (src/app/pages/client/inbox/Invites.tsx), the Matrix spec's modules/ignore_users.md and modules/invite_permission.md, and MSC4186 (github.com/matrix-org/matrix-spec-proposals/pull/4186)."
+        }
+      ]
     },
     {
       "id": "F256",
