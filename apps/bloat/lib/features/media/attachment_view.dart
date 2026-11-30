@@ -806,63 +806,67 @@ class _AttachmentViewState extends State<AttachmentView> {
                     ),
             ),
           if (_playback != null) _player(),
-          Wrap(
-            spacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Icon(
-                file.image ? CupertinoIcons.photo : CupertinoIcons.doc,
-                size: 18,
-              ),
-              Text(
-                file.size == 0
-                    ? 'Attachment'
-                    : '${(file.size / 1024).toStringAsFixed(1)} KiB',
-                style: BloatTheme.of(context).text.small,
-              ),
-              if (file.image &&
-                  !inlineImage &&
-                  (!widget.sticker ||
-                      file.size <= _maxPreviewBytes ||
-                      widget.loadThumbnail != null))
-                BloatTextButton(
-                  onPressed: _busy || widget.load == null
-                      ? null
-                      : () => _download(preview: true),
-                  child: const Text('Load preview'),
+          // The size and buttons are not message content; the file name is
+          // the message body.
+          SelectionContainer.disabled(
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Icon(
+                  file.image ? CupertinoIcons.photo : CupertinoIcons.doc,
+                  size: 18,
                 ),
-              if (_isPlayableKind) _playButton(),
-              if (!inlineImage)
-                GlassTooltip(
-                  message: widget.desktop.filesAvailable
-                      ? 'Save attachment'
-                      : 'Saving attachments is unavailable on this platform.',
-                  child: BloatTextButton(
-                    onPressed:
-                        _busy ||
-                            widget.load == null ||
-                            !widget.desktop.filesAvailable
+                Text(
+                  file.size == 0
+                      ? 'Attachment'
+                      : '${(file.size / 1024).toStringAsFixed(1)} KiB',
+                  style: BloatTheme.of(context).text.small,
+                ),
+                if (file.image &&
+                    !inlineImage &&
+                    (!widget.sticker ||
+                        file.size <= _maxPreviewBytes ||
+                        widget.loadThumbnail != null))
+                  BloatTextButton(
+                    onPressed: _busy || widget.load == null
                         ? null
-                        : _download,
-                    child: const Text('Save…'),
+                        : () => _download(preview: true),
+                    child: const Text('Load preview'),
                   ),
-                ),
-              if (_busy && !(inlineImage && _loadingPreview))
-                const SizedBox.square(
-                  dimension: 14,
-                  child: BloatActivityIndicator(),
-                ),
-              if (pending)
-                SizedBox(
-                  width: 100,
-                  child: BloatProgress(
-                    value: file.total > 0
-                        ? (file.transferred / file.total).clamp(0, 1)
-                        : null,
-                    semanticsLabel: 'Uploading attachment',
+                if (_isPlayableKind) _playButton(),
+                if (!inlineImage)
+                  GlassTooltip(
+                    message: widget.desktop.filesAvailable
+                        ? 'Save attachment'
+                        : 'Saving attachments is unavailable on this platform.',
+                    child: BloatTextButton(
+                      onPressed:
+                          _busy ||
+                              widget.load == null ||
+                              !widget.desktop.filesAvailable
+                          ? null
+                          : _download,
+                      child: const Text('Save…'),
+                    ),
                   ),
-                ),
-            ],
+                if (_busy && !(inlineImage && _loadingPreview))
+                  const SizedBox.square(
+                    dimension: 14,
+                    child: BloatActivityIndicator(),
+                  ),
+                if (pending)
+                  SizedBox(
+                    width: 100,
+                    child: BloatProgress(
+                      value: file.total > 0
+                          ? (file.transferred / file.total).clamp(0, 1)
+                          : null,
+                      semanticsLabel: 'Uploading attachment',
+                    ),
+                  ),
+              ],
+            ),
           ),
           ?_feedback(context),
         ],

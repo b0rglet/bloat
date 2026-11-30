@@ -302,6 +302,50 @@ class _TimelineSelectionDelegate extends StaticSelectionContainerDelegate {
     }
   }
 
+  /// Flutter joins the selected fragments directly. Put a tab between columns
+  /// on the same line of a message and a newline between its lines and
+  /// between messages. Fragments of one paragraph and inline widgets in it
+  /// overlap, and stay joined.
+  @override
+  SelectedContent? getSelectedContent() {
+    final output = StringBuffer();
+    Selectable? previous;
+    String? previousText;
+    for (final selectable in selectables) {
+      final text = selectable.getSelectedContent()?.plainText;
+      if (text == null || text.isEmpty) continue;
+      if (previous != null) {
+        final message = messages[selectable];
+        if (message == null || message != messages[previous]) {
+          output.write(_lineBreak(previousText!, text));
+        } else {
+          final before = _globalRect(previous), after = _globalRect(selectable);
+          if (!before.overlaps(after)) {
+            final beside =
+                after.left >= before.right - precisionErrorTolerance &&
+                after.top < before.bottom &&
+                before.top < after.bottom;
+            output.write(beside ? '\t' : _lineBreak(previousText!, text));
+          }
+        }
+      }
+      output.write(text);
+      previous = selectable;
+      previousText = text;
+    }
+    return previous == null
+        ? null
+        : SelectedContent(plainText: output.toString());
+  }
+
+  static String _lineBreak(String before, String after) =>
+      before.endsWith('\n') || after.startsWith('\n') ? '' : '\n';
+
+  static Rect _globalRect(Selectable selectable) => MatrixUtils.transformRect(
+    selectable.getTransformTo(null),
+    Offset.zero & selectable.size,
+  );
+
   @override
   Comparator<Selectable> get compareOrder => (a, b) {
     final first = _order[messages[a]], second = _order[messages[b]];
