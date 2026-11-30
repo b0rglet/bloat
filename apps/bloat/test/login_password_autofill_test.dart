@@ -478,19 +478,24 @@ void main() {
   );
 
   // The password must reach only the homeserver of the account it belongs to.
-  for (final (typed, username, expected) in [
+  for (final (typed, username, expected, sent) in [
     // A full Matrix ID with the prefilled default discovers its own server.
-    (null, '@alice:example.org', 'example.org'),
+    (null, '@alice:example.org', 'example.org', '@alice:example.org'),
     // A typed homeserver can serve a delegated server name and is kept.
     (
       'https://matrix.example.org',
       '@alice:example.org',
       'https://matrix.example.org',
+      '@alice:example.org',
     ),
-    // A Matrix ID typed without its @ still names its server.
-    (null, 'alice:example.org', 'example.org'),
+    // A Matrix ID typed without its @ still names its server. It is sent as
+    // a full ID: a homeserver qualifies a bare name as its own localpart.
+    (null, 'alice:example.org', 'example.org', '@alice:example.org'),
+    // Client discovery uses the server name's hostname, not its port.
+    (null, '@alice:example.org:8448', 'example.org', '@alice:example.org:8448'),
+    (null, '@alice:[::1]:8448', '[::1]', '@alice:[::1]:8448'),
     // A bare username has no server of its own.
-    (null, 'alice', 'https://matrix.org'),
+    (null, 'alice', 'https://matrix.org', 'alice'),
   ]) {
     testWidgets('password sign-in for $username uses $expected', (
       tester,
@@ -502,11 +507,7 @@ void main() {
       await press(tester, 'Sign in');
       await tester.pumpAndSettle();
       expect(signIns, [
-        (
-          server: expected,
-          username: username,
-          password: 'fixture-only-password',
-        ),
+        (server: expected, username: sent, password: 'fixture-only-password'),
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   }

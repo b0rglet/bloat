@@ -157,10 +157,10 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
       }
       if (!_form.currentState!.validate()) return;
-      final username = _username.text.trim();
+      final target = _passwordTarget(_username.text.trim());
       final backend = await widget.signIn(
-        homeserver: _passwordServer(username),
-        username: username,
+        homeserver: target.homeserver,
+        username: target.username,
         password: _password.text,
       );
       if (!mounted) {
@@ -188,18 +188,28 @@ class _LoginScreenState extends State<LoginScreen> {
   /// A full Matrix ID names its own server, also when typed without its @:
   /// a localpart cannot contain a colon. With the prefilled default left in
   /// place, sign in there instead, so its password never reaches an
-  /// unrelated default server; sign-in discovers the homeserver from the
-  /// name. A homeserver the user entered is kept: it can serve a delegated
-  /// server name. Only the destination changes, never the username sent.
-  String _passwordServer(String username) {
+  /// unrelated default server. Sign-in discovers the homeserver from the
+  /// server name's hostname, without its port, as client discovery does. An
+  /// ID typed without its @ is sent with it, because a homeserver qualifies
+  /// a bare name as its own localpart. A homeserver the user entered is kept
+  /// with the username as typed: it can serve a delegated server name.
+  ({String homeserver, String username}) _passwordTarget(String username) {
     final server = _server.text.trim();
     final id = username.startsWith('@') ? username.substring(1) : username;
     final separator = id.indexOf(':');
-    return server == _defaultServer &&
-            separator > 0 &&
-            separator < id.length - 1
-        ? id.substring(separator + 1)
-        : server;
+    if (server != _defaultServer ||
+        separator <= 0 ||
+        separator == id.length - 1) {
+      return (homeserver: server, username: username);
+    }
+    final name = id.substring(separator + 1);
+    final end = name.startsWith('[')
+        ? name.indexOf(']') + 1
+        : name.indexOf(':');
+    return (
+      homeserver: end > 0 ? name.substring(0, end) : name,
+      username: '@$id',
+    );
   }
 
   @override
