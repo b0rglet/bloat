@@ -975,6 +975,59 @@ async fn quoted_image_thumbnail_files_stay_within_the_preview_limit() {
     session.shutdown().await;
 }
 
+#[tokio::test]
+async fn sending_a_personal_pack_sticker_does_not_contact_the_sticker_widget() {
+    // A sticker-widget host that is reachable but would answer nothing.
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    host.set_nonblocking(true).unwrap();
+    let widget = format!("https://{}/web/", host.local_addr().unwrap());
+    let fixture = Fixture::new(&[], &[]);
+    let session = fixture.session().await;
+    session.client.send_queue().set_enabled(false).await;
+    let mut changes = matrix_sdk::StateChanges::default();
+    for event in [
+        json!({
+            "type": "im.ponies.user_emotes",
+            "content": {"images": {"wave": {"url": "mxc://localhost/Cat", "body": "Cat"}}}
+        }),
+        json!({
+            "type": "m.widgets",
+            "content": {"picker": {"content": {"type": "m.stickerpicker", "url": widget}}}
+        }),
+    ] {
+        changes.account_data.insert(
+            event["type"].as_str().unwrap().into(),
+            serde_json::from_value(event).unwrap(),
+        );
+    }
+    session
+        .client
+        .state_store()
+        .save_changes(&changes)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        session.send_sticker(
+            ROOM.into(),
+            r#"["user","im.ponies.user_emotes"]"#.into(),
+            "wave".into(),
+            "mxc://localhost/Cat".into(),
+            None,
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        matches!(host.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+        "the send contacted the sticker-widget host and waited {:?}",
+        started.elapsed()
+    );
+    session.shutdown().await;
+}
+
 #[test]
 fn sticker_file_names_never_contain_path_separators() {
     assert_eq!(

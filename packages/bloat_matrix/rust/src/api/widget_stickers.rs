@@ -7,28 +7,34 @@
 //! The fetch never carries Matrix credentials, is HTTPS-only, stays on the
 //! widget's origin and is bounded in size, count and time.
 use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use url::Url;
+
+use super::stickers::{MAX_NAME, MAX_STICKERS_PER_PACK, ParsedSticker, bounded, parse_image};
 
 const MAX_INDEX_BYTES: usize = 256 * 1024;
 const MAX_PACK_BYTES: usize = 2 * 1024 * 1024;
+/// All pack files of one widget together; their stickers stay cached.
+const MAX_WIDGET_BYTES: usize = 16 * 1024 * 1024;
 const MAX_WIDGET_PACKS: usize = 64;
 const MAX_WIDGETS: usize = 4;
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 const FAILURE_TTL: Duration = Duration::from_secs(60);
 
 /// A widget pack before conversion into the shared pack representation.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(super) struct WidgetPack {
     pub(super) key: String,
     pub(super) title: String,
-    /// Raw sticker objects: `body`, `url`, `info` and an optional `id`.
-    pub(super) stickers: Vec<Value>,
+    /// At most [`MAX_STICKERS_PER_PACK`] distinct stickers, each with only the
+    /// fields a sticker event uses.
+    pub(super) stickers: Vec<ParsedSticker>,
 }
 
 /// The sticker-picker page URLs in `m.widget` account data content.
@@ -78,19 +84,43 @@ pub(super) fn pack_urls(index: &Url, content: &Value) -> Vec<Url> {
 }
 
 /// One pack file. Returns `None` when it is not a sticker pack.
+///
+/// Widget packs have no shortcodes. Bind the selection to the media and label
+/// so a pack refresh cannot redirect a queued choice to a different sticker.
 pub(super) fn parse_widget_pack(source: &Url, content: &Value) -> Option<WidgetPack> {
-    let stickers = content.get("stickers")?.as_array()?.clone();
+    let mut stickers = Vec::new();
+    let mut seen = HashSet::new();
+    for image in content.get("stickers")?.as_array()? {
+        if stickers.len() >= MAX_STICKERS_PER_PACK {
+            break;
+        }
+        let Some(mut sticker) = parse_image("Sticker", image) else {
+            continue;
+        };
+        let key = Sha256::new()
+            .chain_update(sticker.url.as_str())
+            .chain_update([0])
+            .chain_update(&sticker.item.body)
+            .finalize();
+        if seen.insert(key) {
+            sticker.item.shortcode = format!("{key:x}");
+            stickers.push(sticker);
+        }
+    }
     let key = content
         .get("id")
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty() && id.len() <= 200)
         .map(str::to_owned)
         .unwrap_or_else(|| source.path().to_owned());
-    let title = content
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or("Stickers")
-        .to_owned();
+    let title = bounded(
+        content
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("Stickers")
+            .trim(),
+        MAX_NAME,
+    );
     Some(WidgetPack {
         key,
         title,
@@ -121,7 +151,12 @@ fn http() -> Result<reqwest::Client, String> {
         .map_err(|_| "Could not start the sticker download client.".to_owned())
 }
 
-async fn fetch_json(http: &reqwest::Client, url: &Url, limit: usize) -> Result<Value, String> {
+/// The JSON at `url` and its size in bytes.
+async fn fetch_json(
+    http: &reqwest::Client,
+    url: &Url,
+    limit: usize,
+) -> Result<(Value, usize), String> {
     let host = url.host_str().unwrap_or("the sticker server");
     let mut response = http
         .get(url.clone())
@@ -153,10 +188,11 @@ async fn fetch_json(http: &reqwest::Client, url: &Url, limit: usize) -> Result<V
         body.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&body)
+        .map(|value| (value, body.len()))
         .map_err(|_| format!("{host} returned an unreadable sticker list."))
 }
 
-type CacheEntry = (Instant, Result<Vec<WidgetPack>, String>);
+type CacheEntry = (Instant, Result<Arc<Vec<WidgetPack>>, String>);
 
 fn cache() -> &'static Mutex<HashMap<String, CacheEntry>> {
     static CACHE: OnceLock<Mutex<HashMap<String, CacheEntry>>> = OnceLock::new();
@@ -164,8 +200,13 @@ fn cache() -> &'static Mutex<HashMap<String, CacheEntry>> {
 }
 
 /// Packs behind one widget, cached briefly so picker opens, previews and sends
-/// do not refetch. A failing pack file is skipped when others load.
-pub(super) async fn widget_packs(widget: &Url) -> Result<Vec<WidgetPack>, String> {
+/// do not refetch. A failing pack file is skipped when others load. `stale`
+/// accepts packs loaded earlier however old they are, as a send does for the
+/// sticker the picker showed.
+pub(super) async fn widget_packs(
+    widget: &Url,
+    stale: bool,
+) -> Result<Arc<Vec<WidgetPack>>, String> {
     let index = index_url(widget).ok_or("The sticker widget address is invalid.")?;
     let key = index.to_string();
     if let Some((at, result)) = cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
@@ -174,13 +215,13 @@ pub(super) async fn widget_packs(widget: &Url) -> Result<Vec<WidgetPack>, String
         } else {
             FAILURE_TTL
         };
-        if at.elapsed() < ttl {
+        if at.elapsed() < ttl || stale && result.is_ok() {
             return result;
         }
     }
     let result = async {
         let http = http()?;
-        let listing = fetch_json(&http, &index, MAX_INDEX_BYTES)
+        let (listing, _) = fetch_json(&http, &index, MAX_INDEX_BYTES)
             .await
             .map_err(|error| format!("Element's sticker widget could not be read: {error}"))?;
         let urls = pack_urls(&index, &listing);
@@ -192,9 +233,16 @@ pub(super) async fn widget_packs(widget: &Url) -> Result<Vec<WidgetPack>, String
         }
         let mut packs = Vec::new();
         let mut first_error = None;
+        let mut budget = MAX_WIDGET_BYTES;
         for url in urls {
-            match fetch_json(&http, &url, MAX_PACK_BYTES).await {
-                Ok(content) => packs.extend(parse_widget_pack(&url, &content)),
+            if budget == 0 {
+                break;
+            }
+            match fetch_json(&http, &url, budget.min(MAX_PACK_BYTES)).await {
+                Ok((content, size)) => {
+                    budget -= size;
+                    packs.extend(parse_widget_pack(&url, &content));
+                }
                 Err(error) => {
                     first_error.get_or_insert(error);
                 }
@@ -204,7 +252,7 @@ pub(super) async fn widget_packs(widget: &Url) -> Result<Vec<WidgetPack>, String
             (true, Some(error)) => Err(format!(
                 "Element's sticker packs could not be loaded: {error}"
             )),
-            _ => Ok(packs),
+            _ => Ok(Arc::new(packs)),
         }
     }
     .await;
@@ -296,6 +344,71 @@ mod tests {
                 "https://h.example/other/dogs.json"
             ]
         );
+    }
+
+    #[test]
+    fn a_pack_keeps_only_the_stickers_it_can_offer() {
+        let source = Url::parse("https://h.example/web/packs/big.json").unwrap();
+        // Values the picker never uses, then more stickers than it offers,
+        // each carrying fields it does not read.
+        let mut stickers = vec![
+            json!(0),
+            json!([0, 0, 0]),
+            json!({"url": "https://h.example/x.png"}),
+        ];
+        stickers.extend((0..600).map(|index| {
+            json!({
+                "body": format!("Sticker {index}"), "url": format!("mxc://h.example/{index}"),
+                "msgtype": "m.sticker", "id": "x".repeat(1000),
+                "net.maunium.telegram.sticker": {"pack": {"id": "p"}, "emoticons": vec!["😺"; 50]},
+                "info": {"w": 256, "h": 256, "size": 4096, "mimetype": "image/png"}
+            })
+        }));
+        let pack =
+            parse_widget_pack(&source, &json!({"title": "Big", "stickers": stickers})).unwrap();
+        assert_eq!(pack.stickers.len(), 500);
+        assert_eq!(pack.stickers[0].item.body, "Sticker 0");
+        assert_eq!(pack.stickers[499].url.as_str(), "mxc://h.example/499");
+        // A long title is cut to what the picker shows.
+        let long = parse_widget_pack(
+            &source,
+            &json!({"title": "x".repeat(1_000_000), "stickers": []}),
+        )
+        .unwrap();
+        assert_eq!(long.title.len(), MAX_NAME);
+    }
+
+    #[tokio::test]
+    async fn cached_packs_are_shared_and_a_send_accepts_expired_ones() {
+        // Nothing listens on port 1, so any fetch fails at once.
+        let widget = Url::parse("https://127.0.0.1:1/cache-test/").unwrap();
+        let key = index_url(&widget).unwrap().to_string();
+        let source = Url::parse("https://127.0.0.1:1/cache-test/packs/cats.json").unwrap();
+        let packs = Arc::new(vec![
+            parse_widget_pack(
+                &source,
+                &json!({"title": "Cats", "stickers": [{"url": "mxc://h.example/cat"}]}),
+            )
+            .unwrap(),
+        ]);
+        let insert = |at: Instant| {
+            cache()
+                .lock()
+                .unwrap()
+                .insert(key.clone(), (at, Ok(packs.clone())));
+        };
+        // A lookup shares the cached packs instead of copying them.
+        insert(Instant::now());
+        let hit = widget_packs(&widget, false).await.unwrap();
+        assert!(Arc::ptr_eq(&hit, &packs));
+        // Once expired, a send still uses what the picker showed, while the
+        // picker itself loads the packs again.
+        insert(Instant::now() - CACHE_TTL - Duration::from_secs(1));
+        let stale = widget_packs(&widget, true).await.unwrap();
+        assert!(Arc::ptr_eq(&stale, &packs));
+        assert!(widget_packs(&widget, false).await.is_err());
+        // A failure is never used in place of packs.
+        assert!(widget_packs(&widget, true).await.is_err());
     }
 
     #[test]
