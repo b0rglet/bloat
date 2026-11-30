@@ -1256,6 +1256,9 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   Future<void> _logoutAccount(String id) async {
     final account = _accounts[id];
     if (account == null || !_signingOut.add(id)) return;
+    // Publish the removal before revocation, so Settings and the shells show
+    // the account as being cleaned up while the server is slow.
+    if (mounted) setState(_syncViews);
     try {
       final controller = account.controller;
       if (controller.backend is SignOutIntentBackend) {
