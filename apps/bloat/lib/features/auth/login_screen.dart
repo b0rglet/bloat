@@ -185,19 +185,20 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  /// A full Matrix ID names its own server. With the prefilled default left
-  /// in place, sign in there instead, so its password never reaches an
+  /// A full Matrix ID names its own server, also when typed without its @:
+  /// a localpart cannot contain a colon. With the prefilled default left in
+  /// place, sign in there instead, so its password never reaches an
   /// unrelated default server; sign-in discovers the homeserver from the
   /// name. A homeserver the user entered is kept: it can serve a delegated
-  /// server name.
+  /// server name. Only the destination changes, never the username sent.
   String _passwordServer(String username) {
     final server = _server.text.trim();
-    final separator = username.indexOf(':');
+    final id = username.startsWith('@') ? username.substring(1) : username;
+    final separator = id.indexOf(':');
     return server == _defaultServer &&
-            username.startsWith('@') &&
-            separator > 1 &&
-            separator < username.length - 1
-        ? username.substring(separator + 1)
+            separator > 0 &&
+            separator < id.length - 1
+        ? id.substring(separator + 1)
         : server;
   }
 

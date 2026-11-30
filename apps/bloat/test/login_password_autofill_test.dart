@@ -487,6 +487,8 @@ void main() {
       '@alice:example.org',
       'https://matrix.example.org',
     ),
+    // A Matrix ID typed without its @ still names its server.
+    (null, 'alice:example.org', 'example.org'),
     // A bare username has no server of its own.
     (null, 'alice', 'https://matrix.org'),
   ]) {
