@@ -218,8 +218,12 @@ Account profile/setup, room administration/discovery and history operations are
 implemented in dedicated Rust API modules and Dart client parts. They use the
 same owner, cancellation and wire-validation paths. Setup eligibility is separate
 from identity presence, so partially published setup can resume without resetting
-an existing identity. Timeline snapshots carry optional SDK-sanitized formatted
-text; the UI applies its own restricted formatting renderer. Room snapshots carry
+an existing identity. Timeline snapshots carry optional formatted text. The
+SDK bounds and sanitizes the HTML of text, notice and emote messages; media
+captions (image, file, video and audio) are only capped at 64,000 bytes in
+Rust and are neither sanitized nor markup-budgeted by the SDK. The UI applies
+its own markup budget (`withinMarkupBudget`) and restricted formatting renderer
+to all formatted text. Room snapshots carry
 the SDK favourite tag. History preparation and cached-text export are bounded,
 finite streams; cancellation stops further pages and releases their subscriptions.
 All these account/room/history control operations are rejected on timeline-only
