@@ -99,6 +99,17 @@ fn displaceable(slots: &[Slot], direct: bool) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
+/// The mark an accepting call holds so that its offer is not displaced.
+/// Overlapping accepts of one offer share it, so the offer stays protected
+/// until the last of them ends.
+fn accepting_mark(accepting: &mut Weak<()>) -> Arc<()> {
+    accepting.upgrade().unwrap_or_else(|| {
+        let mark = Arc::new(());
+        *accepting = Arc::downgrade(&mark);
+        mark
+    })
+}
+
 fn next_offer_id() -> Option<String> {
     NEXT_OFFER
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
@@ -399,12 +410,13 @@ impl ChatSession {
         // Marked under the lock, so a request arriving during the checks
         // below cannot displace and cancel the offer being accepted. The mark
         // ends when this call returns or is cancelled.
-        let accepting = Arc::new(());
-        let request = {
+        let (request, _accepting) = {
             let mut pending = self.verification_inbox.pending.lock().await;
             let pending = pending.get_mut(&id).ok_or_else(unavailable)?;
-            pending.accepting = Arc::downgrade(&accepting);
-            pending.request.clone()
+            (
+                pending.request.clone(),
+                accepting_mark(&mut pending.accepting),
+            )
         };
         if !request.is_self_verification() {
             self.ensure_user_verification_ready().await?;
@@ -530,6 +542,20 @@ mod tests {
     use super::*;
     use matrix_sdk::ruma::{device_id, room_id, user_id};
     use std::collections::BTreeSet;
+
+    #[test]
+    fn an_overlapping_accept_that_fails_early_keeps_the_offer_protected() {
+        let mut accepting = Weak::new();
+        let first = accepting_mark(&mut accepting);
+        // A second accept of the same offer starts, then fails at once.
+        drop(accepting_mark(&mut accepting));
+        assert!(
+            accepting.strong_count() > 0,
+            "the first accept still protects the offer"
+        );
+        drop(first);
+        assert_eq!(accepting.strong_count(), 0);
+    }
 
     #[test]
     fn a_cancelled_acceptance_no_longer_keeps_its_offer_from_being_displaced() {
