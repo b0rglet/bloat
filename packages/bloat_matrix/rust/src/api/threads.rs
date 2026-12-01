@@ -6,7 +6,7 @@ use matrix_sdk::{
         DecryptedRoomEvent, TimelineEvent, UnsignedDecryptionResult, UnsignedEventLocation,
     },
     ruma::{
-        EventId,
+        EventId, MilliSecondsSinceUnixEpoch,
         api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
         events::{
             AnySyncMessageLikeEvent, AnySyncTimelineEvent,
@@ -358,7 +358,17 @@ pub(super) async fn thread_preview(
 ) -> Option<ThreadPreview> {
     let event_id = event.event_id()?.to_string();
     let sender = event.sender()?;
-    let timestamp_ms = u64::from(event.timestamp()?.get()).min(i64::MAX as u64) as i64;
+    // The SDK caps a bundled latest reply's time at its thread root's, which
+    // dates every reply to the start of its thread. Read the event's own server
+    // time instead, capped at now so a forged future time cannot sort first.
+    let timestamp = event
+        .raw()
+        .get_field::<MilliSecondsSinceUnixEpoch>("origin_server_ts")
+        .ok()
+        .flatten()
+        .map(|time| time.min(MilliSecondsSinceUnixEpoch::now()))
+        .or_else(|| event.timestamp())?;
+    let timestamp_ms = u64::from(timestamp.get()).min(i64::MAX as u64) as i64;
     let name = super::presentation::sender_name(room, &sender).await;
     let event = bundled_replacement(room, &event).await.unwrap_or(event);
     let authenticity = super::presentation::event_authenticity(&event, room);

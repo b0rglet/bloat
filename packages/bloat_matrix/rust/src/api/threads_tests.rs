@@ -265,12 +265,18 @@ async fn thread_directory_resolves_bundled_root_and_latest_reply_edits() {
         .unwrap()
         .chunk
         .remove(0);
-    // Preserve the SDK's timestamp normalization for the bundled latest event.
-    let latest_timestamp = sdk_root
-        .bundled_latest_thread_event()
-        .unwrap()
-        .timestamp()
-        .unwrap();
+    // The SDK dates the bundled latest reply no later than its root, which
+    // would sort recent activity by creation date. The directory keeps the
+    // reply's own time.
+    assert_eq!(
+        sdk_root
+            .bundled_latest_thread_event()
+            .unwrap()
+            .timestamp()
+            .unwrap()
+            .get(),
+        11u32.into()
+    );
     let page = session.list_threads(ROOM.to_string(), None).await.unwrap();
     assert_eq!(page.next_batch.as_deref(), Some("next-threads"));
     assert_eq!(page.items.len(), 2);
@@ -284,10 +290,7 @@ async fn thread_directory_resolves_bundled_root_and_latest_reply_edits() {
     assert_eq!(latest.body, "Corrected reply");
     assert_eq!(latest.event_id, "$reply");
     assert_eq!(latest.sender_id, SENDER);
-    assert_eq!(
-        latest.timestamp_ms,
-        u64::from(latest_timestamp.get()) as i64
-    );
+    assert_eq!(latest.timestamp_ms, 12);
     assert_eq!(page.items[1].root.body, "Unchanged");
     assert!(page.items[1].latest.is_none());
 }
@@ -599,6 +602,52 @@ async fn encrypted_thread_edits_wait_for_keys_without_exposing_fallback_content(
         page.items[0].latest.as_ref().unwrap().body,
         "Recovered reply"
     );
+}
+
+#[tokio::test]
+async fn thread_directory_dates_latest_replies_by_their_own_time() {
+    fn reply(id: &str, root: &str, time: u64) -> Value {
+        let mut value = message(id, "Reply");
+        value["origin_server_ts"] = json!(time);
+        value["content"]["m.relates_to"] = json!({"rel_type": "m.thread", "event_id": root});
+        value
+    }
+    fn root(id: &str, time: u64, latest: Value) -> Value {
+        let mut value = message(id, "Root");
+        value["origin_server_ts"] = json!(time);
+        with_latest(value, latest)
+    }
+    // The older thread has the newer reply. A reply claiming a future time is
+    // dated now, after its root, rather than first forever.
+    let future = 9_999_999_999_999u64;
+    let fixture = Fixture::new(vec![
+        root("$new-root", 20, reply("$old-reply", "$new-root", 30)),
+        root("$old-root", 11, reply("$new-reply", "$old-root", 50)),
+        root(
+            "$forged-root",
+            5,
+            reply("$forged-reply", "$forged-root", future),
+        ),
+    ]);
+    let session = fixture.session().await;
+    let page = session.list_threads(ROOM.to_string(), None).await.unwrap();
+    let times: Vec<_> = page
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item.root.event_id.as_str(),
+                item.root.timestamp_ms,
+                item.latest.as_ref().unwrap().timestamp_ms,
+            )
+        })
+        .collect();
+    assert_eq!(times[0], ("$new-root", 20, 30));
+    assert_eq!(times[1], ("$old-root", 11, 50));
+    let (id, created, forged) = times[2];
+    assert_eq!((id, created), ("$forged-root", 5));
+    let now = u64::from(MilliSecondsSinceUnixEpoch::now().get()) as i64;
+    assert!(forged > 5 && forged <= now && forged < future as i64);
 }
 
 #[tokio::test]
