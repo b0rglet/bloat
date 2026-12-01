@@ -580,6 +580,52 @@ void main() {
     },
   );
 
+  testWidgets(
+    'paragraphs keep one blank line and lists follow the line before them',
+    (tester) async {
+      for (final (html, expected) in [
+        ('<p>a</p><p>b</p>', 'a\n\nb'),
+        (
+          '<p>Checklist:</p><ul><li>run</li><li>check</li></ul>',
+          'Checklist:\n• run\n• check',
+        ),
+        // Markdown renderers put newlines between block tags.
+        (
+          '<p>Checklist:</p>\n<ul>\n<li>run</li>\n<li>check</li>\n</ul>\n'
+              '<p>after</p>\n',
+          'Checklist:\n• run\n• check\n\nafter',
+        ),
+        (
+          '<ol><li>First</li><li>Second<ul><li>Nested</li></ul></li>'
+              '<li>Third</li></ol>',
+          '1. First\n2. Second\n• Nested\n3. Third',
+        ),
+        // A loose list wraps each item in a paragraph.
+        (
+          '<ul>\n<li>\n<p>one</p>\n</li>\n<li>\n<p>two</p>\n</li>\n</ul>\n'
+              '<p>after</p>',
+          '• one\n• two\n\nafter',
+        ),
+        ('<h2>Notes</h2><ul><li>a</li></ul>', 'Notes\n• a'),
+        ('<ul><li>a</li></ul><ol><li>b</li></ol>', '• a\n1. b'),
+        (
+          '<blockquote><p>q</p><ul><li>x</li></ul></blockquote><p>after</p>',
+          'q\n• x\n\nafter',
+        ),
+        (
+          '<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr>'
+              '</table><p>after</p>',
+          'a  b  \nc  d  \n\nafter',
+        ),
+        ('<p>a</p><hr><p>b</p>', 'a\n\n────────\n\nb'),
+        ('<p>a<br>b</p><p>c</p>', 'a\nb\n\nc'),
+      ]) {
+        await showMessage(tester, html: html);
+        expect(paragraph(tester).text.toPlainText(), expected, reason: html);
+      }
+    },
+  );
+
   testWidgets('excess closing brackets stay outside a web link', (
     tester,
   ) async {

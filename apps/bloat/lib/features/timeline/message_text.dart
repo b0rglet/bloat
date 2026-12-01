@@ -243,6 +243,7 @@ class _MessageTextState extends State<MessageText> {
     bool code = false,
     String path = '',
     int ordinal = 1,
+    bool inListItem = false,
   }) {
     if (++_nodes > 2048 || depth > 32) {
       _truncated = true;
@@ -260,7 +261,13 @@ class _MessageTextState extends State<MessageText> {
     }
     final tag = node.localName!;
     if (tag == 'br') return const [TextSpan(text: '\n')];
-    if (tag == 'hr') return const [TextSpan(text: '\n────────\n')];
+    if (tag == 'hr') {
+      return const [
+        _BlockBreak(),
+        TextSpan(text: '────────'),
+        _BlockBreak(endsParagraph: true),
+      ];
+    }
     if (tag == 'span' && node.attributes.containsKey('data-mx-spoiler')) {
       final id = path;
       if (!_revealed.contains(id)) {
@@ -376,14 +383,13 @@ class _MessageTextState extends State<MessageText> {
       _inlineCode++;
       return [inlineCodeGap, InlineCodeSpan(children: inner), inlineCodeGap];
     }
+    final list = tag == 'ul' || tag == 'ol';
+    final block = _blocks.contains(tag) || tag == 'li';
     final result = <InlineSpan>[];
-    if (_blocks.contains(tag)) result.add(const TextSpan(text: '\n'));
+    if (block) result.add(_BlockBreak(opensList: list || tag == 'li'));
     if (tag == 'li') {
-      final parent = node.parent;
-      final ordered = parent?.localName == 'ol';
-      result.add(
-        TextSpan(text: ordered ? '\n$ordinal. ' : '\n• ', style: next),
-      );
+      final ordered = node.parent?.localName == 'ol';
+      result.add(_ListMarker(ordered ? '$ordinal. ' : '• ', next));
     }
     var listOrdinal = 0;
     for (final (index, child) in node.nodes.indexed) {
@@ -396,11 +402,54 @@ class _MessageTextState extends State<MessageText> {
           code: isCode,
           path: '$path.$index',
           ordinal: listOrdinal,
+          inListItem: inListItem || tag == 'li',
         ),
       );
     }
-    if (_blocks.contains(tag)) result.add(const TextSpan(text: '\n'));
+    if (block) {
+      // Items and rows end a line. A list nested in an item continues it.
+      result.add(
+        _BlockBreak(
+          endsParagraph: tag != 'li' && tag != 'tr' && !(list && inListItem),
+        ),
+      );
+    }
     if (tag == 'td' || tag == 'th') result.add(const TextSpan(text: '  '));
+    return result;
+  }
+
+  /// HTML marks a break on both sides of every block, and inter-block
+  /// whitespace adds spaces between them. Merge each run into one line break,
+  /// or a blank line after a paragraph. A list follows the line before it
+  /// directly, and an item's first line stays beside its marker.
+  static List<InlineSpan> _joinBlocks(List<InlineSpan> spans) {
+    bool between(InlineSpan span) =>
+        span is _BlockBreak ||
+        span is TextSpan &&
+            span.text == ' ' &&
+            span.children == null &&
+            span.recognizer == null;
+    final result = <InlineSpan>[];
+    var index = 0;
+    while (index < spans.length) {
+      var end = index, paragraph = false, list = false, breaks = false;
+      for (; end < spans.length && between(spans[end]); end++) {
+        if (spans[end] case final _BlockBreak mark) {
+          breaks = true;
+          paragraph |= mark.endsParagraph;
+          list |= mark.opensList;
+        }
+      }
+      if (!breaks) {
+        result.add(spans[index++]);
+        continue;
+      }
+      index = end;
+      if (result.isEmpty || end == spans.length || result.last is _ListMarker) {
+        continue;
+      }
+      result.add(TextSpan(text: paragraph && !list ? '\n\n' : '\n'));
+    }
     return result;
   }
 
@@ -489,17 +538,18 @@ class _MessageTextState extends State<MessageText> {
         if (text.trim().replaceAll('/', '').isNotEmpty) break;
         firstLine.write(text);
       }
+      final joined = _joinBlocks(spans);
       if (_truncated) {
-        spans.add(
+        joined.add(
           const TextSpan(
             text: '\n[Additional formatting omitted; use Copy text to read the plain message.]',
           ),
         );
       }
-      if (spans.every((span) => span.toPlainText().trim().isEmpty)) {
+      if (joined.every((span) => span.toPlainText().trim().isEmpty)) {
         return _spans = fallback();
       }
-      return _spans = spans;
+      return _spans = joined;
     } catch (_) {
       _clear();
       return _spans = fallback();
@@ -708,6 +758,24 @@ class _CodeBlockSpan extends WidgetSpan {
   }) : super(
          child: MessageCodeBlock(code: code, language: language, style: style),
        );
+}
+
+/// A line break on one side of a block element, before runs are merged.
+class _BlockBreak extends TextSpan {
+  const _BlockBreak({this.opensList = false, this.endsParagraph = false})
+    : super(text: '\n');
+
+  /// Opens a list or list item, which needs no blank line before it.
+  final bool opensList;
+
+  /// Closes a paragraph-like block, which is followed by a blank line.
+  final bool endsParagraph;
+}
+
+/// The bullet or number that starts a list item.
+class _ListMarker extends TextSpan {
+  const _ListMarker(String text, TextStyle style)
+    : super(text: text, style: style);
 }
 
 class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {

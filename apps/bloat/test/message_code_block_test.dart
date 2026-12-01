@@ -417,6 +417,12 @@ void main() {
         ),
         // Code on a wrapped line still follows the text before it.
         ('<p>$words <code>chip</code> end</p>', '$words chip end'),
+        // A list copies directly under the line before it.
+        (
+          '<p>Checklist:</p>\n<ul>\n<li>run <code>x</code></li>\n'
+              '<li>check</li>\n</ul>',
+          'Checklist:\n• run x\n• check',
+        ),
         // Code that wraps copies as one command, without padding.
         (
           '<p>Then run <code>$longCommand</code> to confirm.</p>',
