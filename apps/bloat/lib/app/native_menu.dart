@@ -41,8 +41,12 @@ class BloatMenuIcon<T> extends BloatMenuItem<T> {
 }
 
 class BloatMenuIconRow<T> extends BloatMenuEntry<T> {
-  const BloatMenuIconRow(this.items);
+  const BloatMenuIconRow(this.items, {this.columns});
   final List<BloatMenuIcon<T>> items;
+
+  /// Rows with the same count share their columns' widths, so a short last
+  /// row lines up under the one above. By default each row fills its width.
+  final int? columns;
 }
 
 /// Desktop context-menu activation for a focusable child.
@@ -296,6 +300,12 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
                     children: [
                       for (final item in entry.items)
                         Expanded(child: _iconButton(item, theme)),
+                      for (
+                        var i = entry.items.length;
+                        i < (entry.columns ?? 0);
+                        i++
+                      )
+                        const Spacer(),
                     ],
                   ),
                   BloatMenuItem<T>() => MouseRegion(

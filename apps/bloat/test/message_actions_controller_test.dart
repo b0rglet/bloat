@@ -192,6 +192,26 @@ void main() {
     },
   );
 
+  test('emoji reactions the account adds become recent reactions', () async {
+    final message = actionMessage('one', own: false).copyWith(
+      reactions: const [
+        MessageReaction(key: '🐢', count: 1, senders: ['You'], selected: true),
+      ],
+    );
+    for (final key in ['🚀', '🙏', 'lol', 'mxc://test/emoji', '🚀', '🇨🇦']) {
+      await controller.toggleReaction(firstRoom.id, message, key);
+    }
+    expect(controller.pickerRecents.reactions, ['🇨🇦', '🚀', '🙏']);
+    // Removing a reaction, or one that fails, is not a recent choice.
+    await controller.toggleReaction(firstRoom.id, message, '🐢');
+    backend.fail = true;
+    await expectLater(
+      controller.toggleReaction(firstRoom.id, message, '🔥'),
+      throwsA(isA<ChatFailure>()),
+    );
+    expect(controller.pickerRecents.reactions, ['🇨🇦', '🚀', '🙏']);
+  });
+
   test('a redacted target keeps unsaved edit text available for copying or cancellation', () async {
     await controller.selectRoom(firstRoom);
     controller.saveDraft(firstRoom.id, 'Ordinary draft');

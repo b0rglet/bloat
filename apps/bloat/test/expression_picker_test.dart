@@ -159,11 +159,71 @@ void main() {
       expect(recents.stickers, [cat, dog]);
     });
 
+    test('recent reactions keep emoji only, newest first, ten at most', () {
+      for (final emoji in [
+        '👍',
+        '❤️',
+        '🇺🇸',
+        '🏴󠁧󠁢󠁳󠁣󠁴󠁿',
+        '1️⃣',
+        '#️⃣',
+        '👩🏽‍💻',
+        '©️',
+      ]) {
+        expect(PickerRecents.isEmojiReaction(emoji), isTrue, reason: emoji);
+      }
+      for (final text in ['', 'lol', '+1', '1', '👍 yes', 'mxc://a/b', '好']) {
+        expect(PickerRecents.isEmojiReaction(text), isFalse, reason: text);
+      }
+      var recents = const PickerRecents(emoji: ['😀']);
+      for (final emoji in ['🚀', '🙏', '😭', '🔥', '💯', '🤔', '🙌', '😅']) {
+        recents = recents.useReaction(emoji);
+      }
+      recents = recents.useReaction('lol').useReaction('🌮').useReaction('🍕');
+      recents = recents.useReaction('🙏');
+      expect(recents.reactions, [
+        '🙏',
+        '🍕',
+        '🌮',
+        '😅',
+        '🙌',
+        '🤔',
+        '💯',
+        '🔥',
+        '😭',
+        '🚀',
+      ]);
+      expect(recents.useReaction('🙏'), same(recents));
+      // Composer emoji and stickers keep the reactions, and the reverse.
+      expect(recents.useEmoji('🎉').reactions, recents.reactions);
+      expect(recents.useEmoji('🎉').emoji, ['🎉', '😀']);
+      expect(
+        recents.useSticker((pack: 'p', shortcode: 's', url: null)).reactions,
+        recents.reactions,
+      );
+
+      // The quick row leads with recent reactions and fills from the
+      // defaults it has not already shown.
+      expect(quickReactions(const []), quickMessageReactions.keys.toList());
+      expect(quickReactions(const ['🚀', '👀']), [
+        '🚀',
+        '👀',
+        '👍',
+        '❤️',
+        '😂',
+        '🎉',
+        '✅',
+      ]);
+      expect(quickReactions(recents.reactions), recents.reactions);
+      expect(quickReactions(recents.reactions), hasLength(maxQuickReactions));
+    });
+
     test('saved recents round-trip and drop unreadable entries', () {
       final saved = const WorkspaceSnapshot(
         recents: PickerRecents(
           emoji: ['😀', '👍🏽'],
           stickers: [(pack: '["user"]', shortcode: 'wave', url: null)],
+          reactions: ['🚀', '❤️'],
         ),
       );
       final restored = WorkspaceSnapshot.fromJson(
@@ -177,6 +237,7 @@ void main() {
       expect(
         PickerRecents.fromJson({
           'emoji': ['😀', 3, '😀', '', 'x' * 65, '🎉'],
+          'reactions': ['🚀', 'lol', 4, '🚀', 'mxc://test/emoji', '❤️'],
           'stickers': [
             {'pack': 'p', 'shortcode': 's'},
             {'pack': 'p'},
@@ -190,8 +251,24 @@ void main() {
         const PickerRecents(
           emoji: ['😀', '🎉'],
           stickers: [(pack: 'p', shortcode: 's', url: null)],
+          reactions: ['🚀', '❤️'],
         ),
       );
+      final many = PickerRecents.fromJson({
+        'reactions': [
+          '🚀',
+          '😀',
+          '😂',
+          '🎉',
+          '🔥',
+          '🙏',
+          '💯',
+          '🤔',
+          '🙌',
+          '😅',
+        ].followedBy(['👍', '❤️', '👀', '✅', '🌮', '🍕']).toList(),
+      });
+      expect(many.reactions, hasLength(PickerRecents.maxReactions));
       expect(PickerRecents.fromJson('junk'), const PickerRecents());
     });
   });

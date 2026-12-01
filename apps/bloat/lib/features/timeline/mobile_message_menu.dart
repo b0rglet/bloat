@@ -7,7 +7,7 @@ import '../../app/mobile_layout.dart';
 import '../../app/native_widgets.dart';
 import '../../core/models.dart';
 import 'message_action_icons.dart';
-import 'reaction_picker.dart' show quickMessageReactions;
+import 'reaction_picker.dart' show quickReactionLabel;
 
 /// The row stays in the timeline. Only the controls and the dimming layer
 /// animate, so attachments and rich message bodies keep their original state.
@@ -18,6 +18,7 @@ class MobileMessageMenu extends PopupRoute<String> {
     required this.items,
     required this.message,
     required this.canReact,
+    required this.reactions,
     required this.reducedMotion,
     required this.barrierLabel,
   });
@@ -27,6 +28,9 @@ class MobileMessageMenu extends PopupRoute<String> {
   final List<BloatMenuItem<String>> items;
   final ChatMessage message;
   final bool canReact;
+
+  /// The quick reactions, in order. The bar shows as many as fit.
+  final List<String> reactions;
   final bool reducedMotion;
   @override
   final String barrierLabel;
@@ -101,6 +105,7 @@ class MobileMessageMenu extends PopupRoute<String> {
                   id: _Slot.reactions,
                   child: appear(
                     _ReactionBar(
+                      reactions: reactions,
                       selected: {
                         for (final r in message.reactions)
                           if (r.selected) r.key,
@@ -211,68 +216,66 @@ class _MessageScrim extends CustomPainter {
 }
 
 class _ReactionBar extends StatelessWidget {
-  const _ReactionBar({required this.selected});
+  const _ReactionBar({required this.reactions, required this.selected});
+  final List<String> reactions;
   final Set<String> selected;
+  static const _button = 44.0, _padding = 5.0;
 
   @override
   Widget build(BuildContext context) {
     final colors = BloatTheme.of(context).colors;
-    return GlassSurface(
-      key: const ValueKey('message-reaction-bar'),
-      material: GlassMaterial.clear,
-      borderRadius: BorderRadius.circular(30),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-      child: SizedBox(
-        width: 44.0 * (quickMessageReactions.length + 1),
-        child: Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final emoji in quickMessageReactions.keys)
-                      Semantics(
-                        button: true,
-                        selected: selected.contains(emoji),
-                        label:
-                            '${selected.contains(emoji) ? "Remove" : "React with"} ${quickMessageReactions[emoji]}',
-                        child: CupertinoButton(
-                          key: ValueKey('quick-reaction-$emoji'),
-                          minimumSize: const Size.square(44),
-                          padding: EdgeInsets.zero,
-                          borderRadius: BorderRadius.circular(22),
-                          color: selected.contains(emoji)
-                              ? colors.selection
-                              : null,
-                          onPressed: () =>
-                              Navigator.pop(context, 'react:$emoji'),
-                          child: ExcludeSemantics(
-                            child: Text(
-                              emoji,
-                              style: const TextStyle(fontSize: 25),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // As many reactions as fit beside the emoji button, without scrolling.
+        final fit =
+            ((constraints.maxWidth - 2 * _padding) / _button).floor() - 1;
+        final shown = reactions.take(math.max(1, fit)).toList();
+        return GlassSurface(
+          key: const ValueKey('message-reaction-bar'),
+          material: GlassMaterial.clear,
+          borderRadius: BorderRadius.circular(30),
+          padding: const EdgeInsets.symmetric(
+            horizontal: _padding,
+            vertical: 3,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final emoji in shown)
+                Semantics(
+                  button: true,
+                  selected: selected.contains(emoji),
+                  label: quickReactionLabel(
+                    emoji,
+                    selected: selected.contains(emoji),
+                  ),
+                  child: CupertinoButton(
+                    key: ValueKey('quick-reaction-$emoji'),
+                    minimumSize: const Size.square(_button),
+                    padding: EdgeInsets.zero,
+                    borderRadius: BorderRadius.circular(_button / 2),
+                    color: selected.contains(emoji) ? colors.selection : null,
+                    onPressed: () => Navigator.pop(context, 'react:$emoji'),
+                    child: ExcludeSemantics(
+                      child: Text(emoji, style: const TextStyle(fontSize: 25)),
+                    ),
+                  ),
+                ),
+              CupertinoButton(
+                minimumSize: const Size.square(_button),
+                padding: EdgeInsets.zero,
+                onPressed: () => Navigator.pop(context, 'custom'),
+                child: Icon(
+                  CupertinoIcons.smiley,
+                  size: 26,
+                  color: colors.secondaryText,
+                  semanticLabel: 'Choose emoji',
                 ),
               ),
-            ),
-            CupertinoButton(
-              minimumSize: const Size.square(44),
-              padding: EdgeInsets.zero,
-              onPressed: () => Navigator.pop(context, 'custom'),
-              child: Icon(
-                CupertinoIcons.smiley,
-                size: 26,
-                color: colors.secondaryText,
-                semanticLabel: 'Choose emoji',
-              ),
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -706,7 +706,8 @@ class ChatController {
     return owner as StickerBackend;
   }
 
-  /// Emoji and stickers recently chosen in this account's composers.
+  /// Emoji and stickers recently chosen in this account's composers, and
+  /// emoji it recently added as reactions.
   PickerRecents get pickerRecents => _workspace.recents;
 
   void useEmoji(String glyph) => _useRecent(pickerRecents.useEmoji(glyph));
@@ -844,12 +845,16 @@ class ChatController {
         isSend: true,
       );
 
-  Future<void> toggleReaction(String room, ChatMessage message, String key) =>
-      runMessageAction(
-        room,
-        message.id,
-        () => _actionsFor(message).toggleReaction(room, message.id, key),
-      );
+  /// Toggles this account's reaction. An emoji it adds becomes a recent
+  /// reaction for the quick reaction row; removing one changes nothing.
+  Future<void> toggleReaction(String room, ChatMessage message, String key) {
+    final adding = !message.reactions.any((r) => r.key == key && r.selected);
+    return runMessageAction(room, message.id, () async {
+      await _actionsFor(message).toggleReaction(room, message.id, key);
+      if (adding) _useRecent(pickerRecents.useReaction(key));
+    });
+  }
+
   Future<void> redactMessage(String room, ChatMessage message) =>
       runMessageAction(room, message.id, () async {
         await _actionsFor(message).redactMessage(room, message.id);

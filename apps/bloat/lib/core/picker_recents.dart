@@ -4,16 +4,24 @@ import 'package:flutter/foundation.dart';
 /// a named sticker in a pack cannot put the replacement into recent history.
 typedef RecentSticker = ({String pack, String shortcode, String? url});
 
-/// Emoji and stickers recently chosen in the composer, most recent first.
+/// Emoji and stickers recently chosen in the composer, and emoji recently
+/// added as reactions, most recent first.
 ///
 /// These are a convenience: an unreadable entry is dropped instead of making
 /// the saved workspace unreadable, and entries over the bounds are not kept.
 @immutable
 class PickerRecents {
-  const PickerRecents({this.emoji = const [], this.stickers = const []});
+  const PickerRecents({
+    this.emoji = const [],
+    this.stickers = const [],
+    this.reactions = const [],
+  });
 
   static const maxEmoji = 30;
   static const maxStickers = 16;
+
+  /// As many as the quick reaction row shows.
+  static const maxReactions = 10;
   // A long ZWJ sequence such as a kiss with two skin tones is 15 code units.
   static const maxGlyphLength = 64;
   static const maxPackIdLength = 2048;
@@ -21,11 +29,52 @@ class PickerRecents {
 
   final List<String> emoji;
   final List<RecentSticker> stickers;
+  final List<String> reactions;
 
-  bool get isEmpty => emoji.isEmpty && stickers.isEmpty;
+  bool get isEmpty => emoji.isEmpty && stickers.isEmpty && reactions.isEmpty;
 
   static bool _glyphFits(String glyph) =>
       glyph.isNotEmpty && glyph.length <= maxGlyphLength;
+
+  /// Symbols and pictographs that emoji are drawn from, including flags'
+  /// regional indicators and skin tones.
+  static bool _pictograph(int rune) =>
+      rune == 0xa9 ||
+      rune == 0xae ||
+      rune == 0x203c ||
+      rune == 0x2049 ||
+      (rune >= 0x2100 && rune <= 0x2bff) ||
+      rune == 0x3030 ||
+      rune == 0x303d ||
+      rune == 0x3297 ||
+      rune == 0x3299 ||
+      (rune >= 0x1f000 && rune <= 0x1faff);
+
+  /// Whether a reaction key is emoji, which the quick row can show. Text
+  /// and image reactions are not kept.
+  static bool isEmojiReaction(String key) {
+    if (!_glyphFits(key)) return false;
+    final runes = key.runes.toList(growable: false);
+    var pictograph = false;
+    for (final (index, rune) in runes.indexed) {
+      final next = index + 1 < runes.length ? runes[index + 1] : null;
+      if (_pictograph(rune) || rune == 0x20e3) {
+        pictograph = true;
+      } else if (rune == 0x200d ||
+          rune == 0xfe0f ||
+          (rune >= 0xe0020 && rune <= 0xe007f)) {
+        // Joiners, emoji presentation and subdivision flag tags.
+      } else if ((rune == 0x23 ||
+              rune == 0x2a ||
+              (rune >= 0x30 && rune <= 0x39)) &&
+          (next == 0xfe0f || next == 0x20e3)) {
+        // The digit, # or * of a keycap.
+      } else {
+        return false;
+      }
+    }
+    return pictograph;
+  }
 
   static bool _stickerFits(RecentSticker sticker) =>
       sticker.pack.isNotEmpty &&
@@ -43,6 +92,18 @@ class PickerRecents {
         [glyph, ...emoji.where((e) => e != glyph)].take(maxEmoji),
       ),
       stickers: stickers,
+      reactions: reactions,
+    );
+  }
+
+  PickerRecents useReaction(String key) {
+    if (!isEmojiReaction(key) || reactions.firstOrNull == key) return this;
+    return PickerRecents(
+      emoji: emoji,
+      stickers: stickers,
+      reactions: List.unmodifiable(
+        [key, ...reactions.where((r) => r != key)].take(maxReactions),
+      ),
     );
   }
 
@@ -59,6 +120,7 @@ class PickerRecents {
           ),
         ].take(maxStickers),
       ),
+      reactions: reactions,
     );
   }
 
@@ -72,6 +134,7 @@ class PickerRecents {
           'url': ?sticker.url,
         },
     ],
+    'reactions': reactions,
   };
 
   factory PickerRecents.fromJson(Object? value) {
@@ -107,9 +170,19 @@ class PickerRecents {
         }
       }
     }
+    final reactions = <String>[];
+    if (value['reactions'] case final List<Object?> saved) {
+      for (final key in saved) {
+        if (reactions.length == maxReactions) break;
+        if (key is String && isEmojiReaction(key) && !reactions.contains(key)) {
+          reactions.add(key);
+        }
+      }
+    }
     return PickerRecents(
       emoji: List.unmodifiable(emoji),
       stickers: List.unmodifiable(stickers),
+      reactions: List.unmodifiable(reactions),
     );
   }
 
@@ -117,9 +190,13 @@ class PickerRecents {
   bool operator ==(Object other) =>
       other is PickerRecents &&
       listEquals(other.emoji, emoji) &&
-      listEquals(other.stickers, stickers);
+      listEquals(other.stickers, stickers) &&
+      listEquals(other.reactions, reactions);
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAll(emoji), Object.hashAll(stickers));
+  int get hashCode => Object.hash(
+    Object.hashAll(emoji),
+    Object.hashAll(stickers),
+    Object.hashAll(reactions),
+  );
 }

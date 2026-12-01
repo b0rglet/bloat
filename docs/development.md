@@ -582,6 +582,13 @@ where the message's menu offers the same action. React opens the menu's
 reaction row. The buttons are pointer-only: each row keeps a single keyboard
 focus stop, and its menu still holds every action. iOS has no hover actions.
 
+The quick reaction row in a message's menu starts with the emoji you most
+recently added as reactions, then fills from 👍 ❤️ 😂 🎉 👀 ✅, up to ten. More
+than six emoji wrap into a second row whose icons line up with the first.
+Recent reactions are kept on this device with the account's other picker
+recents. They are not synced through Matrix account data, which the homeserver
+can read. Removed, failed, text and image reactions are not recorded.
+
 ## App icon
 
 The icon is a rounded diamond in two pieces; the channel between them draws a

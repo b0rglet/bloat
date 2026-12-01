@@ -7,6 +7,7 @@ import 'package:bloat/app/mobile_side_navigation.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/composer/send_button.dart';
+import 'package:bloat/features/timeline/reaction_picker.dart';
 import 'package:bloat/core/mobile_push.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:flutter/services.dart';
@@ -358,6 +359,75 @@ void main() {
         reason: control,
       );
     }
+  });
+
+  phoneTest('the reaction bar leads with recent reactions, as many as fit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(BloatApp(initialBackend: ThreadedPreviewBackend()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+    final controller = tester
+        .widget<MobileShell>(find.byType(MobileShell))
+        .controller;
+    final message = controller.timeline.value.messages.last;
+    for (final emoji in ['🚀', '🙏', '😭', '🔥', '❤️']) {
+      await controller.toggleReaction(
+        controller.selection.value!.id,
+        message,
+        emoji,
+      );
+      await tester.pumpAndSettle();
+    }
+    final expected = quickReactions(controller.pickerRecents.reactions);
+    expect(expected, [
+      '❤️',
+      '🔥',
+      '😭',
+      '🙏',
+      '🚀',
+      '👍',
+      '😂',
+      '🎉',
+      '👀',
+      '✅',
+    ]);
+    List<String> shown() => [
+      for (final emoji in expected)
+        if (find
+            .byKey(ValueKey('quick-reaction-$emoji'))
+            .hitTestable()
+            .evaluate()
+            .isNotEmpty)
+          emoji,
+    ];
+    Future<void> open() async {
+      final id = controller.timeline.value.messages.last.id;
+      await tester.longPress(find.byKey(ValueKey('message-body-$id')));
+      await tester.pumpAndSettle();
+    }
+
+    // A portrait phone fits seven beside the emoji button, in order.
+    await open();
+    final bar = find.byKey(const ValueKey('message-reaction-bar'));
+    expect(shown(), expected.take(7));
+    expect(tester.getRect(bar).left, greaterThanOrEqualTo(0));
+    expect(tester.getRect(bar).right, lessThanOrEqualTo(390));
+    expect(find.bySemanticsLabel('Remove heart'), findsOneWidget);
+    expect(find.bySemanticsLabel('React with 🎉'), findsNothing);
+    await tester.tapAt(const Offset(195, 20));
+    await tester.pumpAndSettle();
+    // A wider pane shows all ten, and never more.
+    tester.view.physicalSize = const Size(956, 440);
+    tester.view.viewPadding = const FakeViewPadding(left: 62, right: 62);
+    await tester.pumpAndSettle();
+    await open();
+    expect(shown(), expected);
+    expect(
+      find.descendant(of: bar, matching: find.byType(CupertinoButton)),
+      findsNWidgets(maxQuickReactions + 1),
+    );
   });
 
   phoneTest('the latest-messages control is a round glass button', (

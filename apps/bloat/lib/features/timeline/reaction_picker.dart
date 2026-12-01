@@ -9,6 +9,7 @@ import '../../app/glass_widgets.dart';
 import '../../app/mobile_sheet.dart';
 import '../../app/native_widgets.dart';
 
+/// The default quick reactions and their spoken names.
 const quickMessageReactions = {
   '👍': 'thumbs up',
   '❤️': 'heart',
@@ -17,6 +18,22 @@ const quickMessageReactions = {
   '👀': 'eyes',
   '✅': 'check mark',
 };
+
+/// More quick reactions than this are hard to scan.
+const maxQuickReactions = 10;
+
+/// The quick reaction row: the account's recent reactions, then the
+/// defaults it has not used recently, at most [maxQuickReactions].
+List<String> quickReactions(Iterable<String> recent) => {
+  ...recent,
+  ...quickMessageReactions.keys,
+}.take(maxQuickReactions).toList(growable: false);
+
+/// How a quick reaction button is announced. A screen reader names an emoji
+/// without a default label itself.
+String quickReactionLabel(String emoji, {required bool selected}) =>
+    '${selected ? "Remove" : "React with"} '
+    '${quickMessageReactions[emoji] ?? emoji}';
 
 typedef ReactionEmoji = ({
   String glyph,

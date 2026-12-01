@@ -16,7 +16,7 @@ The message field underlines misspelled words. Tap one to choose a correction. T
 
 Double-tap a word in a message to select it. Drag the handles to extend the selection, then tap **Copy**. To start with the entire message selected, touch and hold it and choose **Select text**.
 
-Touch and hold a message to see its reactions and actions. Tap an emoji to react, or tap your selected emoji again to remove it. The smiley opens the searchable emoji sheet.
+Touch and hold a message to see its reactions and actions. Tap an emoji to react, or tap your selected emoji again to remove it. The row starts with your recent reactions, then the usual ones, showing as many as fit up to ten. The smiley opens the searchable emoji sheet.
 
 Tap the magnifying glass to search messages. On Duo it sits above Threads in the room’s side bar, or above the ellipsis inside a thread. On a phone or when there’s less room beside the keyboard, it moves into the heading. The search sheet opens above the keyboard and expands for results. Room search includes replies in that room. Thread search includes its original message and replies. Tap the sort order to switch between newest and oldest, then tap a result to jump to the message. A connected account searches its local index and fetches older available room history while the search is open.
 

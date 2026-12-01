@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
@@ -153,22 +154,33 @@ class _MessageActionsState extends State<MessageActions> {
       if (_offers(MessageHoverAction.forward))
         const BloatMenuItem(value: 'forward', child: Text('Forward…')),
     ]);
-    final reactions = BloatMenuIconRow<String>([
-      for (final entry in quickMessageReactions.entries)
+    final quickEmoji = quickReactions(controller.pickerRecents.reactions);
+    final icons = [
+      for (final emoji in quickEmoji)
         BloatMenuIcon(
-          value: 'react:${entry.key}',
-          label:
-              '${selected.contains(entry.key) ? "Remove" : "React with"} ${entry.value}',
-          toggled: selected.contains(entry.key),
-          child: Text(entry.key, style: const TextStyle(fontSize: 19)),
+          value: 'react:$emoji',
+          label: quickReactionLabel(emoji, selected: selected.contains(emoji)),
+          toggled: selected.contains(emoji),
+          child: Text(emoji, style: const TextStyle(fontSize: 19)),
         ),
       const BloatMenuIcon(
         value: 'custom',
         label: 'Choose emoji…',
         child: Icon(CupertinoIcons.plus_circle, size: 19),
       ),
-    ]);
-    if (!mobile && canReact) addGroup([reactions]);
+    ];
+    // Seven icons fit the menu's width. More wrap into rows of six.
+    final reactions = [
+      if (icons.length <= 7)
+        BloatMenuIconRow<String>(icons)
+      else
+        for (var start = 0; start < icons.length; start += 6)
+          BloatMenuIconRow<String>(
+            icons.sublist(start, math.min(start + 6, icons.length)),
+            columns: 6,
+          ),
+    ];
+    if (!mobile && canReact) addGroup(reactions);
     addGroup([
       if (_offers(MessageHoverAction.edit))
         const BloatMenuItem(value: 'edit', child: Text('Edit message')),
@@ -247,7 +259,7 @@ class _MessageActionsState extends State<MessageActions> {
         choice = await showBloatMenu<String>(
           context: context,
           position: anchor,
-          items: [reactions],
+          items: reactions,
           maxWidth: 268,
         );
       } else if (quick != null) {
@@ -265,6 +277,7 @@ class _MessageActionsState extends State<MessageActions> {
           items: entries.whereType<BloatMenuItem<String>>().toList(),
           message: message,
           canReact: canReact,
+          reactions: quickEmoji,
           reducedMotion: GlassTheme.reduceMotionOf(context),
           barrierLabel: CupertinoLocalizations.of(context)
               .modalBarrierDismissLabel,

@@ -224,6 +224,39 @@ void main() {
   );
 
   genericTestWidgets(
+    'recent reactions lead the quick row, which wraps into aligned rows',
+    (tester) async {
+      final message = actionMessage('one');
+      await showMessage(tester, message);
+      for (final emoji in ['🚀', '🙏', '😭', '🔥', '❤️']) {
+        await controller.toggleReaction(firstRoom.id, message, emoji);
+      }
+      await tester.pumpAndSettle();
+      await openMenu(tester, 'one');
+      Offset at(String emoji) => tester.getCenter(find.text(emoji));
+      final more = tester.getCenter(find.bySemanticsLabel('Choose emoji…'));
+      // Ten emoji: the recent ones, then the defaults not used recently.
+      const first = ['❤️', '🔥', '😭', '🙏', '🚀', '👍'];
+      const second = ['😂', '🎉', '👀', '✅'];
+      for (final emoji in first) {
+        expect(at(emoji).dy, at(first.first).dy, reason: emoji);
+      }
+      for (final (column, emoji) in second.indexed) {
+        expect(at(emoji).dy, greaterThan(at(first.first).dy), reason: emoji);
+        // The second row's columns line up under the first's.
+        expect(at(emoji).dx, closeTo(at(first[column]).dx, .5), reason: emoji);
+      }
+      expect(more.dy, at(second.first).dy);
+      expect(more.dx, closeTo(at(first[second.length]).dx, .5));
+      expect(find.bySemanticsLabel('React with 🚀'), findsOneWidget);
+      await tester.tap(find.text('🔥'));
+      await tester.pumpAndSettle();
+      expect(backend.calls.last, ('react', firstRoom.id, 'one', '🔥'));
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  genericTestWidgets(
     'failed hidden removals expose cancellation without a false retry',
     (tester) async {
       await showMessage(
