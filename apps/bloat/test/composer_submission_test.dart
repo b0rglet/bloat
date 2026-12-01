@@ -1,7 +1,7 @@
 import 'dart:async';
 
+import 'package:bloat/features/composer/send_button.dart';
 import 'package:bloat/app/desktop_shell.dart';
-import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
@@ -181,7 +181,7 @@ void main() {
         tester.widget<BloatTextField>(input).controller!.text,
         'Queue once',
       );
-      expect(tester.widget<BloatIconButton>(send).onPressed, isNull);
+      expect(tester.widget<ComposerSendButton>(send).onPressed, isNull);
       expect(find.byType(BloatActivityIndicator), findsOneWidget);
       await tester.tap(send);
       await tester.tap(input);
@@ -245,9 +245,9 @@ void main() {
           await show(secondRoom);
           await tester.enterText(input, 'Independent draft');
           await tester.pump();
-          expect(tester.widget<BloatIconButton>(send).onPressed, isNotNull);
+          expect(tester.widget<ComposerSendButton>(send).onPressed, isNotNull);
           await show(firstRoom);
-          expect(tester.widget<BloatIconButton>(send).onPressed, isNull);
+          expect(tester.widget<ComposerSendButton>(send).onPressed, isNull);
           gate.complete();
           await tester.pumpAndSettle();
           expect(owner.pendingSubmissions.value, isEmpty);
@@ -260,7 +260,10 @@ void main() {
                 : '',
           );
           if (failure) {
-            expect(tester.widget<BloatIconButton>(send).onPressed, isNotNull);
+            expect(
+              tester.widget<ComposerSendButton>(send).onPressed,
+              isNotNull,
+            );
             backend.failSend = false;
             backend.fail = false;
             await tester.tap(send);
@@ -315,11 +318,11 @@ void main() {
     await show(2);
     await tester.enterText(input, 'New text');
     await tester.pump();
-    expect(tester.widget<BloatIconButton>(send).onPressed, isNull);
+    expect(tester.widget<ComposerSendButton>(send).onPressed, isNull);
     backend.sendGate!.complete();
     await tester.pumpAndSettle();
     expect(tester.widget<BloatTextField>(input).controller!.text, 'New text');
-    expect(tester.widget<BloatIconButton>(send).onPressed, isNotNull);
+    expect(tester.widget<ComposerSendButton>(send).onPressed, isNotNull);
     expect(owner.draftFor(firstRoom.id), 'New text');
     expect(backend.queued, [(firstRoom.id, 'Submitted text')]);
   });

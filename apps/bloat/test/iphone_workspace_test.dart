@@ -6,6 +6,7 @@ import 'package:bloat/app/mobile_shell.dart';
 import 'package:bloat/app/mobile_side_navigation.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/models.dart';
+import 'package:bloat/features/composer/send_button.dart';
 import 'package:bloat/core/mobile_push.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:flutter/services.dart';
@@ -310,6 +311,53 @@ void main() {
       isFalse,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  phoneTest('send is a circle at the end of the field, beside the last line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(BloatApp(initialBackend: ThreadedPreviewBackend()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+    final bar = find.byKey(const ValueKey('composer-glass'));
+    final input = find.descendant(of: bar, matching: find.byType(EditableText));
+    final send = find.byKey(const ValueKey('send-message'));
+    Rect circle() => tester.getRect(
+      find.descendant(of: send, matching: find.byType(DecoratedBox)).last,
+    );
+    expect(send, findsNothing);
+    await tester.enterText(input, 'Hi');
+    await tester.pumpAndSettle();
+    expect(tester.widget(send), isA<ComposerSendButton>());
+    expect(find.bySemanticsLabel('Send message'), findsOneWidget);
+    // A single line keeps the field one touch target tall. The send button
+    // fills that target with a smaller circle, concentric with the field's
+    // rounded end.
+    const line = ComposerSendButton.extent;
+    var field = tester.getRect(bar);
+    expect(field.height, line);
+    expect(tester.getSize(send), const Size.square(line));
+    expect(circle().size, const Size.square(ComposerSendButton.diameter));
+    expect(field.right - circle().center.dx, closeTo(line / 2, .5));
+    expect(circle().center.dy, closeTo(field.center.dy, .5));
+    // As the message grows, the controls stay beside its last line.
+    await tester.enterText(
+      input,
+      List.filled(12, 'A longer message').join(' '),
+    );
+    await tester.pumpAndSettle();
+    field = tester.getRect(bar);
+    expect(field.height, greaterThan(line * 2));
+    expect(field.bottom - circle().center.dy, closeTo(line / 2, .5));
+    expect(field.right - circle().center.dx, closeTo(line / 2, .5));
+    for (final control in ['composer-format', 'composer-stickers']) {
+      expect(
+        tester.getCenter(find.byKey(ValueKey(control))).dy,
+        closeTo(circle().center.dy, .5),
+        reason: control,
+      );
+    }
   });
 
   phoneTest('the latest-messages control is a round glass button', (

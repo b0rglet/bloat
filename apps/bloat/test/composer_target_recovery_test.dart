@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:bloat/app/glass_widgets.dart';
+import 'package:bloat/features/composer/send_button.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/chat_controller.dart';
@@ -160,7 +160,7 @@ void main() {
         await _showComposer(tester, reopened);
         await tester.pumpAndSettle();
         expect(find.text('Load original'), findsOneWidget);
-        expect(tester.widget<BloatIconButton>(send).onPressed, isNull);
+        expect(tester.widget<ComposerSendButton>(send).onPressed, isNull);
         expect(
           tester.widget<BloatTextField>(input).controller!.text,
           'Unfinished text',
@@ -179,7 +179,7 @@ void main() {
           tester.widget<BloatTextField>(input).controller!.text,
           'Unfinished text',
         );
-        expect(tester.widget<BloatIconButton>(send).onPressed, isNotNull);
+        expect(tester.widget<ComposerSendButton>(send).onPressed, isNotNull);
         await tester.tap(send);
         await tester.pumpAndSettle();
         expect(view.calls, [(edit ? 'edit' : 'reply', 'fresh:target')]);

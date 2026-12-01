@@ -24,6 +24,7 @@ import 'mention_query.dart';
 import 'poll_dialog.dart';
 import 'expression_picker.dart';
 import 'markdown_editing.dart';
+import 'send_button.dart';
 import '../../platform/desktop_services.dart';
 import '../../platform/desktop_shortcuts.dart';
 import '../../platform/mobile_platform.dart';
@@ -879,23 +880,27 @@ class _MessageComposerState extends State<MessageComposer> {
         focused: _focus.hasFocus,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: touch ? 44 : 0),
+          // Controls stay beside the last line as the message grows. On
+          // touch each is centered in a band as tall as a single-line field.
           child: Row(
-            crossAxisAlignment: touch
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              format,
+              if (touch)
+                SizedBox(height: 44, child: Center(child: format))
+              else
+                format,
               if (!touch && attach != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
                   child: attach,
                 ),
-              Padding(
-                padding: touch
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.only(bottom: 2),
-                child: expressions,
-              ),
+              if (touch)
+                SizedBox(height: 44, child: Center(child: expressions))
+              else
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: expressions,
+                ),
               ...controls,
             ],
           ),
@@ -1237,7 +1242,8 @@ class _MessageComposerState extends State<MessageComposer> {
                             : widget.threadRootId == null
                             ? 'Message ${widget.room.name}'
                             : 'Reply in thread',
-                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        // A single line fills the touch field's 44 pt height.
+                        padding: EdgeInsets.symmetric(vertical: touch ? 12 : 7),
                         chrome: false,
                         style: inputStyle,
                         placeholderStyle: touch
@@ -1248,44 +1254,48 @@ class _MessageComposerState extends State<MessageComposer> {
                   ),
                 ),
               ),
-              if (!touch || _hasContent || _sending)
+              if (touch && (_hasContent || _sending))
+                ComposerSendButton(
+                  key: const ValueKey('send-message'),
+                  label: _composition?.kind == CompositionKind.edit
+                      ? 'Save edit'
+                      : _hasFiles
+                      ? 'Send attachments and caption'
+                      : 'Send message',
+                  edit: _composition?.kind == CompositionKind.edit,
+                  busy: _sending,
+                  onPressed:
+                      blocked || _sending || _invalidTarget || !_hasContent
+                      ? null
+                      : _send,
+                )
+              else if (!touch)
                 Padding(
-                  padding: touch
-                      ? EdgeInsets.zero
-                      : const EdgeInsets.only(bottom: 2),
-                  child: ConstrainedBox(
-                    constraints: touch
-                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
-                        : const BoxConstraints(),
-                    child: BloatIconButton.filled(
-                      key: const ValueKey('send-message'),
-                      borderRadius: touch ? BorderRadius.circular(22) : null,
-                      tooltip: _composition?.kind == CompositionKind.edit
-                          ? 'Save edit'
-                          : _hasFiles
-                          ? 'Send attachments and caption'
-                          : touch
-                          ? 'Send message'
-                          : theme.preferences.sendKey == SendKey.enter
-                          ? 'Send message (Enter)'
-                          : 'Send message (${desktopShortcutLabel('Enter')})',
-                      onPressed:
-                          blocked || _sending || _invalidTarget || !_hasContent
-                          ? null
-                          : _send,
-
-                      icon: _sending
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: BloatActivityIndicator(),
-                            )
-                          : Icon(
-                              _composition?.kind == CompositionKind.edit
-                                  ? CupertinoIcons.checkmark
-                                  : CupertinoIcons.arrow_up,
-                              size: 17,
-                            ),
-                    ),
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: BloatIconButton.filled(
+                    key: const ValueKey('send-message'),
+                    tooltip: _composition?.kind == CompositionKind.edit
+                        ? 'Save edit'
+                        : _hasFiles
+                        ? 'Send attachments and caption'
+                        : theme.preferences.sendKey == SendKey.enter
+                        ? 'Send message (Enter)'
+                        : 'Send message (${desktopShortcutLabel('Enter')})',
+                    onPressed:
+                        blocked || _sending || _invalidTarget || !_hasContent
+                        ? null
+                        : _send,
+                    icon: _sending
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: BloatActivityIndicator(),
+                          )
+                        : Icon(
+                            _composition?.kind == CompositionKind.edit
+                                ? CupertinoIcons.checkmark
+                                : CupertinoIcons.arrow_up,
+                            size: 17,
+                          ),
                   ),
                 ),
             ],
