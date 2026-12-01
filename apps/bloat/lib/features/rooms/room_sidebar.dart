@@ -129,6 +129,14 @@ class _RoomSidebarState extends State<RoomSidebar> {
 
   final _favouritePending = <(ChatController, String)>{};
 
+  void _toggleUnread() {
+    if (_filter == RoomListFilter.unread) {
+      setState(() => _filter = RoomListFilter.all);
+    } else {
+      _showUnread();
+    }
+  }
+
   void _showUnread() {
     final navigation = widget.navigation;
     if (navigation != null) {
@@ -155,27 +163,50 @@ class _RoomSidebarState extends State<RoomSidebar> {
       0,
       (count, room) => count + room.unreadThreadCount,
     );
-    if (unread == 0 && threadCount == 0) return title;
-    final label =
-        'Show $unread unread ${unread == 1 ? 'conversation' : 'conversations'} across all spaces';
+    // The unread bubble toggles the Unread filter. While the filter is on it
+    // stays visible, even at zero, so the way back is always one click.
+    final filtering = _filter == RoomListFilter.unread;
+    if (unread == 0 && threadCount == 0 && !filtering) return title;
+    final conversations = unread == 1 ? 'conversation' : 'conversations';
     return Wrap(
       spacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         title,
-        if (unread > 0)
+        if (unread > 0 || filtering)
           GlassTooltip(
-            message: label,
-            child: GlassButton(
-              key: const ValueKey('show-unread-conversations'),
-              semanticLabel: label,
-              size: GlassControlSize.small,
-              style: GlassButtonStyle.tinted,
-              padding: const EdgeInsets.symmetric(horizontal: 5),
-              onPressed: _showUnread,
-              child: Text(
-                '$unread unread',
-                style: const TextStyle(fontSize: 11),
+            message: filtering
+                ? 'Show all conversations'
+                : 'Show $unread unread $conversations across all spaces',
+            child: Semantics(
+              toggled: filtering,
+              child: GlassButton(
+                key: const ValueKey('show-unread-conversations'),
+                semanticLabel: filtering
+                    ? 'Showing $unread unread $conversations. Show all conversations'
+                    : 'Show $unread unread $conversations across all spaces',
+                size: GlassControlSize.small,
+                style: filtering
+                    ? GlassButtonStyle.filled
+                    : GlassButtonStyle.tinted,
+                shadow: false,
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                onPressed: _toggleUnread,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '$unread unread',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    if (filtering) ...[
+                      const SizedBox(width: 3),
+                      const BloatSymbolIcon(BloatSymbol.close, size: 9),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),

@@ -217,8 +217,10 @@ void main() {
       expect(marker, findsNothing);
       final reply = find.byKey(const ValueKey('two'));
       final replyMarker = find.byKey(const ValueKey('read-receipts-two'));
+      // Her read position is on her reply, and the reply still shows her
+      // avatar beside her name: one in the marker, one in the name column.
       expect(aliceAvatarIn(replyMarker), findsOneWidget);
-      expect(aliceAvatarIn(reply), findsOneWidget);
+      expect(aliceAvatarIn(reply), findsNWidgets(2));
       expect(
         find.descendant(of: reply, matching: find.text('Alice')),
         findsOneWidget,
@@ -232,7 +234,7 @@ void main() {
         findsOneWidget,
       );
       expect(aliceAvatarIn(replyMarker), findsOneWidget);
-      expect(aliceAvatarIn(reply), findsOneWidget);
+      expect(aliceAvatarIn(reply), findsNWidgets(2));
       await tester.binding.setSurfaceSize(null);
       // Once she reads further the receipt moves and her reply retains its sender avatar.
       update('three', [readers.last]);

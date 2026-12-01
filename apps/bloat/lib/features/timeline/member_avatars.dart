@@ -165,8 +165,8 @@ class MessageReaders extends StatelessWidget {
   Widget build(BuildContext context) {
     final readers = message.readers, total = message.readerTotal;
     final shown = visible(readers.length, compact);
-    // The author's portrait is in the receipt gutter on this row. Keep it
-    // visible even when other readers overflow into the details list.
+    // The author's read position is on their own message. Keep it visible
+    // even when other readers overflow into the details list.
     final author = senderReceipt;
     final visibleReaders =
         author == null || readers.first.userId == author.userId

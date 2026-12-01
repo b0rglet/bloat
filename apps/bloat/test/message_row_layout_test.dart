@@ -100,10 +100,31 @@ void main() {
             find.byKey(const ValueKey('message-body-second')),
           );
           expect(bodyA.shift(-first.topLeft), bodyB.shift(-second.topLeft));
-          expect(
-            find.byKey(const ValueKey('read-receipts-\$second')),
-            findsOneWidget,
-          );
+          final marker = find.byKey(const ValueKey('read-receipts-\$second'));
+          expect(marker, findsOneWidget);
+          // The read marker sits at the bottom right of the message, level
+          // with the last line, the attachment, or the quote in a reply.
+          final lastContent = scenario == 'reply'
+              ? tester.getRect(find.byKey(const ValueKey('reply-group-second')))
+              : scenario == 'attachment'
+              ? tester.getRect(
+                  find.ancestor(
+                    of: find.descendant(
+                      of: decorated,
+                      matching: find.text('Attachment preview'),
+                    ),
+                    matching: find.byWidgetPredicate(
+                      (widget) => widget is SizedBox && widget.height == 70,
+                    ),
+                  ),
+                )
+              : bodyB;
+          final markerRect = tester.getRect(marker);
+          expect(markerRect.bottom, moreOrLessEquals(lastContent.bottom));
+          expect(markerRect.left, greaterThan(bodyB.right));
+          if (scenario != 'plain') {
+            expect(markerRect.top, greaterThan(bodyB.top + 18));
+          }
           expect(tester.takeException(), isNull);
         }
       },

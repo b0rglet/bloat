@@ -148,10 +148,13 @@ void main() {
       expect(text, contains('head 4'));
       expect(text, contains('r29 c4'));
       expect(text, isNot(contains('Additional formatting omitted')));
+      // The first 32 cells are chips; the rest stay text in the code font.
+      expect(find.byType(MessageInlineCode), findsNWidgets(32));
       expect(
-        spans(paragraph(tester).text)
-            .where((s) => s.style?.fontFamily == 'monospace' && s.text != null),
-        hasLength(150),
+        spans(paragraph(tester).text).where(
+          (s) => s.style?.fontFamily == bloatMonospaceFamily && s.text != null,
+        ),
+        hasLength(150 - 32),
       );
     },
   );
@@ -183,7 +186,11 @@ void main() {
         expect(paragraph(tester).text.toPlainText(), body);
       }
       await showMessage(tester, html: '<code>////</code><br>example');
-      expect(paragraph(tester).text.toPlainText(), '////\nexample');
+      expect(
+        tester.widget<MessageInlineCode>(find.byType(MessageInlineCode)).code,
+        '////',
+      );
+      expect(paragraph(tester).text.toPlainText(), '￼\nexample');
       await showMessage(tester, html: '<pre><code>////\nexample</code></pre>');
       expect(
         tester.widget<MessageCodeBlock>(find.byType(MessageCodeBlock)).code,

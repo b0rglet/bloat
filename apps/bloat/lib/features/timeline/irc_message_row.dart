@@ -292,18 +292,18 @@ class MessageRow extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                       ],
-                      if (senderReceipt == null) ...[
-                        IgnoreBaseline(
-                          child: MemberAvatar(
-                            user: message.senderId,
-                            name: message.senderName,
-                            room: roomId,
-                            avatar: message.senderAvatar,
-                            directory: members,
-                          ),
+                      // The sender's avatar always identifies the row; the
+                      // receipt marker on the right only shows read position.
+                      IgnoreBaseline(
+                        child: MemberAvatar(
+                          user: message.senderId,
+                          name: message.senderName,
+                          room: roomId,
+                          avatar: message.senderAvatar,
+                          directory: members,
                         ),
-                        const SizedBox(width: 4),
-                      ],
+                      ),
+                      const SizedBox(width: 4),
                       Flexible(
                         child: GlassTooltip(
                           message: '${message.senderName}\n${message.senderId}',
@@ -519,9 +519,10 @@ class MessageRow extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Read position sits at the bottom right of the message.
                   if (message.readers.isNotEmpty)
                     Positioned(
-                      top: 0,
+                      bottom: 0,
                       right: 20,
                       child: IgnoreBaseline(
                         child: MessageReaders(

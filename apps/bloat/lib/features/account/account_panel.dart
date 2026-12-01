@@ -349,8 +349,9 @@ class _AccountContentState extends State<AccountContent> {
                   const SizedBox(height: 20),
                   BloatSelectableText(
                     key,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
+                    style: TextStyle(
+                      fontFamily: bloatMonospaceFamily,
+                      fontFamilyFallback: bloatMonospaceFallback,
                       fontSize: 17,
                     ),
                   ),
@@ -1073,7 +1074,11 @@ class _VerificationDialogState extends State<VerificationDialog> {
               const SizedBox(height: 24),
               BloatSelectableText(
                 _state.decimals.join('   '),
-                style: const TextStyle(fontSize: 24, fontFamily: 'monospace'),
+                style: TextStyle(
+                  fontSize: 24,
+                  fontFamily: bloatMonospaceFamily,
+                  fontFamilyFallback: bloatMonospaceFallback,
+                ),
               ),
             ],
             if (!_streamFailed &&

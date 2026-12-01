@@ -1,7 +1,19 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:glass/glass.dart';
 
 import '../core/appearance.dart';
+
+/// A monospace family the platform has. Flutter hands family names to the
+/// platform as they are, and the generic "monospace" is only an alias on
+/// Android and Linux, so name a real font elsewhere.
+String get bloatMonospaceFamily => switch (defaultTargetPlatform) {
+  TargetPlatform.macOS || TargetPlatform.iOS => 'Menlo',
+  TargetPlatform.windows => 'Consolas',
+  TargetPlatform.android => 'monospace',
+  _ => 'DejaVu Sans Mono',
+};
+const bloatMonospaceFallback = ['monospace'];
 
 @immutable
 class ChatColors {
