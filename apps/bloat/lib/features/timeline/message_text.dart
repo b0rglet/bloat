@@ -1,6 +1,14 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
     show
+        BoxParentData,
+        ClipRectLayer,
+        LayerHandle,
+        PaintingContext,
+        RenderShiftedBox,
         Selectable,
         SelectedContent,
         SelectedContentRange,
@@ -118,7 +126,9 @@ class _MessageTextState extends State<MessageText> {
   int _nodes = 0, _linkCount = 0, _codeBlocks = 0, _inlineCode = 0;
   bool _truncated = false;
   Uri? _previewTarget;
-  final _selection = _MessageSelectionDelegate();
+  late final _selection = _MessageSelectionDelegate(
+    () => mounted ? context.findRenderObject() : null,
+  );
   _CopyRegistrar? _copyRegistrar;
   Set<String> _appended = {};
   late final _markers = _MarkerRegistrar(_selection);
@@ -726,7 +736,7 @@ class _MessageTextState extends State<MessageText> {
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _layout(spans),
+              children: _layout(spans, _MarkerWidths(context, widget.style)),
             ),
           ),
         ),
@@ -749,7 +759,7 @@ class _MessageTextState extends State<MessageText> {
   /// Lays out a body with lists or code blocks a block at a time. A list item
   /// hangs its marker in front of text that wraps under itself, and the
   /// item's other lines and nested lists start at that text.
-  List<Widget> _layout(List<InlineSpan> spans) {
+  List<Widget> _layout(List<InlineSpan> spans, _MarkerWidths widths) {
     final blocks = <Widget>[];
     var prose = <InlineSpan>[];
     // The markers of the items around the current block, the marker it
@@ -777,7 +787,7 @@ class _MessageTextState extends State<MessageText> {
           ),
           style: widget.style,
         );
-        blocks.add(_block(indent, marker, text));
+        blocks.add(_block(widths, indent, marker, text));
         afterCode = false;
       }
       prose = [];
@@ -788,7 +798,7 @@ class _MessageTextState extends State<MessageText> {
       switch (span) {
         case _CodeBlockSpan():
           flush();
-          blocks.add(_block(span.indent, null, span.child, code: true));
+          blocks.add(_block(widths, span.indent, null, span.child));
           indent = span.indent;
           afterCode = true;
         case _ListMarker():
@@ -838,34 +848,44 @@ class _MessageTextState extends State<MessageText> {
   /// Markers take at most half the width, so deep or widely numbered lists
   /// leave room for their text. Past that, deeper items stop indenting: the
   /// unpainted room of their outer items is cut from the start.
+  ///
+  /// The room is measured, not laid out: a list of many items would
+  /// otherwise lay out hidden copies of its markers for every item.
   Widget _block(
+    _MarkerWidths widths,
     List<_ListMarker> indent,
     _ListMarker? marker,
-    Widget body, {
-    bool code = false,
-  }) {
+    Widget body,
+  ) {
     if (indent.isEmpty && marker == null) return body;
-    return LayoutBuilder(
-      builder: (context, constraints) => Row(
-        crossAxisAlignment: code
-            ? CrossAxisAlignment.start
-            : CrossAxisAlignment.baseline,
+    var room = 0.0;
+    for (final outer in indent) {
+      room += widths.room(outer);
+    }
+    if (marker == null) return _Indent(room: room, child: body);
+    final hang = widths.room(marker);
+    return _Indent(
+      room: room + hang,
+      hang: hang,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
-            child: UnconstrainedBox(
-              alignment: AlignmentDirectional.centerEnd,
-              clipBehavior: Clip.hardEdge,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  if (indent.isNotEmpty) _MarkerSpace(indent, widget.style),
-                  if (marker != null)
-                    _HangingMarker(marker, widget.style, _markers),
-                ],
+          // Aligned as a box: aligned text would let the marker's trailing
+          // space hang past the end of its room.
+          SizedBox(
+            width: hang,
+            child: Align(
+              alignment: AlignmentDirectional.topEnd,
+              heightFactor: 1,
+              child: SelectionRegistrarScope(
+                registrar: _markers,
+                child: Text.rich(
+                  marker,
+                  style: widget.style,
+                  maxLines: 1,
+                  softWrap: false,
+                ),
               ),
             ),
           ),
@@ -1173,50 +1193,222 @@ class _ListMarker extends TextSpan {
   final String room;
 }
 
-/// Unpainted room as wide as the room of list markers. Selection and copies
-/// leave it out.
-class _MarkerSpace extends StatelessWidget {
-  const _MarkerSpace(this.markers, this.style);
-  final List<_ListMarker> markers;
-  final TextStyle style;
+/// Measures list markers as a message's [Text.rich] lays them out, without
+/// laying out a paragraph for each. Widths are shared by every message until
+/// the fonts change.
+class _MarkerWidths {
+  _MarkerWidths(BuildContext context, TextStyle style)
+    : _style = _resolved(context, style),
+      _direction = Directionality.of(context),
+      _scaler = MediaQuery.textScalerOf(context),
+      _locale = Localizations.maybeLocaleOf(context),
+      _basis = DefaultTextStyle.of(context).textWidthBasis;
 
-  @override
-  Widget build(BuildContext context) => SelectionContainer.disabled(
-    child: Opacity(
-      opacity: 0,
-      child: Text.rich(
-        TextSpan(
-          children: [
-            for (final marker in markers)
-              TextSpan(text: marker.room, style: marker.style),
-          ],
-        ),
-        style: style,
-        maxLines: 1,
-        softWrap: false,
+  final TextStyle _style;
+  final TextDirection _direction;
+  final TextScaler _scaler;
+  final Locale? _locale;
+  final TextWidthBasis _basis;
+
+  /// The style [Text] gives a paragraph. Text spacing overrides apply to the
+  /// paragraph's own style, not to a marker's.
+  static TextStyle _resolved(BuildContext context, TextStyle style) {
+    var resolved = style.inherit
+        ? DefaultTextStyle.of(context).style.merge(style)
+        : style;
+    if (MediaQuery.boldTextOf(context)) {
+      resolved = resolved.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    final letterSpacing = MediaQuery.maybeLetterSpacingOverrideOf(context);
+    final wordSpacing = MediaQuery.maybeWordSpacingOverrideOf(context);
+    if (letterSpacing != null || wordSpacing != null) {
+      resolved = resolved.merge(
+        TextStyle(letterSpacing: letterSpacing, wordSpacing: wordSpacing),
+      );
+    }
+    return resolved;
+  }
+
+  static final _widths = <Object, double>{};
+  static var _watchingFonts = false;
+
+  double _width(String text, TextStyle? style) {
+    final key = (text, style, _style, _direction, _scaler, _locale, _basis);
+    final known = _widths[key];
+    if (known != null) return known;
+    if (!_watchingFonts) {
+      _watchingFonts = true;
+      PaintingBinding.instance.systemFonts.addListener(_widths.clear);
+    }
+    if (_widths.length >= 256) _widths.clear();
+    final painter = TextPainter(
+      text: TextSpan(
+        style: _style,
+        children: [TextSpan(text: text, style: style)],
       ),
-    ),
-  );
+      textDirection: _direction,
+      textScaler: _scaler,
+      locale: _locale,
+      maxLines: 1,
+      textWidthBasis: _basis,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return _widths[key] = width;
+  }
+
+  /// The room of [marker]: as wide as the widest marker of its list, or the
+  /// marker itself if that is wider.
+  double room(_ListMarker marker) {
+    final room = _width(marker.room, marker.style);
+    final text = marker.text!;
+    return text == marker.room
+        ? room
+        : math.max(room, _width(text, marker.style));
+  }
 }
 
-/// A list item's marker at the end of its room, in front of the item's text.
-class _HangingMarker extends StatelessWidget {
-  const _HangingMarker(this.marker, this.style, this.registrar);
-  final _ListMarker marker;
-  final TextStyle style;
-  final SelectionRegistrar registrar;
+/// Lays out [child] after [room] at its start, taking at most half the
+/// width: past that, the start of the room is cut. The first [hang] of the
+/// child, its marker, hangs into the room.
+class _Indent extends SingleChildRenderObjectWidget {
+  const _Indent({required this.room, this.hang = 0, required super.child});
+  final double room, hang;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    alignment: AlignmentDirectional.topEnd,
-    children: [
-      _MarkerSpace([marker], style),
-      SelectionRegistrarScope(
-        registrar: registrar,
-        child: Text.rich(marker, style: style, maxLines: 1, softWrap: false),
-      ),
-    ],
+  _RenderIndent createRenderObject(BuildContext context) =>
+      _RenderIndent(room, hang, Directionality.of(context));
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderIndent renderObject) {
+    renderObject
+      ..room = room
+      ..hang = hang
+      ..textDirection = Directionality.of(context);
+  }
+}
+
+class _RenderIndent extends RenderShiftedBox {
+  _RenderIndent(this._room, this._hang, this._textDirection) : super(null);
+
+  double get room => _room;
+  double _room;
+  set room(double value) {
+    if (value == _room) return;
+    _room = value;
+    markNeedsLayout();
+  }
+
+  double get hang => _hang;
+  double _hang;
+  set hang(double value) {
+    if (value == _hang) return;
+    _hang = value;
+    markNeedsLayout();
+  }
+
+  TextDirection get textDirection => _textDirection;
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (value == _textDirection) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  /// Where the child starts from the start edge. It is negative where the
+  /// child's marker is cut.
+  double _start(double maxWidth) => math.min(_room, maxWidth / 2) - _hang;
+
+  BoxConstraints _childConstraints(BoxConstraints constraints) {
+    final start = _start(constraints.maxWidth);
+    return BoxConstraints(
+      minWidth: math.max(0, constraints.minWidth - start),
+      maxWidth: constraints.maxWidth - start,
+      minHeight: constraints.minHeight,
+      maxHeight: constraints.maxHeight,
+    );
+  }
+
+  Size _size(BoxConstraints constraints, Size child) => constraints.constrain(
+    Size(_start(constraints.maxWidth) + child.width, child.height),
   );
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _room - _hang + (child?.getMinIntrinsicWidth(height) ?? 0);
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _room - _hang + (child?.getMaxIntrinsicWidth(height) ?? 0);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      child?.getMinIntrinsicHeight(math.max(0, width - _start(width))) ?? 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      child?.getMaxIntrinsicHeight(math.max(0, width - _start(width))) ?? 0;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final child = this.child;
+    return _size(
+      constraints,
+      child?.getDryLayout(_childConstraints(constraints)) ?? Size.zero,
+    );
+  }
+
+  @override
+  double? computeDryBaseline(
+    BoxConstraints constraints,
+    TextBaseline baseline,
+  ) => child?.getDryBaseline(_childConstraints(constraints), baseline);
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = _size(constraints, Size.zero);
+      return;
+    }
+    child.layout(_childConstraints(constraints), parentUsesSize: true);
+    size = _size(constraints, child.size);
+    final start = _start(constraints.maxWidth);
+    (child.parentData! as BoxParentData).offset = Offset(
+      _textDirection == TextDirection.ltr
+          ? start
+          : size.width - start - child.size.width,
+      0,
+    );
+  }
+
+  final _clip = LayerHandle<ClipRectLayer>();
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null || _start(constraints.maxWidth) >= 0) {
+      _clip.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    _clip.layer = context.pushClipRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      super.paint,
+      oldLayer: _clip.layer,
+    );
+  }
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) =>
+      _start(constraints.maxWidth) < 0 ? Offset.zero & size : null;
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
+  }
 }
 
 /// Registers list markers with the message's selection, which runs each
@@ -1239,8 +1431,59 @@ class _MarkerRegistrar implements SelectionRegistrar {
 }
 
 class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {
+  _MessageSelectionDelegate(this._message);
+
+  /// The message's render object, an ancestor of every block in it.
+  final RenderObject? Function() _message;
+
   /// List markers, which run on into the item's text after them.
   final markers = <Selectable>{};
+
+  /// Screen order, as Flutter's default, but measured from the message
+  /// rather than the window. The default walks from each block to the root
+  /// for every comparison, which is costly deep in the timeline and runs for
+  /// every block a message registers. The whole message moves together, so
+  /// the order is the same.
+  @override
+  Comparator<Selectable> get compareOrder => (a, b) {
+    final message = _message();
+    Rect box(Selectable selectable) {
+      final boxes = selectable.boundingBoxes;
+      var result = boxes.first;
+      for (var index = 1; index < boxes.length; index++) {
+        result = result.expandToInclude(boxes[index]);
+      }
+      return MatrixUtils.transformRect(
+        selectable.getTransformTo(message),
+        result,
+      );
+    }
+
+    final first = box(a), second = box(b);
+    // Flutter's threshold for blocks that share a line.
+    const shared = 3.0;
+    if (!((first.top - second.top < shared &&
+            first.bottom - second.bottom > -shared) ||
+        (second.top - first.top < shared &&
+            second.bottom - first.bottom > -shared))) {
+      if ((first.top - second.top).abs() > shared) {
+        return first.top > second.top ? 1 : -1;
+      }
+      return first.bottom > second.bottom ? 1 : -1;
+    }
+    if (first.left - second.left < precisionErrorTolerance &&
+        first.right - second.right > -precisionErrorTolerance) {
+      return -1;
+    }
+    if (second.left - first.left < precisionErrorTolerance &&
+        second.right - first.right > -precisionErrorTolerance) {
+      return 1;
+    }
+    if ((first.left - second.left).abs() > precisionErrorTolerance) {
+      return first.left > second.left ? 1 : -1;
+    }
+    return first.right > second.right ? 1 : -1;
+  };
 
   /// Paragraphs and code blocks copy on lines of their own. A block after a
   /// blank line starts with its own newline.

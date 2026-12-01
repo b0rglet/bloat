@@ -69,19 +69,18 @@ List<(RenderParagraph, bool)> shownParagraphs(WidgetTester tester) {
             matching: find.byType(RichText),
           )
           .evaluate()) {
-    var hidden = false, marker = false;
+    var hidden = false;
     element.visitAncestorElements((ancestor) {
       final widget = ancestor.widget;
       if (widget is MessageText) return false;
-      if (widget is RichText ||
-          widget is MessageCodeBlock ||
-          widget is Opacity && widget.opacity == 0) {
+      if (widget is RichText || widget is MessageCodeBlock) {
         hidden = true;
         return false;
       }
-      if (widget is Stack) marker = true;
       return true;
     });
+    // A list marker is the one paragraph that never wraps.
+    final marker = !(element.widget as RichText).softWrap;
     if (!hidden) result.add((element.renderObject! as RenderParagraph, marker));
   }
   return result;
@@ -1089,6 +1088,25 @@ void main() {
       expect(x('then') - x('Run'), 0, reason: reason);
       expect(x('2.') - x('1.'), 0, reason: reason);
     }
+  });
+
+  testWidgets('a list item lays out only its marker and its text', (
+    tester,
+  ) async {
+    // Each paragraph costs a layout. The room before an item is measured,
+    // not laid out as hidden copies of the markers.
+    await showMessage(
+      tester,
+      html: '<ol><li>one</li><li>two<ul><li>three</li></ul></li></ol>',
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MessageText),
+        matching: find.byType(RichText),
+      ),
+      findsNWidgets(6),
+    );
+    expect(shownText(tester), '1. one\n2. two\n• three');
   });
 
   testWidgets('deep or widely numbered lists leave room for their text', (
