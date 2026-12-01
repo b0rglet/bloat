@@ -51,7 +51,7 @@ void main() {
             child: MobileShell(
               controller: controller,
               navigation: nav,
-              onSettings: (_, _) {},
+              onSettings: (_, _, [_]) {},
               onAddAccount: () {},
               onLogout: () async {},
             ),
@@ -182,7 +182,7 @@ void main() {
           home: DuoLayoutScope(
             source: geometry,
             child: MobileShell(
-              onSettings: (_, _) {},
+              onSettings: (_, _, [_]) {},
               controller: controller,
               navigation: nav,
               onAddAccount: () {},

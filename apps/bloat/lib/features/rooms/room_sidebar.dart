@@ -28,6 +28,7 @@ import '../../core/room_list_filter.dart';
 import '../../platform/desktop_shortcuts.dart';
 import 'room_discovery_dialog.dart';
 import 'room_highlights_dialog.dart';
+import '../account/verification_requests.dart';
 import '../threads/unread_threads_dialog.dart';
 
 class RoomSidebar extends StatefulWidget {
@@ -91,6 +92,41 @@ class _RoomSidebarState extends State<RoomSidebar> {
       ? (rows.toList()..sort((a, b) => compareRecentActivity(room(a), room(b))))
       : favouritesFirst(rows, isFavourite: (row) => room(row).favourite);
   RoomListFilter _filter = RoomListFilter.all;
+
+  /// One button per signed-in account with pending verification requests,
+  /// each opening that account's settings.
+  Widget _verificationRequests() {
+    Widget requests() => VerificationRequests(
+      accounts: verificationAccounts(widget.navigation, widget.controller),
+      builder: (context, prompts) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final prompt in prompts)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: BloatTextButton(
+                key: ValueKey('verification-requests-${prompt.accountId}'),
+                onPressed:
+                    prompt.accountId.isNotEmpty &&
+                        widget.onAccountAction != null
+                    ? () =>
+                          widget.onAccountAction!(prompt.accountId, 'settings')
+                    : widget.onAccountSettings,
+                child: Text(prompt.label),
+              ),
+            ),
+        ],
+      ),
+    );
+    final navigation = widget.navigation;
+    return navigation == null
+        ? requests()
+        : ListenableBuilder(
+            listenable: navigation,
+            builder: (_, _) => requests(),
+          );
+  }
+
   final _favouritePending = <(ChatController, String)>{};
 
   void _showUnread() {
@@ -1421,20 +1457,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                 ],
               ),
             ),
-            ValueListenableBuilder(
-              valueListenable: widget.controller.verificationOffers,
-              builder: (context, offers, _) => offers.isEmpty
-                  ? const SizedBox.shrink()
-                  : Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: BloatTextButton(
-                        onPressed: widget.onAccountSettings,
-                        child: Text(
-                          'Review verification requests (${offers.length})',
-                        ),
-                      ),
-                    ),
-            ),
+            _verificationRequests(),
             Expanded(
               child: widget.navigation?.multiple == true
                   ? _multiAccountList()

@@ -690,6 +690,8 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _settingsMenu.attach(_requestSettings);
     _notificationRouter = NotificationRouter(
       desktop: widget.desktopServices,
+      openVerificationRequests: (id) =>
+          _requestSettings(section: SettingsSection.accounts, accountId: id),
       activateAccount: (id) async {
         if (_exitPending || !_accounts.containsKey(id)) return false;
         _notificationNavigation = true;
@@ -1931,10 +1933,12 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
               : _controller != null
               ? mobilePlatform
                     ? MobileShell(
-                        onSettings: (section, select) => _requestSettings(
-                          section: section,
-                          onMobileDestination: select,
-                        ),
+                        onSettings: (section, select, [accountId]) =>
+                            _requestSettings(
+                              section: section,
+                              accountId: accountId,
+                              onMobileDestination: select,
+                            ),
                         push: _pushAccounts[_activeId],
                         reveal: _revealedPush == currentNavigation
                             ? _mobileReveal

@@ -704,6 +704,18 @@ void main() {
     expect(posts.single['configuration'], 2);
     expect(posts.single['title'], 'Bloat');
     expect(posts.single['body'], 'New message');
+    // A card without message content names its kind instead.
+    await desktop.invoke<bool>('deliver', {
+      'account': 'account',
+      'room': 'verification-requests',
+      'event': 'flow',
+      'title': 'Verification request',
+      'body': 'A verification request is waiting.',
+      'genericBody': 'Verification request',
+      'noisy': true,
+    });
+    expect(posts.last['title'], 'Bloat');
+    expect(posts.last['body'], 'Verification request');
     await desktop.invoke<void>('disposeNative');
   });
 }

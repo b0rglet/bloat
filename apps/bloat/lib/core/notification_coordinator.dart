@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -31,9 +32,33 @@ class NotificationCoordinator {
   NotificationCoordinator(
     this.controller, {
     this.desktop = const DesktopServices(),
+    this.onVerificationRequests,
+    this.windowFocused,
   });
   final ChatController controller;
   final DesktopServices desktop;
+
+  /// Opens this account's pending verification requests, from a click on
+  /// their card.
+  final VoidCallback? onVerificationRequests;
+
+  /// Whether a Bloat window has focus. Without it, this account's own focus
+  /// is used, which is false whenever another account is active.
+  final bool Function()? windowFocused;
+
+  /// The routing target of the verification request card, which no room ID
+  /// can equal: room IDs start with `!`.
+  static const verificationTarget = 'verification-requests';
+
+  /// Prefixes the card's marker. Request IDs restart with each process, and
+  /// macOS and Windows remember posted markers across launches, so a later
+  /// request reusing an ID would otherwise never be shown.
+  static final _run = [for (var i = 0; i < 8; i++) Random.secure().nextInt(256)]
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+
+  /// Pending request IDs, null until notifications are ready.
+  Set<String>? _offers;
   final status = ValueNotifier(const DesktopStatus());
   final notice = ValueNotifier<String?>(null);
   final _seen = <String>{};
@@ -103,6 +128,7 @@ class NotificationCoordinator {
     _paneChanged();
     controller.conversationObscured.addListener(_viewChanged);
     controller.reads.addListener(_readsChanged);
+    controller.verificationOffers.addListener(_offersChanged);
     _messages = source!.watchNotifications().listen(
       _incoming,
       onError: (Object _) {
@@ -191,6 +217,7 @@ class NotificationCoordinator {
     _viewChanged();
     _readsChanged();
     _roomsChanged();
+    _offersChanged();
     if (_startupOpensPending) {
       await _takeOpens(
         navigation: _startupOpenNavigation,
@@ -415,6 +442,63 @@ class NotificationCoordinator {
     }
   }
 
+  /// Posts one card per account when a verification request arrives while
+  /// no Bloat window is focused; focused, the sidebar shows it. A newer
+  /// request replaces the card, and it is withdrawn once none is pending. It
+  /// never names the requester or a device (with several accounts and
+  /// previews on, the router adds this account's ID to the title, as for
+  /// messages), and with previews off it says only "Verification request".
+  /// It is posted under the mentions-only setting too, as the request is
+  /// addressed to this account.
+  void _offersChanged() {
+    if (_disposed || !_ready || source == null) return;
+    final offers = {
+      for (final offer in controller.verificationOffers.value) offer.id,
+    };
+    final previous = _offers;
+    _offers = offers;
+    if (offers.isEmpty) {
+      // The first check also withdraws a card left by an earlier run.
+      if (previous == null || previous.isNotEmpty) {
+        unawaited(
+          desktop
+              .invoke<void>('clearRoom', {'room': verificationTarget})
+              .catchError((Object _) {}),
+        );
+      }
+      return;
+    }
+    final fresh = offers.difference(previous ?? const {});
+    if (fresh.isEmpty ||
+        _quitting ||
+        (windowFocused?.call() ?? _focused) ||
+        !status.value.preferences.enabled ||
+        !status.value.canAttemptDelivery) {
+      return;
+    }
+    unawaited(
+      desktop
+          .invoke<bool>('deliver', {
+            'account': source!.notificationAccountId,
+            'room': verificationTarget,
+            'event': '$_run/${fresh.last}',
+            'visibilityTarget': verificationTarget,
+            'title': 'Verification request',
+            'body':
+                'A verification request is waiting. Review it in Bloat '
+                'within ten minutes.',
+            'genericBody': 'Verification request',
+            'noisy': true,
+          })
+          .catchError((Object _) {
+            if (!_disposed) {
+              notice.value = 'Your desktop could not deliver a notification. Check notification settings.';
+            }
+            return null;
+          }),
+    );
+  }
+
   void _viewChanged() {
     if (_disposed || source == null) return;
     final targets = _suppressedTargets;
@@ -583,6 +667,11 @@ class NotificationCoordinator {
       return;
     }
     final action = pending.action;
+    if (action['room'] == verificationTarget) {
+      _opens.clear();
+      onVerificationRequests?.call();
+      return;
+    }
     final room = controller.rooms.value
         .where((room) => room.id == action['room'])
         .firstOrNull;
@@ -627,6 +716,7 @@ class NotificationCoordinator {
     _pane = null;
     controller.conversationObscured.removeListener(_viewChanged);
     controller.reads.removeListener(_readsChanged);
+    controller.verificationOffers.removeListener(_offersChanged);
     await _messages?.cancel();
     await _events?.cancel();
     try {

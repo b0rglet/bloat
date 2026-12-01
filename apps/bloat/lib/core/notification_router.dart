@@ -12,10 +12,14 @@ class NotificationRouter {
     this.desktop = const DesktopServices(),
     required this.activateAccount,
     required this.savePreferences,
+    this.openVerificationRequests,
   });
 
   final DesktopServices desktop;
   final Future<bool> Function(String id) activateAccount;
+
+  /// Opens the settings of account [id] at its verification requests.
+  final void Function(String id)? openVerificationRequests;
   final Future<void> Function(String id, NotificationPreferences value)
   savePreferences;
   final _accounts = <String, _AccountNotifications>{};
@@ -412,7 +416,12 @@ class _AccountNotifications extends DesktopServices {
     this.controller,
     this.preferences,
   ) {
-    coordinator = NotificationCoordinator(controller, desktop: this);
+    coordinator = NotificationCoordinator(
+      controller,
+      desktop: this,
+      onVerificationRequests: () => router.openVerificationRequests?.call(id),
+      windowFocused: () => router._focused,
+    );
   }
   final NotificationRouter router;
   final String id;
