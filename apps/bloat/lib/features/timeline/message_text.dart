@@ -408,12 +408,37 @@ class _MessageTextState extends State<MessageText> {
           _node(child, next, depth + 1, code: true, path: '$path.$index'),
         );
       }
-      if (_inlineCode >= 32 ||
-          inner.every((span) => span.toPlainText().trim().isEmpty)) {
-        return inner;
+      // A code block, list or paragraph inside the code keeps its own
+      // layout. Only the text around it gets boxes.
+      final result = <InlineSpan>[];
+      var run = <InlineSpan>[];
+      void box() {
+        if (_inlineCode >= 32 ||
+            run.every((span) => span.toPlainText().trim().isEmpty)) {
+          result.addAll(run);
+        } else {
+          _inlineCode++;
+          result.addAll([
+            inlineCodeGap,
+            InlineCodeSpan(children: run),
+            inlineCodeGap,
+          ]);
+        }
+        run = [];
       }
-      _inlineCode++;
-      return [inlineCodeGap, InlineCodeSpan(children: inner), inlineCodeGap];
+
+      for (final span in inner) {
+        if (span is _CodeBlockSpan ||
+            span is _ListMarker ||
+            span is _BlockBreak) {
+          box();
+          result.add(span);
+        } else {
+          run.add(span);
+        }
+      }
+      box();
+      return result;
     }
     final list = tag == 'ul' || tag == 'ol';
     final block = _blocks.contains(tag) || tag == 'li';
@@ -809,6 +834,10 @@ class _MessageTextState extends State<MessageText> {
 
   /// A block inside list items starts at the innermost item's text. An
   /// item's first block hangs the item's marker in front of it.
+  ///
+  /// Markers take at most half the width, so deep or widely numbered lists
+  /// leave room for their text. Past that, deeper items stop indenting: the
+  /// unpainted room of their outer items is cut from the start.
   Widget _block(
     List<_ListMarker> indent,
     _ListMarker? marker,
@@ -816,16 +845,33 @@ class _MessageTextState extends State<MessageText> {
     bool code = false,
   }) {
     if (indent.isEmpty && marker == null) return body;
-    return Row(
-      crossAxisAlignment: code
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        if (indent.isNotEmpty) _MarkerSpace(indent, widget.style),
-        if (marker != null) _HangingMarker(marker, widget.style, _markers),
-        Expanded(child: body),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: code
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+            child: UnconstrainedBox(
+              alignment: AlignmentDirectional.centerEnd,
+              clipBehavior: Clip.hardEdge,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  if (indent.isNotEmpty) _MarkerSpace(indent, widget.style),
+                  if (marker != null)
+                    _HangingMarker(marker, widget.style, _markers),
+                ],
+              ),
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      ),
     );
   }
 
@@ -849,7 +895,14 @@ class _MessageTextState extends State<MessageText> {
     bool besideText(int index) {
       final before =
           index + 1 < spans.length && spans[index + 1] is InlineCodeSpan;
-      final neighbour = before ? index - 1 : index + 1;
+      final step = before ? -1 : 1;
+      var neighbour = index + step;
+      // A line's leading space is trimmed to an empty span after a <br>.
+      while (neighbour >= 0 &&
+          neighbour < spans.length &&
+          spans[neighbour].toPlainText().isEmpty) {
+        neighbour += step;
+      }
       if (neighbour < 0) return afterMarker;
       if (neighbour >= spans.length) return false;
       final text = spans[neighbour].toPlainText();

@@ -633,6 +633,17 @@ void main() {
         expect(fragment.rect.left, moreOrLessEquals(-inlineCodePadding));
       }
 
+      // Code that starts a line after a break lines up with the line above,
+      // including the newline Markdown writes after <br />.
+      for (final br in ['<br />', '<br />\n']) {
+        await show('<p>Run this:$br<code>flutter test</code></p>');
+        expect(
+          boxes().fragments().single.rect.left,
+          moreOrLessEquals(-inlineCodePadding),
+          reason: br.replaceAll("\n", r"\n"),
+        );
+      }
+
       // Markup inside code keeps its style in one box; blank code gets none.
       await show('<p>Run <code>a<b>b</b></code> and <code> </code> now</p>');
       final marked = (paragraph().text as TextSpan).children!

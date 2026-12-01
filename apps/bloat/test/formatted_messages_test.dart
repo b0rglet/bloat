@@ -21,6 +21,7 @@ Future<void> showMessage(
   String? roomId,
   ValueChanged<String>? web,
   ValueChanged<String>? matrix,
+  double width = 700,
 }) => tester.pumpWidget(
   BloatApplication(
     home: CupertinoPageScaffold(
@@ -28,7 +29,7 @@ Future<void> showMessage(
       child: SingleChildScrollView(
         child: Center(
           child: SizedBox(
-            width: 700,
+            width: width,
             child: MessageText(
               key: const ValueKey('message'),
               body: body,
@@ -1088,6 +1089,91 @@ void main() {
       expect(x('then') - x('Run'), 0, reason: reason);
       expect(x('2.') - x('1.'), 0, reason: reason);
     }
+  });
+
+  testWidgets('deep or widely numbered lists leave room for their text', (
+    tester,
+  ) async {
+    for (final (html, width) in [
+      (
+        '${'<ol start="-999999999"><li>level' * 12}'
+            ' deepest text${'</li></ol>' * 12}',
+        400.0,
+      ),
+      ('${'<ul><li>level' * 15} deepest text${'</li></ul>' * 15}', 250.0),
+    ]) {
+      await showMessage(tester, html: html, width: width);
+      expect(tester.takeException(), isNull, reason: html);
+      final deepest = shownParagraphs(tester)
+          .map((shown) => shown.$1)
+          .lastWhere((p) => p.text.toPlainText().contains('deepest'));
+      // The text keeps at least half the width.
+      expect(deepest.size.width, greaterThanOrEqualTo(width / 2), reason: html);
+    }
+    // Lists that fit keep indenting each level.
+    await showMessage(
+      tester,
+      html: '<ul><li>one<ul><li>two<ul><li>three</li></ul></li></ul></li></ul>',
+      width: 250,
+    );
+    double left(String text) =>
+        shownParagraphs(tester)
+            .map((shown) => shown.$1)
+            .firstWhere((p) => p.text.toPlainText() == text)
+            .localToGlobal(Offset.zero)
+            .dx;
+    expect(left('two'), greaterThan(left('one')));
+    expect(left('three'), greaterThan(left('two')));
+  });
+
+  testWidgets('blocks inside inline code keep their own layout', (
+    tester,
+  ) async {
+    await showMessage(tester, html: 'x <pre>block()</pre> y');
+    final plain = shownText(tester);
+    await showMessage(tester, html: 'x <code><pre>block()</pre></code> y');
+    expect(find.byType(MessageCodeBlock), findsOneWidget);
+    // The code block is not laid out inside a paragraph or a code box.
+    expect(
+      find.ancestor(
+        of: find.byType(MessageCodeBlock),
+        matching: find.byType(RichText),
+      ),
+      findsNothing,
+    );
+    expect(shownText(tester), plain);
+
+    // The text around a block keeps its boxes.
+    await showMessage(
+      tester,
+      html: '<p>Run <code>a<pre>b()</pre>c</code> now</p>',
+    );
+    expect(find.byType(MessageCodeBlock), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byType(MessageCodeBlock),
+        matching: find.byType(RichText),
+      ),
+      findsNothing,
+    );
+    expect(
+      tester
+          .renderObject<RenderInlineCodeBoxes>(find.byType(InlineCodeBoxes))
+          .fragments(),
+      hasLength(2),
+    );
+
+    // A list in code is a list. Its item's text has a box, with room after
+    // the marker as code that starts an item has.
+    await showMessage(tester, html: '<code>a<ul><li>b</li></ul></code>');
+    expect(shownText(tester), 'a\n• \u{FFFC}b');
+    expect(
+      tester
+          .renderObject<RenderInlineCodeBoxes>(find.byType(InlineCodeBoxes))
+          .fragments(),
+      hasLength(2),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('excess closing brackets stay outside a web link', (
