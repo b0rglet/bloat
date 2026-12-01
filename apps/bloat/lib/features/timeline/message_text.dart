@@ -10,6 +10,7 @@ import '../../core/matrix_links.dart';
 import '../../core/member_directory.dart';
 import '../../core/models.dart' show concealedPreview;
 import '../../platform/external_links.dart';
+import 'inline_code.dart';
 import 'markup_budget.dart';
 import 'message_code_block.dart';
 
@@ -94,8 +95,6 @@ class _MessageTextState extends State<MessageText> {
   bool _truncated = false;
   Uri? _previewTarget;
   final _selection = _MessageSelectionDelegate();
-  BloatColors? _spanColors;
-  BloatColors get _colors => _spanColors ??= BloatTheme.of(context).colors;
 
   void _clear() {
     for (final recognizer in _recognizers) {
@@ -104,18 +103,6 @@ class _MessageTextState extends State<MessageText> {
     _recognizers.clear();
     _spans = null;
     _previewTarget = null;
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_spanColors == null) return;
-    final colors = BloatTheme.of(context).colors;
-    if (_spanColors!.accent != colors.accent ||
-        _spanColors!.secondaryText != colors.secondaryText) {
-      _clear();
-    }
-    _spanColors = colors;
   }
 
   @override
@@ -343,22 +330,6 @@ class _MessageTextState extends State<MessageText> {
         ),
       ];
     }
-    // Short inline code is a chip. A chip cannot break across lines, so longer
-    // code, code with markup inside, and code past the bound stay as wrapping
-    // text in the same font.
-    if (tag == 'code' &&
-        !code &&
-        _inlineCode < 32 &&
-        node.nodes.every((child) => child is html.Text)) {
-      final text = node.text;
-      if (text.trim().isNotEmpty &&
-          text.length <= 48 &&
-          !text.contains('\n') &&
-          !text.contains('\r')) {
-        _inlineCode++;
-        return [_InlineCodeSpan(code: text, style: widget.style.merge(style))];
-      }
-    }
     var next = style;
     if (const {
       'strong',
@@ -386,8 +357,24 @@ class _MessageTextState extends State<MessageText> {
         fontFamilyFallback: bloatMonospaceFallback,
         fontSize:
             (next.fontSize ?? widget.style.fontSize ?? 14) * inlineCodeScale,
-        backgroundColor: _colors.secondaryText.withValues(alpha: .10),
       );
+    }
+    // Inline code stays text, so it wraps, selects and copies with the
+    // sentence, and InlineCodeBoxes paints its box. Code past the bound, and
+    // fences past the code block bound, are text in the code font alone.
+    if (tag == 'code' && !code) {
+      final inner = <InlineSpan>[];
+      for (final (index, child) in node.nodes.indexed) {
+        inner.addAll(
+          _node(child, next, depth + 1, code: true, path: '$path.$index'),
+        );
+      }
+      if (_inlineCode >= 32 ||
+          inner.every((span) => span.toPlainText().trim().isEmpty)) {
+        return inner;
+      }
+      _inlineCode++;
+      return [inlineCodeGap, InlineCodeSpan(children: inner), inlineCodeGap];
     }
     final result = <InlineSpan>[];
     if (_blocks.contains(tag)) result.add(const TextSpan(text: '\n'));
@@ -532,11 +519,17 @@ class _MessageTextState extends State<MessageText> {
           ),
         ),
     ];
-    // Text groups a paragraph with its inline chips and mentions into one
-    // selectable, so they copy in reading order on one line.
+    // Text groups a paragraph with its inline mentions into one selectable,
+    // so they copy in reading order on one line.
     if (!spans.any((span) => span is _CodeBlockSpan)) {
       return _withPreview(
-        Text.rich(TextSpan(children: spans), style: widget.style),
+        _withCodeBoxes(
+          spans,
+          Text.rich(
+            TextSpan(children: _withoutEdgeGaps(spans)),
+            style: widget.style,
+          ),
+        ),
       );
     }
     final parts = <Widget>[];
@@ -553,7 +546,12 @@ class _MessageTextState extends State<MessageText> {
         prose.removeLast();
       }
       if (prose.isNotEmpty) {
-        parts.add(Text.rich(TextSpan(children: prose), style: widget.style));
+        parts.add(
+          Text.rich(
+            TextSpan(children: _withoutEdgeGaps(prose)),
+            style: widget.style,
+          ),
+        );
       }
       prose = [];
     }
@@ -572,13 +570,44 @@ class _MessageTextState extends State<MessageText> {
     return _withPreview(
       SelectionContainer(
         delegate: _selection,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: parts,
+        child: _withCodeBoxes(
+          spans,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: parts,
+          ),
         ),
       ),
     );
+  }
+
+  Widget _withCodeBoxes(List<InlineSpan> spans, Widget body) {
+    if (!spans.any((span) => span is InlineCodeSpan)) return body;
+    final colors = BloatTheme.of(context).colors;
+    return InlineCodeBoxes(
+      fill: colors.text.withValues(alpha: .06),
+      border: colors.border,
+      child: body,
+    );
+  }
+
+  /// Drops the room beside inline code where it starts or ends a line of the
+  /// source, so the code lines up with the text above and below it.
+  static List<InlineSpan> _withoutEdgeGaps(List<InlineSpan> spans) {
+    bool besideText(int index) {
+      final before =
+          index + 1 < spans.length && spans[index + 1] is InlineCodeSpan;
+      final neighbour = before ? index - 1 : index + 1;
+      if (neighbour < 0 || neighbour >= spans.length) return false;
+      final text = spans[neighbour].toPlainText();
+      return before ? !text.endsWith('\n') : !text.startsWith('\n');
+    }
+
+    return [
+      for (final (index, span) in spans.indexed)
+        if (!identical(span, inlineCodeGap) || besideText(index)) span,
+    ];
   }
 
   Widget _withPreview(Widget body) {
@@ -679,15 +708,6 @@ class _CodeBlockSpan extends WidgetSpan {
   }) : super(
          child: MessageCodeBlock(code: code, language: language, style: style),
        );
-}
-
-class _InlineCodeSpan extends WidgetSpan {
-  _InlineCodeSpan({required String code, required TextStyle style})
-    : super(
-        alignment: PlaceholderAlignment.baseline,
-        baseline: TextBaseline.alphabetic,
-        child: MessageInlineCode(code: code, style: style),
-      );
 }
 
 class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {

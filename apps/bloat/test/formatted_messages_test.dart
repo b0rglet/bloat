@@ -4,6 +4,7 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/member_directory.dart';
 import 'package:bloat/features/timeline/timeline_selection.dart';
 import 'package:bloat/features/composer/markdown_editing.dart';
+import 'package:bloat/features/timeline/inline_code.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/features/timeline/message_code_block.dart';
 import 'package:bloat/platform/external_links.dart';
@@ -148,13 +149,22 @@ void main() {
       expect(text, contains('head 4'));
       expect(text, contains('r29 c4'));
       expect(text, isNot(contains('Additional formatting omitted')));
-      // The first 32 cells are chips; the rest stay text in the code font.
-      expect(find.byType(MessageInlineCode), findsNWidgets(32));
+      // Every cell is text in the code font; the first 32 get a box.
       expect(
         spans(paragraph(tester).text).where(
           (s) => s.style?.fontFamily == bloatMonospaceFamily && s.text != null,
         ),
-        hasLength(150 - 32),
+        hasLength(150),
+      );
+      expect(
+        spans(paragraph(tester).text).whereType<InlineCodeSpan>(),
+        hasLength(32),
+      );
+      expect(
+        tester
+            .renderObject<RenderInlineCodeBoxes>(find.byType(InlineCodeBoxes))
+            .fragments(),
+        hasLength(32),
       );
     },
   );
@@ -187,10 +197,13 @@ void main() {
       }
       await showMessage(tester, html: '<code>////</code><br>example');
       expect(
-        tester.widget<MessageInlineCode>(find.byType(MessageInlineCode)).code,
+        spans(paragraph(tester).text)
+            .whereType<InlineCodeSpan>()
+            .single
+            .toPlainText(),
         '////',
       );
-      expect(paragraph(tester).text.toPlainText(), '￼\nexample');
+      expect(paragraph(tester).text.toPlainText(), '////\nexample');
       await showMessage(tester, html: '<pre><code>////\nexample</code></pre>');
       expect(
         tester.widget<MessageCodeBlock>(find.byType(MessageCodeBlock)).code,

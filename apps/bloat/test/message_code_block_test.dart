@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/appearance.dart';
 import 'package:bloat/features/timeline/code_highlighting.dart';
+import 'package:bloat/features/timeline/inline_code.dart';
 import 'package:bloat/features/timeline/message_code_block.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/features/timeline/timeline_selection.dart';
@@ -14,6 +15,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const sample = 'void main() {\n  print("hello");\n\n  return;\n}';
+const longCommand =
+    'dart run tool/verify_native.dart --target x86_64-pc-windows-msvc '
+    '--target aarch64-pc-windows-msvc --offline';
 const codeFinder = ValueKey('code-source');
 
 Future<void> waitForHighlight(WidgetTester tester) async {
@@ -411,8 +415,17 @@ void main() {
               'and ask <a href="https://matrix.to/#/@ada:remote.test">Ada</a>.</p>',
           'Run flutter test then check dnix.lock and ask @Ada.',
         ),
-        // A chip on a wrapped line still follows the text before it.
+        // Code on a wrapped line still follows the text before it.
         ('<p>$words <code>chip</code> end</p>', '$words chip end'),
+        // Code that wraps copies as one command, without padding.
+        (
+          '<p>Then run <code>$longCommand</code> to confirm.</p>',
+          'Then run $longCommand to confirm.',
+        ),
+        (
+          '<p><code>git push origin HEAD:master</code></p>',
+          'git push origin HEAD:master',
+        ),
         // Paragraphs and code blocks still start on lines of their own.
         (
           '<p>Run <code>x</code> now</p><pre><code>block()</code></pre>'
@@ -438,12 +451,19 @@ void main() {
   );
 
   testWidgets(
-    'short inline code is a chip in the platform code font within the line',
+    'inline code is text in the platform code font with a box on each line',
     (tester) async {
       const message = ValueKey('message');
-      Future<void> show(String html) async {
+      Future<void> show(
+        String html, {
+        BloatPalette palette = BloatPalette.dark,
+      }) async {
         await tester.pumpWidget(
           BloatApplication(
+            theme: bloatTheme(
+              Brightness.dark,
+              glass: bloatGlassTheme(AppearancePreferences(palette: palette)),
+            ),
             home: CupertinoPageScaffold(
               child: Align(
                 alignment: Alignment.topLeft,
@@ -463,37 +483,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await show('<p>Run flutter test now</p>');
-      final plainHeight = tester.getSize(find.byKey(message)).height;
-      await show('<p>Run <code>flutter test</code> now</p>');
-      final chip = find.byType(MessageInlineCode);
-      expect(chip, findsOneWidget);
-      final text = tester.widget<Text>(
-        find.descendant(of: chip, matching: find.byType(Text)),
-      );
-      expect(text.data, 'flutter test');
-      expect(text.style!.fontFamily, switch (defaultTargetPlatform) {
-        TargetPlatform.windows => 'Consolas',
-        TargetPlatform.macOS => 'Menlo',
-        _ => 'DejaVu Sans Mono',
-      });
-      expect(text.style!.fontSize, moreOrLessEquals(14 * inlineCodeScale));
-      // The chip fits inside the line rather than making it taller.
-      expect(
-        tester.getSize(find.byKey(message)).height,
-        moreOrLessEquals(plainHeight),
-      );
-      final line = tester.getRect(find.byKey(message));
-      final bounds = tester.getRect(chip);
-      expect(bounds.top, greaterThanOrEqualTo(line.top));
-      expect(bounds.bottom, lessThanOrEqualTo(line.bottom));
-      // Long code and code with markup inside keep wrapping as text in the
-      // same font.
-      await show(
-        '<p>Run <code>${'x' * 49}</code> and <code>a<b>b</b></code></p>',
-      );
-      expect(chip, findsNothing);
-      final paragraph = tester.renderObject<RenderParagraph>(
+      RenderParagraph paragraph() => tester.renderObject<RenderParagraph>(
         find
             .descendant(
               of: find.byKey(message),
@@ -501,16 +491,144 @@ void main() {
             )
             .first,
       );
-      final code = StringBuffer();
-      paragraph.text.visitChildren((span) {
-        if (span is TextSpan &&
-            span.text != null &&
-            span.style?.fontFamily == bloatMonospaceFamily) {
-          code.write(span.text);
-        }
-        return true;
+      RenderInlineCodeBoxes boxes() => tester.renderObject(
+        find.descendant(
+          of: find.byKey(message),
+          matching: find.byType(InlineCodeBoxes),
+        ),
+      );
+      Rect glyphs(String text) {
+        final start = paragraph().text.toPlainText().indexOf(text);
+        expect(start, isNonNegative);
+        return paragraph()
+            .getBoxesForSelection(
+              TextSelection(baseOffset: start, extentOffset: start + 1),
+            )
+            .single
+            .toRect();
+      }
+
+      // The character a fragment's padded edge covers.
+      String edge(InlineCodeFragment fragment, {required bool right}) {
+        final x = right
+            ? fragment.rect.right - inlineCodePadding - 1
+            : fragment.rect.left + inlineCodePadding + 1;
+        final position = paragraph().getPositionForOffset(
+          Offset(x, fragment.rect.center.dy),
+        );
+        final text = paragraph().text.toPlainText();
+        final at = right ? position.offset - 1 : position.offset;
+        return text[at.clamp(0, text.length - 1)];
+      }
+
+      await show('<p>Run flutter test now</p>');
+      final plainHeight = tester.getSize(find.byKey(message)).height;
+      expect(find.byType(InlineCodeBoxes), findsNothing);
+
+      await show('<p>Run <code>flutter test</code> now</p>');
+      final code = paragraph().text.toPlainText();
+      // Room for the padding beside the text, which copies as nothing.
+      expect(code, 'Run ￼flutter test￼ now');
+      final span = (paragraph().text as TextSpan).children!
+          .whereType<TextSpan>()
+          .expand((span) => span.children ?? const <InlineSpan>[])
+          .whereType<InlineCodeSpan>()
+          .single;
+      final inner = span.children!.single as TextSpan;
+      expect(inner.text, 'flutter test');
+      expect(inner.style!.fontFamily, switch (defaultTargetPlatform) {
+        TargetPlatform.windows => 'Consolas',
+        TargetPlatform.macOS => 'Menlo',
+        _ => 'DejaVu Sans Mono',
       });
-      expect(code.toString(), '${'x' * 49}ab');
+      expect(inner.style!.fontSize, moreOrLessEquals(14 * inlineCodeScale));
+      // The box fits inside the line rather than making it taller.
+      expect(
+        tester.getSize(find.byKey(message)).height,
+        moreOrLessEquals(plainHeight),
+      );
+      var fragments = boxes().fragments();
+      expect(fragments, hasLength(1));
+      final short = fragments.single;
+      expect(short.closedLeft && short.closedRight, isTrue);
+      final first = glyphs('f'), last = glyphs('t￼');
+      expect(short.rect.left, moreOrLessEquals(first.left - inlineCodePadding));
+      expect(
+        short.rect.right,
+        moreOrLessEquals(last.right + inlineCodePadding),
+      );
+      // The padding sits in the gap after "Run ", not over its space.
+      expect(short.rect.left, moreOrLessEquals(glyphs(' ').right));
+      expect(short.rect.top, greaterThanOrEqualTo(0));
+      expect(short.rect.bottom, lessThanOrEqualTo(plainHeight));
+      final colors = BloatTheme.of(tester.element(find.byKey(message))).colors;
+      expect(boxes().fill, colors.text.withValues(alpha: .06));
+      expect(boxes().border, colors.border);
+      expect(
+        boxes(),
+        paints
+          ..rrect(color: boxes().fill)
+          ..path(color: boxes().border),
+      );
+      await show(
+        '<p>Run <code>flutter test</code> now</p>',
+        palette: BloatPalette.light,
+      );
+      final light = BloatTheme.of(tester.element(find.byKey(message))).colors;
+      expect(light.text, isNot(colors.text));
+      expect(boxes().fill, light.text.withValues(alpha: .06));
+      expect(boxes().border, light.border);
+
+      // Code that wraps has a box on each line, rounded only where the code
+      // starts and ends and open where it continues. These words break only
+      // at spaces, which stay at the end of a line.
+      final spaced = List.filled(16, 'flutter').join(' ');
+      await show('<p>Then run <code>$spaced</code> to confirm.</p>');
+      fragments = boxes().fragments();
+      expect(fragments.length, greaterThanOrEqualTo(3));
+      expect(fragments.first.closedLeft, isTrue);
+      expect(fragments.first.closedRight, isFalse);
+      for (final middle in fragments.skip(1).take(fragments.length - 2)) {
+        expect(middle.closedLeft || middle.closedRight, isFalse);
+      }
+      expect(fragments.last.closedLeft, isFalse);
+      expect(fragments.last.closedRight, isTrue);
+      for (final (index, fragment) in fragments.indexed) {
+        // No box keeps the space where its line wrapped.
+        expect(edge(fragment, right: false), isNot(' '));
+        expect(edge(fragment, right: true), isNot(' '));
+        if (index > 0) {
+          // Continued lines line up with the text, and boxes stay apart.
+          expect(fragment.rect.left, moreOrLessEquals(-inlineCodePadding));
+          expect(
+            fragment.rect.top,
+            greaterThan(fragments[index - 1].rect.bottom),
+          );
+        }
+      }
+
+      // Code that starts the message lines up with the text on every line.
+      await show('<p><code>$longCommand</code></p>');
+      expect(paragraph().text.toPlainText(), longCommand);
+      fragments = boxes().fragments();
+      expect(fragments.length, greaterThanOrEqualTo(2));
+      for (final fragment in fragments) {
+        expect(fragment.rect.left, moreOrLessEquals(-inlineCodePadding));
+      }
+
+      // Markup inside code keeps its style in one box; blank code gets none.
+      await show('<p>Run <code>a<b>b</b></code> and <code> </code> now</p>');
+      final marked = (paragraph().text as TextSpan).children!
+          .whereType<TextSpan>()
+          .expand((span) => span.children ?? const <InlineSpan>[])
+          .whereType<InlineCodeSpan>()
+          .single;
+      expect(marked.toPlainText(), 'ab');
+      expect(
+        (marked.children!.last as TextSpan).style!.fontWeight,
+        FontWeight.w600,
+      );
+      expect(boxes().fragments(), hasLength(1));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
