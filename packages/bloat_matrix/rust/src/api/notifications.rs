@@ -490,3 +490,96 @@ impl ChatSession {
         })
     }
 }
+
+/// Bounds for ordering push alerts: the alerts of one room, the cached events
+/// scanned per pass and the older pages loaded when some are missing.
+const MAX_ALERT_EVENTS: usize = 100;
+const MAX_SCANNED_EVENTS: usize = 5_000;
+const ALERT_HISTORY_PAGES: usize = 2;
+
+/// A thread reply, judged by its cleartext relation, which Matrix keeps on
+/// `m.room.encrypted` events too. An event that cannot be read counts as one,
+/// so its alert stays.
+fn in_thread(event: &matrix_sdk::deserialized_responses::TimelineEvent) -> bool {
+    serde_json::from_str::<serde_json::Value>(event.raw().json().get()).map_or(true, |json| {
+        json["content"]["m.relates_to"]["rel_type"] == "m.thread"
+    })
+}
+
+impl ChatSession {
+    /// Of `events`, those that the room's cached timeline places at or before
+    /// `read_through`, leaving out thread replies. Bloat withdraws their push
+    /// alerts once the room is read through its latest event. The cache keeps
+    /// sync order, so an event this device has not synced yet, which may be
+    /// newer than `read_through`, is never returned. While some events are
+    /// missing, up to two older pages are loaded: a sync after a long pause
+    /// can skip the messages that were pushed. Nothing is returned when
+    /// `read_through` itself is not cached.
+    pub async fn main_events_read_through(
+        &self,
+        room_id: String,
+        read_through: String,
+        events: Vec<String>,
+    ) -> Result<Vec<String>, CoreError> {
+        use matrix_sdk::ruma::{EventId, OwnedEventId};
+        use std::collections::HashSet;
+        self.ensure_open()?;
+        let invalid = || CoreError::new(CoreErrorKind::InvalidInput, "Invalid event IDs.", false);
+        if events.len() > MAX_ALERT_EVENTS {
+            return Err(invalid());
+        }
+        let through = EventId::parse(&read_through).map_err(|_| invalid())?;
+        let mut pending = events
+            .iter()
+            .map(EventId::parse)
+            .collect::<Result<HashSet<OwnedEventId>, _>>()
+            .map_err(|_| invalid())?;
+        let room = self.room(&room_id)?;
+        let (cache, _owner) = self
+            .client
+            .event_cache()
+            .room(room.room_id())
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Storage,
+                    "Could not read cached messages.",
+                    true,
+                )
+            })?;
+        let mut read = Vec::new();
+        for page in 0..=ALERT_HISTORY_PAGES {
+            let mut reached = false;
+            let mut scanned = 0;
+            // Newest first: events seen before `read_through` are newer and
+            // stay unread; the rest are at or before it.
+            let scan = cache
+                .rfind_map_event_in_memory_by(|event| {
+                    scanned += 1;
+                    if let Some(id) = event.event_id() {
+                        reached |= id == through;
+                        if pending.remove(id) && reached && !in_thread(event) {
+                            read.push(id.to_string());
+                        }
+                    }
+                    (pending.is_empty() || scanned >= MAX_SCANNED_EVENTS).then_some(())
+                })
+                .await;
+            if scan.is_err() || !reached || pending.is_empty() || page == ALERT_HISTORY_PAGES {
+                break;
+            }
+            // A failed or slow page keeps the alerts found so far; the rest
+            // stay until a later read.
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(20),
+                cache.pagination().run_backwards_once(50),
+            )
+            .await
+            {
+                Ok(Ok(outcome)) if !outcome.reached_start || !outcome.events.is_empty() => {}
+                _ => break,
+            }
+        }
+        Ok(read)
+    }
+}

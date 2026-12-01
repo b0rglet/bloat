@@ -47,6 +47,8 @@ mod login_tests;
 #[cfg(test)]
 mod process_tests;
 #[cfg(test)]
+mod push_alert_order_tests;
+#[cfg(test)]
 mod read_state_tests;
 #[cfg(test)]
 mod room_avatar_tests;

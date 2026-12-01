@@ -1031,6 +1031,15 @@ class ReadTracker extends ChangeNotifier {
         .map((m) => m.id),
   }.toList();
 
+  /// The room's latest event while the room is read through it, here or on
+  /// another device, so its earlier main-timeline messages are read too.
+  String? readThroughLatest(String room) {
+    final raw = _rooms[room];
+    return raw != null && _clearedThroughLatest(raw, _windows[room])
+        ? persistableTimelineIdentity(raw.latestEventId)
+        : null;
+  }
+
   bool _clearedThroughLatest(ChatRoom room, _Window? w) {
     final latest = room.latestEventId;
     if (latest == null ||

@@ -67,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 39;
+const ABI_VERSION: u32 = 40;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -427,6 +427,13 @@ impl Reader {
             Err(error("Unexpected native arguments."))
         }
     }
+    fn strings(&mut self, max: u32) -> Result<Vec<String>, CoreError> {
+        let count = self.u32()?;
+        if count > max {
+            return Err(error("Too many native text arguments."));
+        }
+        (0..count).map(|_| self.string()).collect()
+    }
     fn poll_answers(&mut self) -> Result<Vec<String>, CoreError> {
         let count = self.u32()?;
         if count > 20 {
@@ -500,6 +507,16 @@ async fn dispatch(
         218 => {
             let room = r.string()?;
             reply!(session(handle)?.failed_room_send(room).await?);
+        }
+        223 => {
+            let room = r.string()?;
+            let through = r.string()?;
+            let events = r.strings(100)?;
+            reply!(
+                session(handle)?
+                    .main_events_read_through(room, through, events)
+                    .await?
+            );
         }
         0 => reply!(crate::api::core_version()),
         110 => reply!(session(handle)?.account_profile().await?),
@@ -1541,7 +1558,7 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 39);
+        assert_eq!(bloat_abi_version(), 40);
         assert!(
             include_str!("../include/bloat_matrix.h")
                 .contains(&format!("Desktop ABI v{};", bloat_abi_version()))

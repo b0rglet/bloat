@@ -94,7 +94,10 @@ room mutes. A push carries IDs only, so Bloat shows a generic "New message"
 alert, and no alert while it is in the foreground. Tapping an alert opens its
 account, room and event after sync. Alerts are withdrawn as the messages are
 read in Bloat, and an account's alerts are cleared when a push reports that
-nothing is unread. Android 13 and later ask for notification permission when
+nothing is unread. Once a room is read through its latest message, here or
+on another device, Bloat also withdraws the alerts of its earlier messages
+outside threads after it has synced them; it loads up to two pages of older
+messages to find ones a sync skipped. Alerts for unread thread replies stay. Android 13 and later ask for notification permission when
 an account first turns notifications on. **Account → Background
 notifications** shows the registration status and turns alerts off for that
 account.
@@ -134,7 +137,7 @@ service account. Neither is in the repository.
    `send_badge_counts: false` stops pushes that only update unread counts.
    Sygnal sends those at high priority, and Android lowers the priority of
    apps whose high-priority messages show nothing. The cost is that alerts
-   read on another device stay until Bloat opens.
+   read on another device stay until Bloat opens and syncs.
 3. Build with the gateway's notify endpoint and the app ID configured in it:
 
    ```sh

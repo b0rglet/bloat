@@ -15,6 +15,14 @@ abstract interface class MobilePushBackend {
     String deviceName = 'Bloat',
     Map<String, Object?> payload = const {},
   });
+
+  /// Of [events], at most 100, those that the room's synced timeline places
+  /// at or before [readThrough], leaving out thread replies.
+  Future<List<String>> mainEventsReadThrough(
+    String room,
+    String readThrough,
+    List<String> events,
+  );
 }
 
 typedef MobilePushTarget = ({String account, String room, String event});
@@ -177,27 +185,61 @@ class MobilePushService {
   /// that a local-only removal could not withdraw.
   Future<void> unregister() => channel.invokeMethod<void>('unregister');
 
+  /// Withdraws account [id]'s delivered alerts that were read: those whose
+  /// event [viewed] accepts and, in a room that [readThrough] reports read
+  /// through its latest event, those that [readMain] places at or before
+  /// that event outside threads. [readMain] gets all of a room's other
+  /// alerts and chooses which to look up. A push names only its event, so a thread
+  /// reply or a message newer than the read point cannot be told apart
+  /// without that lookup.
   Future<void> clearViewed(
     String id,
-    bool Function(String, String) viewed,
-  ) async {
+    bool Function(String, String) viewed, {
+    String? Function(String room)? readThrough,
+    Future<Iterable<String>> Function(
+      String room,
+      String through,
+      List<String> events,
+    )?
+    readMain,
+  }) async {
     final alerts =
         await channel.invokeListMethod<Object?>('delivered', id) ?? const [];
-    final identifiers = <String>[
-      for (final alert in alerts)
-        if (alert case {
-          'id': final String identifier,
-          'room': final String room,
-          'event': final String event,
-        })
-          if (viewed(room, event)) identifier,
-    ];
-    if (identifiers.isNotEmpty) {
+    final identifiers = <String>[];
+    // Room -> event -> its alerts.
+    final remaining = <String, Map<String, List<String>>>{};
+    for (final alert in alerts) {
+      if (alert case {
+        'id': final String identifier,
+        'room': final String room,
+        'event': final String event,
+      }) {
+        if (viewed(room, event)) {
+          identifiers.add(identifier);
+        } else {
+          ((remaining[room] ??= {})[event] ??= []).add(identifier);
+        }
+      }
+    }
+    // Viewed alerts go first; a lookup can load history over the network.
+    Future<void> withdraw(List<String> identifiers) async {
+      if (identifiers.isEmpty) return;
       await channel.invokeMethod<void>('clearDelivered', {
         'account': id,
         'ids': identifiers,
       });
     }
+
+    await withdraw(identifiers);
+    if (readThrough == null || readMain == null) return;
+    final read = <String>[];
+    for (final MapEntry(key: room, value: events) in remaining.entries) {
+      final through = readThrough(room);
+      if (through == null) continue;
+      final found = await readMain(room, through, events.keys.toList());
+      read.addAll(found.expand((event) => events[event] ?? const []));
+    }
+    await withdraw(read);
   }
 
   void dispose() => channel.setMethodCallHandler(null);
@@ -211,12 +253,50 @@ class MobilePushAccount extends ChangeNotifier {
     this.service, {
     this.registry = const AccountRegistry(),
     this.reads,
+    this.rooms,
   }) {
     reads?.addListener(_readsChanged);
+    rooms?.addListener(_readsChanged);
   }
   final ReadTracker? reads;
+
+  /// Changes when a room is read on another device, which does not change
+  /// [reads] for a room that is not open here.
+  final Listenable? rooms;
   Timer? _readTimer;
   bool _withdrawing = false, _readChangedDuringClear = false;
+
+  /// Events already looked up per room, with the read point they were
+  /// checked against. Each is looked up again only once the room's latest
+  /// event changes, so an unsynced event does not page through history on
+  /// every room update.
+  final _checked = <String, ({String through, Set<String> events})>{};
+
+  Future<Iterable<String>> _readMain(
+    String room,
+    String through,
+    List<String> events,
+  ) async {
+    var checked = _checked[room];
+    if (checked?.through != through) {
+      _checked[room] = checked = (through: through, events: {});
+    }
+    // The core takes at most 100 events per call; the rest wait for the next
+    // pass instead of being skipped.
+    final unchecked = events
+        .where((event) => !checked!.events.contains(event))
+        .take(100)
+        .toList();
+    if (unchecked.isEmpty) return const [];
+    checked!.events.addAll(unchecked);
+    try {
+      return await backend.mainEventsReadThrough(room, through, unchecked);
+    } catch (_) {
+      // The room may have been left or the session closed. Its alerts stay
+      // until another read; the lookup is not repeated for this read point.
+      return const [];
+    }
+  }
 
   void _readsChanged() {
     if (!service.configured ||
@@ -235,7 +315,16 @@ class MobilePushAccount extends ChangeNotifier {
       if (_closed || _loggingOut) return;
       _withdrawing = true;
       try {
-        await service.clearViewed(id, reads!.locallyViewed);
+        final reads = this.reads!;
+        _checked.removeWhere(
+          (room, checked) => reads.readThroughLatest(room) != checked.through,
+        );
+        await service.clearViewed(
+          id,
+          reads.locallyViewed,
+          readThrough: reads.readThroughLatest,
+          readMain: _readMain,
+        );
       } on PlatformException {
         // Notification Center may be unavailable. Reconcile on the next read or resume.
       } finally {
@@ -431,6 +520,7 @@ class MobilePushAccount extends ChangeNotifier {
   void dispose() {
     _closed = true;
     reads?.removeListener(_readsChanged);
+    rooms?.removeListener(_readsChanged);
     _readTimer?.cancel();
     _retry?.cancel();
     super.dispose();

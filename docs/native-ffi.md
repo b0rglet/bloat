@@ -398,6 +398,16 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 40 adds operation 223, which takes a room, a read-through event and at
+most 100 event IDs, and returns those that the room's event cache places at
+or before that event, leaving out thread replies by their cleartext
+relation. It scans the cached events newest first, so an event this device
+has not synced is never returned. While some are missing it loads up to two
+older pages of 50 events, keeping what it found if a page fails or takes
+over 20 seconds, and returns nothing when the read-through event is not
+cached. The mobile app uses it to withdraw the push alerts of a room read
+through its latest event.
+
 ABI 39 bounds the lists in room summaries and timeline rows that other users
 or servers can grow, which the Dart reader rejects past 100,000 items. A row
 lists at most 64 readers, keeping its author's receipt, followed by

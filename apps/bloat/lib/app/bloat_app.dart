@@ -786,6 +786,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         backend as MobilePushBackend,
         service,
         reads: controller.reads,
+        rooms: controller.rooms,
       );
       _pushAccounts[id] = push;
       unawaited(push.refresh(request: true));
