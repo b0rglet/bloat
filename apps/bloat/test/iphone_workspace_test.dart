@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/app/connected_account.dart';
 import 'package:bloat/app/mobile_shell.dart';
+import 'package:bloat/app/mobile_side_navigation.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/mobile_push.dart';
@@ -247,6 +248,36 @@ void main() {
       find.byKey(const ValueKey('message-input')).hitTestable(),
       findsOneWidget,
     );
+  });
+
+  phoneTest('the latest-messages control is a round glass button', (
+    tester,
+  ) async {
+    await tester.pumpWidget(BloatApp(initialBackend: ThreadedPreviewBackend()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Music exchange'));
+    await tester.pumpAndSettle();
+    final latest = find.byKey(const ValueKey('timeline-latest'));
+    expect(latest, findsNothing);
+    await tester.drag(
+      find.byKey(const ValueKey('timeline-viewport')),
+      const Offset(0, 500),
+    );
+    await tester.pumpAndSettle();
+    expect(latest, findsOneWidget);
+    expect(tester.widget(latest), isA<MobileToolbarButton>());
+    expect(find.text('Latest messages'), findsNothing);
+    expect(find.bySemanticsLabel('Latest messages'), findsOneWidget);
+    final size = tester.getSize(latest);
+    expect(size.width, MobileToolbarButton.extent);
+    expect(size.height, MobileToolbarButton.extent);
+    // It sits above the composer, aligned with its trailing edge.
+    final field = tester.getRect(find.byKey(const ValueKey('composer-glass')));
+    expect(tester.getRect(latest).bottom, lessThan(field.top));
+    expect(tester.getRect(latest).right, closeTo(field.right, .5));
+    await tester.tap(latest);
+    await tester.pumpAndSettle();
+    expect(latest, findsNothing);
   });
 
   phoneTest('Chats restores its list position after Account and filtering', (

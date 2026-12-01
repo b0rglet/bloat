@@ -16,6 +16,8 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
+import '../../app/mobile_side_navigation.dart';
+import '../../platform/mobile_platform.dart';
 
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
@@ -837,27 +839,7 @@ class _ConversationViewState extends State<ConversationView> {
                     Positioned(
                       bottom: 8 + overlay.bottom,
                       right: 20,
-                      child: BloatSecondaryButton.icon(
-                        onPressed: () {
-                          if (state.isHistorical) {
-                            unawaited(widget.controller.returnToLive());
-                            return;
-                          }
-                          _position.latest();
-                          widget.controller.clearSearchHighlight();
-                          if (MediaQuery.disableAnimationsOf(context)) {
-                            _scroll.jumpTo(0);
-                          } else {
-                            _scroll.animateTo(
-                              0,
-                              duration: const Duration(milliseconds: 180),
-                              curve: Curves.easeOut,
-                            );
-                          }
-                        },
-                        icon: const Icon(CupertinoIcons.arrow_down, size: 16),
-                        label: const Text('Latest messages'),
-                      ),
+                      child: _latestButton(context, state),
                     ),
                 ],
               ),
@@ -865,6 +847,43 @@ class _ConversationViewState extends State<ConversationView> {
           );
         },
       ),
+    );
+  }
+
+  /// Touch layouts match the round glass controls around the composer; the
+  /// desktop keeps its labelled button.
+  Widget _latestButton(BuildContext context, TimelineState state) {
+    void latest() {
+      if (state.isHistorical) {
+        unawaited(widget.controller.returnToLive());
+        return;
+      }
+      _position.latest();
+      widget.controller.clearSearchHighlight();
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(0);
+      } else {
+        _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    }
+
+    if (mobilePlatform) {
+      return MobileToolbarButton(
+        key: const ValueKey('timeline-latest'),
+        icon: CupertinoIcons.chevron_down,
+        label: 'Latest messages',
+        onPressed: latest,
+      );
+    }
+    return BloatSecondaryButton.icon(
+      key: const ValueKey('timeline-latest'),
+      onPressed: latest,
+      icon: const Icon(CupertinoIcons.arrow_down, size: 16),
+      label: const Text('Latest messages'),
     );
   }
 
