@@ -250,6 +250,68 @@ void main() {
     );
   });
 
+  phoneTest('the message field underlines misspelled words', (tester) async {
+    tester.platformDispatcher.nativeSpellCheckServiceDefinedTestValue = true;
+    addTearDown(tester.platformDispatcher.clearNativeSpellCheckServiceDefined);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final checked = <String>[];
+    messenger.setMockMethodCallHandler(SystemChannels.spellCheck, (call) async {
+      final text = (call.arguments as List)[1] as String;
+      checked.add(text);
+      final start = text.indexOf('teh');
+      return [
+        if (start >= 0)
+          {
+            'startIndex': start,
+            'endIndex': start + 3,
+            'suggestions': ['the', 'ten'],
+          },
+      ];
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.spellCheck, null),
+    );
+    await tester.pumpWidget(BloatApp(initialBackend: ThreadedPreviewBackend()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byKey(const ValueKey('message-input')),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.state<EditableTextState>(field).spellCheckEnabled, isTrue);
+    await tester.enterText(field, 'see teh cat');
+    await tester.pumpAndSettle();
+    expect(checked, contains('see teh cat'));
+    final shown = tester.state<EditableTextState>(field).renderEditable.text!;
+    final misspelled = <String>[];
+    shown.visitChildren((span) {
+      if (span is TextSpan &&
+          span.style?.decorationStyle ==
+              CupertinoTextField.cupertinoMisspelledTextStyle.decorationStyle &&
+          span.style?.decoration == TextDecoration.underline) {
+        misspelled.add(span.text!);
+      }
+      return true;
+    });
+    expect(misspelled, ['teh']);
+  });
+
+  testWidgets('fields stay unchecked without a platform spell checker', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const BloatApplication(home: BloatTextField(spellCheck: true)),
+    );
+    expect(
+      tester
+          .state<EditableTextState>(find.byType(EditableText))
+          .spellCheckEnabled,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   phoneTest('the latest-messages control is a round glass button', (
     tester,
   ) async {

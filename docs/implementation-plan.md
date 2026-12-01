@@ -1463,6 +1463,14 @@ Complete browser authentication, refresh/soft logout, backup setup, and device
 management. Implement classic sync fallback and local search over cached history,
 including its plaintext-at-rest policy and redaction handling.
 
+Spell check in the message field is still to do on the desktop. On iOS and
+Android, the composer uses the platform spell checker that Flutter exposes.
+Flutter has none on macOS, Windows or Linux, so the desktop needs a
+`SpellCheckService` backed by `desktop_services`: `NSSpellChecker` on macOS,
+the Windows spell-checking API, and a library such as Enchant or Hunspell on
+Linux. Keep misspellings and suggestions out of logs, since they are message
+text.
+
 Exit: the beta feature table is complete and interoperability checks pass against
 another established client and the supported authentication/sync configurations.
 Notifications and media work across reconnects without duplicates or lost sends.

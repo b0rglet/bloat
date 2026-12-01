@@ -12,6 +12,8 @@ Tap the up/down arrows beside **Chats** or the Space name to sort conversations.
 
 In rooms and threads, the floating title is centered over the messages. On a fully open Duo in portrait, Back sits in the side rail beside the conversation. Messages scroll behind the heading, attachment button, and message field. Scroll toward older messages to tuck the heading away. Scroll back toward newer messages to bring it back. The heading stays available when iOS requests accessible navigation.
 
+The message field underlines misspelled words. Tap one to choose a correction. The desktop apps do not check spelling yet because Flutter has no spell checker there.
+
 Double-tap a word in a message to select it. Drag the handles to extend the selection, then tap **Copy**. To start with the entire message selected, touch and hold it and choose **Select text**.
 
 Touch and hold a message to see its reactions and actions. Tap an emoji to react, or tap your selected emoji again to remove it. The smiley opens the searchable emoji sheet.

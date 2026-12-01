@@ -111,6 +111,7 @@ class BloatTextField extends StatefulWidget {
     this.obscureText = false,
     this.autocorrect = true,
     this.enableSuggestions = true,
+    this.spellCheck = false,
     this.minLines,
     this.maxLines = 1,
     this.maxLength,
@@ -136,6 +137,10 @@ class BloatTextField extends StatefulWidget {
       autocorrect,
       enableSuggestions,
       chrome;
+
+  /// Underlines misspelled words and offers corrections where the platform
+  /// gives Flutter a spell checker: iOS and Android, not the desktop.
+  final bool spellCheck;
   final int? minLines, maxLines, maxLength;
   final TextStyle? style, placeholderStyle;
   final TextInputType? keyboardType;
@@ -192,6 +197,14 @@ class _BloatTextFieldState extends State<BloatTextField> {
         obscureText: widget.obscureText,
         autocorrect: widget.autocorrect,
         enableSuggestions: widget.enableSuggestions,
+        spellCheckConfiguration:
+            widget.spellCheck &&
+                WidgetsBinding
+                    .instance
+                    .platformDispatcher
+                    .nativeSpellCheckServiceDefined
+            ? const SpellCheckConfiguration()
+            : null,
         minLines: widget.minLines,
         maxLines: widget.maxLines,
         maxLength: widget.maxLength,

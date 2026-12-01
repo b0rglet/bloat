@@ -7,6 +7,8 @@ phase and what is still untested. This guide covers what exists so far.
 Bloat runs on Android 10 (API 29) and later, on arm64 phones and x86_64
 emulators. It uses the mobile shell, keeps its credentials under an Android
 Keystore key and opens browser sign-in in a Custom Tab.
+The message field underlines misspelled words when the device has a
+spell checker turned on; tap one to choose a correction.
 
 ## Build flavours
 

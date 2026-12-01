@@ -1229,6 +1229,7 @@ class _MessageComposerState extends State<MessageComposer> {
                         maxLines: 7,
                         keyboardType: TextInputType.multiline,
                         textCapitalization: TextCapitalization.sentences,
+                        spellCheck: true,
                         placeholder: _hasFiles
                             ? (_attachments.length == 1
                                   ? 'Add a caption…'
