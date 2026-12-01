@@ -24,18 +24,21 @@ Future<void> showMessage(
 }) => tester.pumpWidget(
   BloatApplication(
     home: CupertinoPageScaffold(
-      child: Center(
-        child: SizedBox(
-          width: 700,
-          child: MessageText(
-            key: const ValueKey('message'),
-            body: body,
-            members: members,
-            roomId: roomId,
-            formattedBody: html,
-            style: const TextStyle(fontSize: 14),
-            onWebLink: web,
-            onMessageLink: matrix,
+      // Long messages scroll, as they do in the timeline.
+      child: SingleChildScrollView(
+        child: Center(
+          child: SizedBox(
+            width: 700,
+            child: MessageText(
+              key: const ValueKey('message'),
+              body: body,
+              members: members,
+              roomId: roomId,
+              formattedBody: html,
+              style: const TextStyle(fontSize: 14),
+              onWebLink: web,
+              onMessageLink: matrix,
+            ),
           ),
         ),
       ),
@@ -52,6 +55,49 @@ RenderParagraph paragraph(WidgetTester tester) =>
           )
           .first,
     );
+
+/// The paragraphs a message shows, in reading order, and whether each is a
+/// list marker. The room before list items, widgets inside paragraphs and
+/// code blocks are left out.
+List<(RenderParagraph, bool)> shownParagraphs(WidgetTester tester) {
+  final result = <(RenderParagraph, bool)>[];
+  for (final element
+      in find
+          .descendant(
+            of: find.byType(MessageText),
+            matching: find.byType(RichText),
+          )
+          .evaluate()) {
+    var hidden = false, marker = false;
+    element.visitAncestorElements((ancestor) {
+      final widget = ancestor.widget;
+      if (widget is MessageText) return false;
+      if (widget is RichText ||
+          widget is MessageCodeBlock ||
+          widget is Opacity && widget.opacity == 0) {
+        hidden = true;
+        return false;
+      }
+      if (widget is Stack) marker = true;
+      return true;
+    });
+    if (!hidden) result.add((element.renderObject! as RenderParagraph, marker));
+  }
+  return result;
+}
+
+/// What a message shows: a line per paragraph, with each list marker in
+/// front of its item's text.
+String shownText(WidgetTester tester) {
+  final text = StringBuffer();
+  var marker = true;
+  for (final (paragraph, isMarker) in shownParagraphs(tester)) {
+    if (!marker) text.write('\n');
+    text.write(paragraph.text.toPlainText());
+    marker = isMarker;
+  }
+  return text.toString();
+}
 
 Iterable<TextSpan> spans(InlineSpan value) sync* {
   if (value is TextSpan) {
@@ -94,12 +140,12 @@ void main() {
         html: '<span data-mx-spoiler>surprise</span><ul>$items</ul>',
       );
       expect(find.text('[Spoiler — reveal]'), findsOneWidget);
-      expect(paragraph(tester).text.toPlainText(), contains('ordinary'));
-      expect(paragraph(tester).text.toPlainText(), isNot(contains('surprise')));
+      expect(shownText(tester), contains('ordinary'));
+      expect(shownText(tester), isNot(contains('surprise')));
       await tester.ensureVisible(find.text('[Spoiler — reveal]'));
       await tester.tap(find.text('[Spoiler — reveal]'));
       await tester.pump();
-      expect(paragraph(tester).text.toPlainText(), contains('surprise'));
+      expect(shownText(tester), contains('surprise'));
     },
   );
   testWidgets(
@@ -110,13 +156,15 @@ void main() {
         html:
             '<ul>${[for (var i = 0; i < 65; i++) '<li><a href="https://example.org/$i">item $i</a></li>'].join()}</ul>',
       );
-      var text = paragraph(tester).text.toPlainText();
+      var text = shownText(tester);
       expect(text, isNot(contains('plain fallback')));
       expect('• '.allMatches(text), hasLength(65));
       expect(text, contains('• item 64'));
       // The renderer links at most 32 targets per message.
       expect(
-        spans(paragraph(tester).text).where((s) => s.recognizer != null),
+        shownParagraphs(tester)
+            .expand((shown) => spans(shown.$1.text))
+            .where((s) => s.recognizer != null),
         hasLength(32),
       );
 
@@ -481,7 +529,7 @@ void main() {
             '<object>EXECUTE</object><audio>STYLES</audio><img src="https://tracker.test/pixel">'
             '<embed src="https://tracker.test"><mx-reply>OLD QUOTE</mx-reply>',
       );
-      final text = paragraph(tester).text.toPlainText();
+      final text = shownText(tester);
       expect(text, contains('Bold italic gone'));
       expect(text, contains('• one'));
       expect(
@@ -572,7 +620,7 @@ void main() {
         tester,
         html: '<ol><li>First</li><li>Second<ul><li>Nested</li></ul></li><li>Third</li></ol>',
       );
-      final text = paragraph(tester).text.toPlainText();
+      final text = shownText(tester);
       expect(text, contains('1. First'));
       expect(text, contains('2. Second'));
       expect(text, contains('• Nested'));
@@ -598,8 +646,7 @@ void main() {
         (
           '<ol><li>First</li><li>Second<ul><li>Nested</li></ul></li>'
               '<li>Third</li></ol>',
-          // The placeholder indents the nested item.
-          '1. First\n2. Second\n￼• Nested\n3. Third',
+          '1. First\n2. Second\n• Nested\n3. Third',
         ),
         // A loose list wraps each item in a paragraph.
         (
@@ -620,30 +667,74 @@ void main() {
         ),
         ('<p>a</p><hr><p>b</p>', 'a\n\n────────\n\nb'),
         ('<p>a<br>b</p><p>c</p>', 'a\nb\n\nc'),
+        // Like HTML, a line starts without the space the source has there.
+        ('<p>a<br>\nb</p>', 'a\nb'),
+        ('<ul><li> a<br> b</li></ul>', '• a\nb'),
+        // A fence past the code block bound is text in the code font.
+        (
+          '<pre><code>x</code></pre>' * 8 +
+              '<pre><code>x<br>  kept</code></pre>',
+          null,
+        ),
       ]) {
         await showMessage(tester, html: html);
-        expect(paragraph(tester).text.toPlainText(), expected, reason: html);
+        if (expected == null) {
+          // Code keeps its own spaces.
+          expect(shownText(tester), endsWith('\n  kept'), reason: html);
+        } else {
+          expect(shownText(tester), expected, reason: html);
+        }
       }
     },
   );
 
-  testWidgets('nested lists and the other lines of an item start at its text', (
+  testWidgets('list items wrap under their own text at every depth', (
     tester,
   ) async {
-    // The left edge of the first glyph of [needle] after [from].
-    double left(String needle, {String from = '', RenderParagraph? within}) {
-      final render = within ?? paragraph(tester);
-      final text = render.text.toPlainText();
-      final start = text.indexOf(needle, text.indexOf(from));
-      expect(start, isNonNegative, reason: 'Shows $needle in $text');
-      return render
-          .getBoxesForSelection(
-            TextSelection(baseOffset: start, extentOffset: start + 1),
-          )
-          .first
-          .left;
+    // The global left edge of the first glyph of [needle] in the first
+    // paragraph that shows it after the one that shows [after].
+    double x(String needle, {String after = ''}) {
+      var seen = after.isEmpty;
+      for (final (paragraph, _) in shownParagraphs(tester)) {
+        final text = paragraph.text.toPlainText();
+        final start = text.indexOf(needle);
+        if (seen && start >= 0) {
+          final box = paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: start, extentOffset: start + 1),
+              )
+              .first;
+          return paragraph.localToGlobal(Offset(box.left, 0)).dx;
+        }
+        if (text.contains(after)) seen = true;
+      }
+      fail('Shows no $needle after $after: ${shownText(tester)}');
     }
 
+    // The global left edge of each line of the paragraph that shows
+    // [needle].
+    List<double> lineStarts(String needle) {
+      final paragraph = shownParagraphs(tester)
+          .map((shown) => shown.$1)
+          .firstWhere((shown) => shown.text.toPlainText().contains(needle));
+      final length = paragraph.text.toPlainText().length;
+      final starts = <double, double>{};
+      for (final box in paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: length),
+      )) {
+        starts.update(
+          box.top,
+          (left) => left < box.left ? left : box.left,
+          ifAbsent: () => box.left,
+        );
+      }
+      return [
+        for (final left in starts.values)
+          paragraph.localToGlobal(Offset(left, 0)).dx,
+      ];
+    }
+
+    const long = 'Another nested item that is long enough to wrap';
     for (final scale in [1.0, 1.5]) {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -652,76 +743,78 @@ void main() {
       await showMessage(
         tester,
         html:
-            '<ol><li>First</li><li>Second<ul><li>Nested<ul><li>Deeper</li>'
-            '</ul></li></ul></li><li>Third</li></ol>',
+            '<ol><li>First</li><li>Second<ul><li>Nested</li><li>$long $long'
+            '<ul><li>Deeper</li></ul></li></ul></li><li>Third</li></ol>',
       );
-      expect(left('1.'), 0, reason: reason);
-      expect(left('3.'), 0, reason: reason);
-      // Each nested bullet starts where its parent item's text does.
-      expect(left('•', from: 'Second') - left('Second'), 0, reason: reason);
-      expect(left('Nested'), greaterThan(left('•', from: 'Second')));
-      expect(left('•', from: 'Nested') - left('Nested'), 0, reason: reason);
-      expect(left('Deeper'), greaterThan(left('•', from: 'Nested')));
-      final nested = paragraph(tester).size.height;
+      // Every item's text starts at the same place, after its marker.
+      expect(x('First'), greaterThan(x('1.')), reason: reason);
+      expect(x('Second') - x('First'), 0, reason: reason);
+      expect(x('Third') - x('First'), 0, reason: reason);
+      // Each nested marker starts where its parent item's text does.
+      expect(x('•', after: 'Second') - x('Second'), 0, reason: reason);
+      expect(x('Another') - x('Nested'), 0, reason: reason);
+      expect(x('•', after: 'Another') - x('Another'), 0, reason: reason);
+      expect(x('Deeper'), greaterThan(x('Another')), reason: reason);
+      // A long item wraps under its own text.
+      final starts = lineStarts('Another');
+      expect(starts, hasLength(greaterThan(1)), reason: reason);
+      for (final start in starts) {
+        expect(start - x('Another'), 0, reason: reason);
+      }
+
+      // Rows of markers and text keep the line height.
+      double height() => tester.getSize(find.byType(MessageText)).height;
       await showMessage(
         tester,
         html:
-            '<ol><li>First</li><li>Second</li><li>Nested</li><li>Deeper</li>'
-            '<li>Third</li></ol>',
+            '<ol><li>First</li><li>Second<ul><li>Nested<ul><li>Deeper</li>'
+            '</ul></li></ul></li><li>Third</li></ol>',
       );
-      expect(
-        nested,
-        paragraph(tester).size.height,
-        reason: 'The indent keeps the line height. $reason',
-      );
+      final nested = height();
+      await showMessage(tester, html: '<p>a<br>b<br>c<br>d<br>e</p>');
+      expect(nested, height(), reason: reason);
 
-      for (final (html, line, item) in [
+      // Numbers end at the same place, so the items' text lines up.
+      await showMessage(
+        tester,
+        html:
+            '<ol>${[for (var i = 1; i <= 10; i++) '<li>item $i</li>'].join()}</ol>',
+      );
+      expect(x('.', after: 'item 9') - x('.', after: 'item 8'), 0);
+      expect(x('item 10') - x('item 1'), 0, reason: reason);
+      expect(x('1', after: 'item 9'), lessThan(x('9', after: 'item 8')));
+
+      for (final (html, line, after) in [
         // A loose item's second paragraph.
-        ('<ul><li><p>one</p><p>more</p></li></ul>', 'more', 'one'),
-        ('<ul><li>one<br>more</li></ul>', 'more', 'one'),
+        ('<ul><li><p>one</p><p>more</p></li></ul>', 'more', ''),
+        ('<ul><li>one<br>more</li></ul>', 'more', ''),
+        ('<ul><li>one<br>\nmore</li></ul>', 'more', ''),
         // The item's text after a nested list.
-        ('<ul><li>one<ul><li>x</li></ul>more</li></ul>', 'more', 'one'),
-        ('<ol><li>one<blockquote>more</blockquote></li></ol>', 'more', 'one'),
+        ('<ul><li>one<ul><li>x</li></ul>more</li></ul>', 'more', ''),
+        ('<ol><li>one<blockquote>more</blockquote></li></ol>', 'more', ''),
         // A list directly in a list, which some editors write.
         ('<ul><li>one</li><ul><li>more</li></ul></ul>', '•', 'one'),
       ]) {
         await showMessage(tester, html: html);
-        expect(
-          left(line, from: 'one\n') - left(item),
-          0,
-          reason: '$html, $reason',
-        );
+        expect(x(line, after: after) - x('one'), 0, reason: '$html, $reason');
       }
 
-      // A code block in an item starts at the item's text. The paragraph
-      // before it ends at its last line, and the item continues after it.
+      // A code block in an item starts at the item's text, and the item
+      // continues after it.
       await showMessage(
         tester,
         html:
             '<ol><li><p>Run:</p><pre><code>flutter test</code></pre>'
             '<p>then</p></li><li>Next</li></ol>',
       );
-      final run = paragraph(tester);
-      expect(run.text.toPlainText(), '1. Run:');
-      double global(String needle, RenderParagraph render) =>
-          render.localToGlobal(Offset(left(needle, within: render), 0)).dx;
-      final itemText = global('Run', run);
+      expect(shownText(tester), '1. Run:\nthen\n2. Next');
       expect(
-        tester.getTopLeft(find.byType(MessageCodeBlock)).dx - itemText,
+        tester.getTopLeft(find.byType(MessageCodeBlock)).dx - x('Run'),
         0,
         reason: reason,
       );
-      final rest = find
-          .descendant(
-            of: find.byType(MessageText),
-            matching: find.byType(RichText),
-          )
-          .evaluate()
-          .map((element) => element.renderObject! as RenderParagraph)
-          .firstWhere((render) => render.text.toPlainText().contains('then'));
-      expect(rest.text.toPlainText(), '￼then\n2. Next');
-      expect(global('then', rest) - itemText, 0, reason: reason);
-      expect(global('2.', rest), global('1.', run), reason: reason);
+      expect(x('then') - x('Run'), 0, reason: reason);
+      expect(x('2.') - x('1.'), 0, reason: reason);
     }
   });
 

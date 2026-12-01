@@ -423,10 +423,16 @@ void main() {
               '<li>check</li>\n</ul>',
           'Checklist:\n• run x\n• check',
         ),
-        // The room before a nested item is not text.
+        // The room before a nested item is not text, and a marker runs on
+        // into its item's text.
         (
           '<ol><li>Second<ul><li>Nested<br>more</li></ul></li></ol>',
           '1. Second\n• Nested\nmore',
+        ),
+        // A paragraph after a list keeps its blank line.
+        (
+          '<ul><li>one</li><li>two</li></ul><p>after</p>',
+          '• one\n• two\n\nafter',
         ),
         // Code that wraps copies as one command, without padding.
         (

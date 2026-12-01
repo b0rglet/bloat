@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/rendering.dart'
+    show Selectable, SelectedContent, SelectionRegistrar;
 import 'package:html/dom.dart' as html;
 import 'package:html/parser.dart' as html;
 
@@ -95,6 +96,7 @@ class _MessageTextState extends State<MessageText> {
   bool _truncated = false;
   Uri? _previewTarget;
   final _selection = _MessageSelectionDelegate();
+  late final _markers = _MarkerRegistrar(_selection);
 
   void _clear() {
     for (final recognizer in _recognizers) {
@@ -243,14 +245,13 @@ class _MessageTextState extends State<MessageText> {
     bool code = false,
     String path = '',
     int ordinal = 1,
-    List<InlineSpan> indent = const [],
+    String? markerRoom,
+    List<_ListMarker> indent = const [],
   }) {
     if (++_nodes > 2048 || depth > 32) {
       _truncated = true;
       return const [];
     }
-    // Lines inside a list item start at the item's text.
-    late final lead = indent.isEmpty ? null : _ListIndent(indent, widget.style);
     if (node is html.Text) {
       return _plain(
         code ? node.data : node.data.replaceAll(RegExp(r'\s+'), ' '),
@@ -262,12 +263,14 @@ class _MessageTextState extends State<MessageText> {
       return const [];
     }
     final tag = node.localName!;
-    if (tag == 'br') return [const TextSpan(text: '\n'), ?lead];
+    if (tag == 'br') {
+      return [const _LineBreak(), if (indent.isNotEmpty) _LineStart(indent)];
+    }
     if (tag == 'hr') {
       return [
-        _BlockBreak(indent: lead),
+        _BlockBreak(indent: indent),
         const TextSpan(text: '────────'),
-        _BlockBreak(endsParagraph: true, indent: lead),
+        _BlockBreak(endsParagraph: true, indent: indent),
       ];
     }
     if (tag == 'span' && node.attributes.containsKey('data-mx-spoiler')) {
@@ -390,16 +393,35 @@ class _MessageTextState extends State<MessageText> {
     final block = _blocks.contains(tag) || tag == 'li';
     final result = <InlineSpan>[];
     if (block) {
-      result.add(_BlockBreak(opensList: list || tag == 'li', indent: lead));
+      result.add(_BlockBreak(opensList: list || tag == 'li', indent: indent));
     }
     var inner = indent;
     if (tag == 'li') {
       final ordered = node.parent?.localName == 'ol';
-      final marker = _ListMarker(ordered ? '$ordinal. ' : '• ', next);
+      final marker = _ListMarker(
+        ordered ? '$ordinal. ' : '• ',
+        next,
+        indent: indent,
+        room: markerRoom,
+      );
       result.add(marker);
       inner = [...indent, marker];
     }
     var listOrdinal = 0;
+    // Every marker of a list gets the room of its widest one, so the items'
+    // text starts at the same place.
+    String? room;
+    if (list) {
+      final items = node.nodes
+          .where((n) => n is html.Element && n.localName == 'li')
+          .length;
+      final first = '${listOrdinal + 1}. ', last = '${listOrdinal + items}. ';
+      room = tag == 'ul'
+          ? '• '
+          : last.length >= first.length
+          ? last
+          : first;
+    }
     for (final (index, child) in node.nodes.indexed) {
       final element = child is html.Element ? child.localName : null;
       if (element == 'li') listOrdinal++;
@@ -411,6 +433,7 @@ class _MessageTextState extends State<MessageText> {
           code: isCode,
           path: '$path.$index',
           ordinal: listOrdinal,
+          markerRoom: room,
           // Some editors put a nested list directly in a list, not in an
           // item. Indent it as if it were in one.
           indent: list && (element == 'ul' || element == 'ol')
@@ -425,7 +448,7 @@ class _MessageTextState extends State<MessageText> {
         _BlockBreak(
           endsParagraph:
               tag != 'li' && tag != 'tr' && !(list && indent.isNotEmpty),
-          indent: lead,
+          indent: indent,
         ),
       );
     }
@@ -446,30 +469,52 @@ class _MessageTextState extends State<MessageText> {
             span.children == null &&
             span.recognizer == null;
     final result = <InlineSpan>[];
+    // Like HTML, a line starts without the space the source has there.
+    var lineStart = false;
     var index = 0;
     while (index < spans.length) {
-      var end = index, paragraph = false, list = false, breaks = false;
-      _ListIndent? lead;
+      var end = index, paragraph = false, list = false;
+      _BlockBreak? last;
       for (; end < spans.length && between(spans[end]); end++) {
         if (spans[end] case final _BlockBreak mark) {
-          breaks = true;
           paragraph |= mark.endsParagraph;
           list |= mark.opensList;
-          lead = mark.indent;
+          last = mark;
         }
       }
-      if (!breaks) {
-        result.add(spans[index++]);
+      if (last == null) {
+        final span = spans[index++];
+        final added = lineStart ? _withoutLeadingSpace(span) : span;
+        result.add(added);
+        lineStart =
+            added is _LineBreak ||
+            added is _ListMarker ||
+            lineStart && added.toPlainText().isEmpty;
         continue;
       }
       index = end;
       if (result.isEmpty || end == spans.length || result.last is _ListMarker) {
         continue;
       }
-      result.add(TextSpan(text: paragraph && !list ? '\n\n' : '\n'));
-      if (lead != null) result.add(lead);
+      result
+        ..add(TextSpan(text: paragraph && !list ? '\n\n' : '\n'))
+        ..add(_LineStart(last.indent));
+      lineStart = true;
     }
     return result;
+  }
+
+  /// [span] without leading spaces, if it is plain text outside code.
+  static InlineSpan _withoutLeadingSpace(InlineSpan span) {
+    if (span.runtimeType != TextSpan) return span;
+    final text = span as TextSpan;
+    if (text.children != null ||
+        text.recognizer != null ||
+        text.style?.fontFamily == bloatMonospaceFamily ||
+        text.text?.startsWith(' ') != true) {
+      return span;
+    }
+    return TextSpan(text: text.text!.trimLeft(), style: text.style);
   }
 
   void _anchorText(html.Node node, int depth, StringBuffer output) {
@@ -590,54 +635,23 @@ class _MessageTextState extends State<MessageText> {
     ];
     // Text groups a paragraph with its inline mentions into one selectable,
     // so they copy in reading order on one line.
-    if (!spans.any((span) => span is _CodeBlockSpan)) {
+    if (!spans.any((span) => span is _CodeBlockSpan || span is _ListMarker)) {
+      final text = [
+        for (final span in spans)
+          if (span is! _LineStart) span,
+      ];
       return _withPreview(
         _withCodeBoxes(
           spans,
           Text.rich(
-            TextSpan(children: _withoutEdgeGaps(spans)),
+            TextSpan(children: _withoutEdgeGaps(text)),
             style: widget.style,
           ),
         ),
       );
     }
-    final parts = <Widget>[];
-    var prose = <InlineSpan>[];
-    void flush() {
-      while (prose.isNotEmpty &&
-          prose.first is TextSpan &&
-          (prose.first as TextSpan).text?.trim().isEmpty == true) {
-        prose.removeAt(0);
-      }
-      // An indent at the end starts an empty line before a code block.
-      while (prose.isNotEmpty &&
-          (prose.last is _ListIndent ||
-              prose.last is TextSpan &&
-                  (prose.last as TextSpan).text?.trim().isEmpty == true)) {
-        prose.removeLast();
-      }
-      if (prose.isNotEmpty) {
-        parts.add(
-          Text.rich(
-            TextSpan(children: _withoutEdgeGaps(prose)),
-            style: widget.style,
-          ),
-        );
-      }
-      prose = [];
-    }
-
-    for (final span in spans) {
-      if (span is _CodeBlockSpan) {
-        flush();
-        parts.add(span.child);
-      } else {
-        prose.add(span);
-      }
-    }
-    flush();
     // The IRC selection registrar sorts columns horizontally. Register this
-    // structured body once, then order its paragraphs/code vertically inside it.
+    // structured body once, then order its blocks vertically inside it.
     return _withPreview(
       SelectionContainer(
         delegate: _selection,
@@ -646,10 +660,118 @@ class _MessageTextState extends State<MessageText> {
           Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: parts,
+            children: _layout(spans),
           ),
         ),
       ),
+    );
+  }
+
+  /// Lays out a body with lists or code blocks a block at a time. A list item
+  /// hangs its marker in front of text that wraps under itself, and the
+  /// item's other lines and nested lists start at that text.
+  List<Widget> _layout(List<InlineSpan> spans) {
+    final blocks = <Widget>[];
+    var prose = <InlineSpan>[];
+    // The markers of the items around the current block, the marker it
+    // hangs, and whether the block before it is code.
+    var indent = const <_ListMarker>[];
+    _ListMarker? marker;
+    var afterCode = false;
+
+    void flush() {
+      bool blank(InlineSpan span) =>
+          span is TextSpan &&
+          span is! _BlankLine &&
+          span.children == null &&
+          span.text?.trim().isEmpty == true;
+      while (prose.isNotEmpty && blank(prose.first)) {
+        prose.removeAt(0);
+      }
+      while (prose.isNotEmpty && blank(prose.last)) {
+        prose.removeLast();
+      }
+      if (prose.isNotEmpty || marker != null) {
+        final text = Text.rich(
+          TextSpan(
+            children: _withoutEdgeGaps(prose, afterMarker: marker != null),
+          ),
+          style: widget.style,
+        );
+        blocks.add(_block(indent, marker, text));
+        afterCode = false;
+      }
+      prose = [];
+      marker = null;
+    }
+
+    for (final (index, span) in spans.indexed) {
+      switch (span) {
+        case _CodeBlockSpan():
+          flush();
+          blocks.add(_block(span.indent, null, span.child, code: true));
+          indent = span.indent;
+          afterCode = true;
+        case _ListMarker():
+          flush();
+          indent = span.indent;
+          marker = span;
+        case _LineStart(indent: final line):
+          // A line at the block's text continues the block, break and all.
+          final next = index + 1 < spans.length ? spans[index + 1] : null;
+          final opensBlock = next is _ListMarker || next is _CodeBlockSpan;
+          final started = prose.length > 1 || marker != null;
+          if (!opensBlock &&
+              started &&
+              _sameMarkers(line, [...indent, ?marker])) {
+            continue;
+          }
+          // Otherwise the break separates two blocks. A blank line stays as
+          // the new block's empty first line, except after code, which has
+          // room around it.
+          final gap = prose.isEmpty ? null : prose.removeLast();
+          final blankLine = gap is TextSpan && gap.text == '\n\n';
+          final followsCode = afterCode && !started;
+          flush();
+          indent = line;
+          if (blankLine && !opensBlock && !followsCode) {
+            prose.add(const _BlankLine());
+          }
+        default:
+          prose.add(span);
+      }
+    }
+    flush();
+    return blocks;
+  }
+
+  static bool _sameMarkers(List<_ListMarker> a, List<_ListMarker> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  /// A block inside list items starts at the innermost item's text. An
+  /// item's first block hangs the item's marker in front of it.
+  Widget _block(
+    List<_ListMarker> indent,
+    _ListMarker? marker,
+    Widget body, {
+    bool code = false,
+  }) {
+    if (indent.isEmpty && marker == null) return body;
+    return Row(
+      crossAxisAlignment: code
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        if (indent.isNotEmpty) _MarkerSpace(indent, widget.style),
+        if (marker != null) _HangingMarker(marker, widget.style, _markers),
+        Expanded(child: body),
+      ],
     );
   }
 
@@ -664,13 +786,18 @@ class _MessageTextState extends State<MessageText> {
   }
 
   /// Drops the room beside inline code where it starts or ends a line of the
-  /// source, so the code lines up with the text above and below it.
-  static List<InlineSpan> _withoutEdgeGaps(List<InlineSpan> spans) {
+  /// source, so the code lines up with the text above and below it. Code
+  /// that starts a list item keeps its room from the item's marker.
+  static List<InlineSpan> _withoutEdgeGaps(
+    List<InlineSpan> spans, {
+    bool afterMarker = false,
+  }) {
     bool besideText(int index) {
       final before =
           index + 1 < spans.length && spans[index + 1] is InlineCodeSpan;
       final neighbour = before ? index - 1 : index + 1;
-      if (neighbour < 0 || neighbour >= spans.length) return false;
+      if (neighbour < 0) return afterMarker;
+      if (neighbour >= spans.length) return false;
       final text = spans[neighbour].toPlainText();
       return before ? !text.endsWith('\n') : !text.startsWith('\n');
     }
@@ -776,26 +903,13 @@ class _CodeBlockSpan extends WidgetSpan {
     required String code,
     required TextStyle style,
     String? language,
-    List<InlineSpan> indent = const [],
+    this.indent = const [],
   }) : super(
-         child: _indented(
-           indent,
-           style,
-           MessageCodeBlock(code: code, language: language, style: style),
-         ),
+         child: MessageCodeBlock(code: code, language: language, style: style),
        );
 
-  /// A block in a list item starts at the item's text.
-  static Widget _indented(List<InlineSpan> indent, TextStyle style, Widget c) {
-    if (indent.isEmpty) return c;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _MarkerSpace(indent, style),
-        Expanded(child: c),
-      ],
-    );
-  }
+  /// The markers of the list items the code block is in.
+  final List<_ListMarker> indent;
 }
 
 /// A line break on one side of a block element, before runs are merged.
@@ -803,7 +917,7 @@ class _BlockBreak extends TextSpan {
   const _BlockBreak({
     this.opensList = false,
     this.endsParagraph = false,
-    this.indent,
+    this.indent = const [],
   }) : super(text: '\n');
 
   /// Opens a list or list item, which needs no blank line before it.
@@ -812,44 +926,64 @@ class _BlockBreak extends TextSpan {
   /// Closes a paragraph-like block, which is followed by a blank line.
   final bool endsParagraph;
 
-  /// Starts the following line at the text of the list items around it.
-  final _ListIndent? indent;
+  /// The markers of the list items around the line after the break.
+  final List<_ListMarker> indent;
+}
+
+/// Where the line after a merged break starts: at the text of the list items
+/// around it. It has no text of its own.
+class _LineStart extends TextSpan {
+  const _LineStart(this.indent) : super(text: '');
+  final List<_ListMarker> indent;
+}
+
+/// The empty first line of a block that follows a blank line.
+class _BlankLine extends TextSpan {
+  const _BlankLine() : super(text: '\n');
+}
+
+/// A `<br>`.
+class _LineBreak extends TextSpan {
+  const _LineBreak() : super(text: '\n');
 }
 
 /// The bullet or number that starts a list item.
 class _ListMarker extends TextSpan {
-  const _ListMarker(String text, TextStyle style)
-    : super(text: text, style: style);
+  const _ListMarker(
+    String text,
+    TextStyle style, {
+    this.indent = const [],
+    String? room,
+  }) : room = room ?? text,
+       super(text: text, style: style);
+
+  /// The markers of the list items this item is in.
+  final List<_ListMarker> indent;
+
+  /// The widest marker of the item's list. The marker ends where its room
+  /// does, so the text of every item starts at the same place.
+  final String room;
 }
 
-/// Room at the start of a line for the markers of the list items around it,
-/// so the line starts at the innermost item's text.
-class _ListIndent extends WidgetSpan {
-  _ListIndent(List<InlineSpan> markers, TextStyle style)
-    : super(
-        alignment: PlaceholderAlignment.baseline,
-        baseline: TextBaseline.alphabetic,
-        // The paragraph scales its placeholders by its own text scale.
-        child: _MarkerSpace(markers, style, textScaler: TextScaler.noScaling),
-      );
-}
-
-/// Unpainted copies of list markers, exactly as wide as the markers drawn
-/// above them. Selection and copies leave them out.
+/// Unpainted room as wide as the room of list markers. Selection and copies
+/// leave it out.
 class _MarkerSpace extends StatelessWidget {
-  const _MarkerSpace(this.markers, this.style, {this.textScaler});
-  final List<InlineSpan> markers;
+  const _MarkerSpace(this.markers, this.style);
+  final List<_ListMarker> markers;
   final TextStyle style;
-  final TextScaler? textScaler;
 
   @override
   Widget build(BuildContext context) => SelectionContainer.disabled(
     child: Opacity(
       opacity: 0,
       child: Text.rich(
-        TextSpan(children: markers),
+        TextSpan(
+          children: [
+            for (final marker in markers)
+              TextSpan(text: marker.room, style: marker.style),
+          ],
+        ),
         style: style,
-        textScaler: textScaler,
         maxLines: 1,
         softWrap: false,
       ),
@@ -857,23 +991,69 @@ class _MarkerSpace extends StatelessWidget {
   );
 }
 
+/// A list item's marker at the end of its room, in front of the item's text.
+class _HangingMarker extends StatelessWidget {
+  const _HangingMarker(this.marker, this.style, this.registrar);
+  final _ListMarker marker;
+  final TextStyle style;
+  final SelectionRegistrar registrar;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: AlignmentDirectional.topEnd,
+    children: [
+      _MarkerSpace([marker], style),
+      SelectionRegistrarScope(
+        registrar: registrar,
+        child: Text.rich(marker, style: style, maxLines: 1, softWrap: false),
+      ),
+    ],
+  );
+}
+
+/// Registers list markers with the message's selection, which runs each
+/// marker on into the item's text.
+class _MarkerRegistrar implements SelectionRegistrar {
+  _MarkerRegistrar(this.selection);
+  final _MessageSelectionDelegate selection;
+
+  @override
+  void add(Selectable selectable) {
+    selection.markers.add(selectable);
+    selection.add(selectable);
+  }
+
+  @override
+  void remove(Selectable selectable) {
+    selection.markers.remove(selectable);
+    selection.remove(selectable);
+  }
+}
+
 class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {
+  /// List markers, which run on into the item's text after them.
+  final markers = <Selectable>{};
+
+  /// Paragraphs and code blocks copy on lines of their own. A block after a
+  /// blank line starts with its own newline.
   @override
   SelectedContent? getSelectedContent() {
-    final selected = [
-      for (final selectable in selectables)
-        if (selectable.getSelectedContent() case final SelectedContent content)
-          if (content.plainText.isNotEmpty) content.plainText,
-    ];
-    if (selected.isEmpty) return null;
-    final output = StringBuffer(selected.first);
-    for (var i = 1; i < selected.length; i++) {
-      if (!selected[i - 1].endsWith('\n') && !selected[i].startsWith('\n')) {
+    final output = StringBuffer();
+    String? previous;
+    var marker = false;
+    for (final selectable in selectables) {
+      final text = selectable.getSelectedContent()?.plainText;
+      if (text == null || text.isEmpty) continue;
+      if (previous != null && !marker && !previous.endsWith('\n')) {
         output.write('\n');
       }
-      output.write(selected[i]);
+      output.write(text);
+      previous = text;
+      marker = markers.contains(selectable);
     }
-    return SelectedContent(plainText: output.toString());
+    return previous == null
+        ? null
+        : SelectedContent(plainText: output.toString());
   }
 }
 
