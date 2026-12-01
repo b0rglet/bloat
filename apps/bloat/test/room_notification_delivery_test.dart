@@ -131,14 +131,17 @@ void main() {
       settings(RoomNotificationMode.muted);
       await tester.pump(const Duration(milliseconds: 400));
       expect(desktop.delivered.map((item) => item['event']), [r'$other']);
-      expect(
-        desktop.calls
-            .where((call) => call.$1 == 'clearRoom')
-            .map((call) => call.$2),
-        [
-          {'room': firstRoom.id},
-        ],
-      );
+      // Startup also withdraws any verification card from an earlier run.
+      Iterable<Map<String, dynamic>?> roomClears() => desktop.calls
+          .where(
+            (call) =>
+                call.$1 == 'clearRoom' &&
+                call.$2?['room'] != NotificationCoordinator.verificationTarget,
+          )
+          .map((call) => call.$2);
+      expect(roomClears(), [
+        {'room': firstRoom.id},
+      ]);
       expect(desktop.calls.where((call) => call.$1 == 'badge').last.$2, {
         'count': 2,
       });
@@ -147,10 +150,7 @@ void main() {
       // Repeated snapshots must not keep clearing the same room's OS cards.
       settings(RoomNotificationMode.muted);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        desktop.calls.where((call) => call.$1 == 'clearRoom'),
-        hasLength(1),
-      );
+      expect(roomClears(), hasLength(1));
     },
   );
 

@@ -366,6 +366,46 @@ async fn thread_previews_do_not_revive_redacted_originals() {
     assert_eq!(preview.kind, MessageKind::Redacted);
 }
 
+#[test]
+fn plaintext_stickers_and_polls_in_encrypted_rooms_are_sent_in_clear() {
+    use super::super::presentation::cached_authenticity;
+    let event = |kind: &str, content: Value| {
+        raw(&json!({
+            "type": kind, "room_id": ROOM, "event_id": format!("${kind}"),
+            "sender": SENDER, "origin_server_ts": 11, "content": content
+        }))
+    };
+    for plaintext in [
+        event(
+            "m.room.message",
+            json!({"msgtype": "m.text", "body": "Hello"}),
+        ),
+        event(
+            "m.sticker",
+            json!({"body": "Cat", "url": "mxc://localhost/cat", "info": {}}),
+        ),
+        event(
+            "m.poll.start",
+            json!({"m.poll": {"question": {"m.text": [{"body": "Lunch?"}]}, "answers": []}}),
+        ),
+    ] {
+        assert_eq!(
+            cached_authenticity(&plaintext, true),
+            Authenticity::SentInClear
+        );
+        assert_eq!(
+            cached_authenticity(&plaintext, false),
+            Authenticity::Unknown
+        );
+    }
+    // An encrypted event awaiting its keys has no plaintext to warn about.
+    let pending = event(
+        "m.room.encrypted",
+        json!({"algorithm": "m.megolm.v1.aes-sha2"}),
+    );
+    assert_eq!(cached_authenticity(&pending, true), Authenticity::Unknown);
+}
+
 #[tokio::test]
 async fn thread_previews_use_the_selected_replacements_authenticity() {
     let fixture = Fixture::new(vec![]);

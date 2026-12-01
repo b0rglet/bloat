@@ -189,7 +189,10 @@ account also withdraws the device's push token, so the gateway reports it
 unregistered and the homeserver drops the pusher. While other accounts remain
 on the device the shared token stays registered, and the homeserver may still
 send the removed account's generic alerts until it signs in again. Bloat shows
-no alerts while it is in the foreground. After an app
+no alerts while it is in the foreground. Once a room is read through its
+latest message, here or on another device, Bloat withdraws the alerts of its
+earlier messages outside threads after it has synced them, loading up to two
+pages of older messages to find ones a sync skipped. After an app
 reinstall, Bloat removes saved sign-ins whose installation data was erased.
 An ordinary update or offload preserves accounts and their local history.
 

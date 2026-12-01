@@ -971,6 +971,17 @@ and drafts exist only in memory.
 - Message menus and the Members list offer **Verify user** for another person.
   Requests identify both the local account and the other person's full Matrix ID;
   incoming requests require explicit acceptance and matching-code confirmation.
+  Requests expire after ten minutes, so a pending one shows outside Settings
+  too: on desktop as a **Review verification requests** button in the sidebar
+  for each signed-in account that has one, and on phones as a row above the
+  Chats list. Each opens that account's settings. While no Bloat window is
+  focused, a desktop account with notifications on also gets one card saying
+  that a verification request is waiting. It never names the requester or a
+  device; with several accounts and previews on, its title names the
+  receiving account, as message cards do. A newer request replaces it, a
+  click opens the account's settings and the card is withdrawn once none is
+  pending. Phones get no system alert: they receive requests only while Bloat
+  runs, and in the foreground the row shows them.
   The local device and its signing keys must be ready first. Click a message's
   warning icon for its security explanation and verification/account actions.
   Verifying an identity does not by itself prove the original source of restored

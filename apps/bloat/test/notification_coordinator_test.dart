@@ -110,6 +110,112 @@ void main() {
     await desktop.eventStream.close();
   });
 
+  testWidgets(
+    'an inactive account posts no verification card while a window has focus',
+    (tester) async {
+      await coordinator.dispose();
+      var windowFocused = true;
+      coordinator = NotificationCoordinator(
+        controller,
+        desktop: desktop,
+        windowFocused: () => windowFocused,
+      );
+      await coordinator.start();
+      const offer = DeviceVerificationOffer(
+        id: 'flow-1',
+        userId: '@me:test',
+        deviceId: 'PHONE',
+      );
+      controller.verificationOffers.value = const [offer];
+      expect(desktop.delivered, isEmpty);
+      windowFocused = false;
+      controller.verificationOffers.value = const [
+        offer,
+        DeviceVerificationOffer(
+          id: 'flow-2',
+          userId: '@me:test',
+          deviceId: 'PHONE',
+        ),
+      ];
+      expect(desktop.delivered.single['event'], endsWith('/flow-2'));
+      await tester.pump(const Duration(milliseconds: 100));
+    },
+  );
+
+  testWidgets(
+    'a verification request posts one card while unfocused and opens its settings',
+    (tester) async {
+      await coordinator.dispose();
+      var opened = 0;
+      coordinator = NotificationCoordinator(
+        controller,
+        desktop: desktop,
+        onVerificationRequests: () => opened++,
+      );
+      const target = NotificationCoordinator.verificationTarget;
+      List<String?> clears() => [
+        for (final call in desktop.calls)
+          if (call.$1 == 'clearRoom') call.$2?['room'] as String?,
+      ];
+      DeviceVerificationOffer offer(String id) => DeviceVerificationOffer(
+        id: id,
+        userId: '@me:test',
+        deviceId: 'PHONE',
+      );
+      await coordinator.start();
+      // A card left by an earlier run is withdrawn.
+      expect(clears(), [target]);
+      controller.verificationOffers.value = [offer('flow-1')];
+      controller.verificationOffers.value = [offer('flow-1'), offer('flow-2')];
+      controller.verificationOffers.value = [offer('flow-1'), offer('flow-2')];
+      // Request IDs restart with each process, so the marker carries a
+      // per-process prefix that native seen-marker history cannot match.
+      final markers = [
+        for (final card in desktop.delivered) card['event'] as String,
+      ];
+      expect(markers, [
+        matches(RegExp(r'^[0-9a-f]{16}/flow-1$')),
+        matches(RegExp(r'^[0-9a-f]{16}/flow-2$')),
+      ]);
+      expect(markers[0].split('/').first, markers[1].split('/').first);
+      expect(desktop.delivered, [
+        for (final marker in markers)
+          {
+            'account': 'account-a',
+            'room': target,
+            'event': marker,
+            'visibilityTarget': target,
+            'title': 'Verification request',
+            'body':
+                'A verification request is waiting. Review it in Bloat within '
+                'ten minutes.',
+            'genericBody': 'Verification request',
+            'noisy': true,
+          },
+      ]);
+      // Focused, the sidebar shows the request instead.
+      desktop.current = const DesktopStatus(
+        permission: 'authorized',
+        preferences: NotificationPreferences(enabled: true),
+        focused: true,
+      );
+      desktop.eventStream.add(const DesktopFocusChanged(true));
+      await tester.pump();
+      controller.verificationOffers.value = [offer('flow-3')];
+      expect(desktop.delivered, hasLength(2));
+      controller.verificationOffers.value = const [];
+      expect(clears(), [target, target]);
+      coordinator.openNotification({
+        'account': 'account-a',
+        'room': target,
+        'event': 'flow-2',
+      });
+      expect(opened, 1);
+      expect(controller.selection.value, isNull);
+      await tester.pump(const Duration(milliseconds: 100));
+    },
+  );
+
   testWidgets('notification titles fit the native UTF-8 limit', (tester) async {
     await coordinator.start();
     final asciiName = 'A' * 3072;

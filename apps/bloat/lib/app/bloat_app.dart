@@ -213,7 +213,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   bool _retryingLogoutCleanup = false;
   AppearancePreferences _appearance = const AppearancePreferences();
   os.DisplayPreferences? _displayPreferences;
-  StreamSubscription<os.DesktopEvent>? _displayEvents;
+  StreamSubscription<os.DesktopEvent>? _displayEvents, _unclaimedDrops;
   bool _nativeBackdrop = false;
   int _windowAppearanceGeneration = 0;
   final _settingsAppearance = ValueNotifier(const AppearancePreferences());
@@ -670,6 +670,10 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     widget.windows?.onCloseAbout = _closeAboutWindow;
     _watchDisplayPreferences();
     _syncWindowAppearance();
+    _unclaimedDrops = widget.desktopServices.events.listen(
+      _closeUnclaimedDrop,
+      onError: (Object _) {},
+    );
     _lifecycle = AppLifecycleListener(
       onExitRequested: _requestExit,
       onResume: () {
@@ -686,6 +690,8 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _settingsMenu.attach(_requestSettings);
     _notificationRouter = NotificationRouter(
       desktop: widget.desktopServices,
+      openVerificationRequests: (id) =>
+          _requestSettings(section: SettingsSection.accounts, accountId: id),
       activateAccount: (id) async {
         if (_exitPending || !_accounts.containsKey(id)) return false;
         _notificationNavigation = true;
@@ -782,6 +788,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         backend as MobilePushBackend,
         service,
         reads: controller.reads,
+        rooms: controller.rooms,
       );
       _pushAccounts[id] = push;
       unawaited(push.refresh(request: true));
@@ -1032,21 +1039,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           _syncWindowAppearance();
         }
       }
-      final requests = widget.loadAccounts != null
-          ? await widget.loadAccounts!()
-          : [
-              for (final info in await AccountRegistry().list())
-                AccountRestoreRequest(
-                  id: info.storeId,
-                  userId: info.userId,
-                  restore: () => NativeBackend.restore(
-                    vault: SessionVault.forAccount(info.storeId),
-                  ),
-                  removeSavedSignIn: () => NativeBackend.removeSavedSignIn(
-                    vault: SessionVault.forAccount(info.storeId),
-                  ),
-                ),
-            ];
+      final requests = await _savedSignIns();
       if (!mounted || _exitApproved) return;
       for (final request in requests) {
         _savedAccounts[request.id] = request;
@@ -1100,6 +1093,60 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     } finally {
       if (mounted) _syncSettingsAvailability();
     }
+  }
+
+  Future<List<AccountRestoreRequest>> _savedSignIns() async =>
+      widget.loadAccounts != null
+      ? await widget.loadAccounts!()
+      : [
+          for (final info in await AccountRegistry().list())
+            AccountRestoreRequest(
+              id: info.storeId,
+              userId: info.userId,
+              restore: () => NativeBackend.restore(
+                vault: SessionVault.forAccount(info.storeId),
+              ),
+              removeSavedSignIn: () => NativeBackend.removeSavedSignIn(
+                vault: SessionVault.forAccount(info.storeId),
+              ),
+            ),
+        ];
+
+  /// A sign-in can save its account and still fail on a later secure-storage
+  /// write. Signing in again is then refused as a duplicate of an account
+  /// the user cannot see. Open each saved account that this process has not
+  /// shown yet, as a restore would.
+  void _signInFailed(Object error) {
+    if (_exitPending ||
+        error is! ChatFailure ||
+        error.kind != ChatFailureKind.storage &&
+            error is! DuplicateAccountFailure ||
+        // Injected accounts and previews have no saved catalog.
+        widget.initialBackend != null ||
+        widget.initialBackends.isNotEmpty ||
+        widget.restoreSession != null ||
+        const bool.fromEnvironment('BLOAT_PREVIEW')) {
+      return;
+    }
+    unawaited(() async {
+      try {
+        final requests = await _savedSignIns();
+        if (!mounted || _exitPending) return;
+        final added = [
+          for (final request in requests)
+            if (!_savedAccounts.containsKey(request.id) &&
+                !_accounts.containsKey(request.id))
+              request,
+        ];
+        for (final request in added) {
+          _savedAccounts[request.id] = request;
+        }
+        await Future.wait(added.map(_restoreAccount));
+      } catch (_) {
+        // The sign-in shows its own error, and the next launch restores
+        // any saved account.
+      }
+    }());
   }
 
   /// A sign-out that completes while its account restores never attached
@@ -1159,6 +1206,13 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         await _refreshArchives();
         _savedAccounts.remove(request.id);
         _forgetNotificationScope(request.id);
+        // Restore finished an interrupted removal or sign-out, whose own
+        // path never reached its mobile cleanup. Finish it as _removeAccount
+        // does: local removal cannot withdraw the account's pusher.
+        await _mobilePush?.clear(request.id).catchError((Object _) {});
+        if (_savedAccounts.isEmpty && _accounts.isEmpty) {
+          await _mobilePush?.unregister().catchError((Object _) {});
+        }
       }
     } catch (error) {
       if (error is LogoutCleanupFailure && error.retryCleanup != null) {
@@ -1256,6 +1310,9 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   Future<void> _logoutAccount(String id) async {
     final account = _accounts[id];
     if (account == null || !_signingOut.add(id)) return;
+    // Publish the removal before revocation, so Settings and the shells show
+    // the account as being cleaned up while the server is slow.
+    if (mounted) setState(_syncViews);
     try {
       final controller = account.controller;
       if (controller.backend is SignOutIntentBackend) {
@@ -1366,6 +1423,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _notificationRetry?.cancel();
     _windowAppearanceGeneration++;
     unawaited(_displayEvents?.cancel());
+    unawaited(_unclaimedDrops?.cancel());
     _closePendingBackend();
     widget.quitPresentation.dispose();
     _aboutMenu.dispose();
@@ -1413,6 +1471,29 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           )
           .catchError((Object _) {}),
     );
+  }
+
+  /// Native code keeps a dropped file open until it is closed. A composer
+  /// takes only a drop for its account's current destination, which can move
+  /// on before the drop arrives, so close the files of any other drop here.
+  void _closeUnclaimedDrop(os.DesktopEvent event) {
+    if (event is! DesktopFilesDropped) return;
+    final drop = event.context;
+    for (final account in _accounts.values) {
+      final drops = account.controller.attachmentDrops;
+      final current = drops.current;
+      if (current != null &&
+          drops.accepts(
+            target: current.target,
+            context: drop.context,
+            epoch: drop.epoch,
+          )) {
+        return;
+      }
+    }
+    for (final file in event.files) {
+      unawaited(file.close().catchError((Object _) {}));
+    }
   }
 
   void _unbindAttachmentDrops() {
@@ -1512,6 +1593,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         browserAttempt: widget.browserAttempt,
         onAbout: _requestAbout,
         onCancel: closeRoute,
+        onSignInFailed: _signInFailed,
         onSignedIn: (backend) {
           if (!mounted) {
             unawaited(backend.shutdown().catchError((Object _) {}));
@@ -1851,10 +1933,12 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
               : _controller != null
               ? mobilePlatform
                     ? MobileShell(
-                        onSettings: (section, select) => _requestSettings(
-                          section: section,
-                          onMobileDestination: select,
-                        ),
+                        onSettings: (section, select, [accountId]) =>
+                            _requestSettings(
+                              section: section,
+                              accountId: accountId,
+                              onMobileDestination: select,
+                            ),
                         push: _pushAccounts[_activeId],
                         reveal: _revealedPush == currentNavigation
                             ? _mobileReveal
@@ -1914,6 +1998,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                   onAbout: _requestAbout,
                   browserAttempt: widget.browserAttempt,
                   signIn: widget.signIn ?? NativeBackend.login,
+                  onSignInFailed: _signInFailed,
                   onSignedIn: (backend) => setState(() => _attach(backend)),
                 ),
         ),

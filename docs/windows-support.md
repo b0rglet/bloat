@@ -224,9 +224,10 @@ accepts an unverified fallback. WSL is needed to build, not to run the packaged
 application. An installed distribution can be selected through the package's
 `wsl_distribution` hook user define.
 
-Current reference hashes for all nine native targets (macOS, iOS, Linux and
-both Windows architectures) live in
-[dnix.lock](../packages/bloat_matrix/dnix.lock). After native source or toolchain
+[dnix.lock](../packages/bloat_matrix/dnix.lock) holds the current reference
+hashes for every native target, and for the unstripped Android libraries. A
+Windows host builds the Windows and Android targets through WSL; Apple and
+Linux targets are built on their own hosts. After native source or toolchain
 changes, rebuild and independently verify every locked target using the
 [native build workflow](native-ffi.md#source-only-dnix).
 
@@ -347,10 +348,12 @@ build state records the path a build ran from, so `apps/bloat/build`,
 after that build, except the bundle in
 `apps/bloat/build/windows/<cpu>/runner/Release`; the next Flutter build or test
 recreates them. The bundle is packaged from the checkout's own path, because
-WSL, which compiles the NSIS setup, cannot see a subst drive. If every letter is
-in use, both stop and say so: free a drive letter or use a shorter checkout,
-such as `C:\src\bloat`. An interrupted run can leave its drive mapped; both
-print the letter, and `subst <letter>: /D` removes it. A directory
+WSL, which compiles the NSIS setup, cannot see a subst drive. For the same
+reason, the native build hook builds the Matrix library in WSL from a private
+folder in the Windows temporary directory, not from the checkout. If every
+letter is in use, both stop and say so: free a drive letter or use a shorter
+checkout, such as `C:\src\bloat`. An interrupted run can leave its drive
+mapped; both print the letter, and `subst <letter>: /D` removes it. A directory
 junction does not help, because the build tools resolve it to the long path.
 
 The validator's native fixtures build in

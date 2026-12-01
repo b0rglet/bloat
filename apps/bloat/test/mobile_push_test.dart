@@ -5,6 +5,7 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/core/read_state.dart';
 import 'package:bloat/platform/account_registry.dart';
 import 'package:bloat/platform/session_vault.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 
@@ -47,6 +48,22 @@ class _Backend implements MobilePushBackend {
     calls.add((key, gateway));
     if (gateway != null) registrations.add((deviceName, payload));
     if (fail) throw StateError('offline');
+  }
+
+  /// Events that the room's synced timeline places at or before its read
+  /// point outside threads, by room.
+  final mainRead = <String, Set<String>>{};
+  final lookups = <(String, String, String)>[];
+  @override
+  Future<List<String>> mainEventsReadThrough(
+    String room,
+    String readThrough,
+    List<String> events,
+  ) async {
+    lookups.add((room, readThrough, events.join(' ')));
+    return events
+        .where((event) => mainRead[room]?.contains(event) ?? false)
+        .toList();
   }
 }
 
@@ -105,6 +122,52 @@ void main() {
       'ids': ['first'],
     });
   });
+  test('a room read through its latest event withdraws its earlier main-timeline alerts', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final cleared = <Object?>[];
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      if (call.method == 'delivered') {
+        return [
+          {'room': '!read:test', 'event': r'$latest', 'id': 'latest'},
+          {'room': '!read:test', 'event': r'$older', 'id': 'older'},
+          {'room': '!read:test', 'event': r'$older', 'id': 'older-again'},
+          {'room': '!read:test', 'event': r'$thread', 'id': 'thread'},
+          {'room': '!unread:test', 'event': r'$other', 'id': 'other'},
+        ];
+      }
+      if (call.method == 'clearDelivered') cleared.add(call.arguments);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+    );
+    final lookups = <(String, String, String)>[];
+    await MobilePushService().clearViewed(
+      id,
+      (room, event) => event == r'$latest',
+      readThrough: (room) => room == '!read:test' ? r'$latest' : null,
+      readMain: (room, through, events) async {
+        lookups.add((room, through, events.join(' ')));
+        return [r'$older', r'$unknown'];
+      },
+    );
+    // Only the read room's unviewed alerts are looked up, and the thread
+    // reply that the lookup leaves out stays.
+    expect(lookups, [('!read:test', r'$latest', r'$older $thread')]);
+    // Viewed alerts are withdrawn before the lookup.
+    expect(cleared, [
+      {
+        'account': id,
+        'ids': ['latest'],
+      },
+      {
+        'account': id,
+        'ids': ['older', 'older-again'],
+      },
+    ]);
+  });
+
   late AccountRegistry registry;
   late _Backend backend;
   late _Push service;
@@ -156,6 +219,138 @@ void main() {
     await tester.pump();
     expect(delivered.keys, ['later', 'other']);
     expect(accounts, [id, id]);
+  });
+
+  testWidgets('a read on another device withdraws alerts once per read point', (
+    tester,
+  ) async {
+    final reads = ReadTracker({});
+    final rooms = ValueNotifier(0);
+    final connected = MobilePushAccount(
+      id,
+      backend,
+      service,
+      registry: registry,
+      reads: reads,
+      rooms: rooms,
+    );
+    addTearDown(() {
+      connected.dispose();
+      reads.dispose();
+      rooms.dispose();
+    });
+    final delivered = {
+      'one': {'id': 'one', 'room': '!one:test', 'event': r'$one'},
+      'two': {'id': 'two', 'room': '!one:test', 'event': r'$two'},
+      'thread': {'id': 'thread', 'room': '!one:test', 'event': r'$thread'},
+    };
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      if (call.method == 'delivered') return delivered.values.toList();
+      if (call.method == 'clearDelivered') {
+        for (final identifier in (call.arguments as Map)['ids'] as List) {
+          delivered.remove(identifier);
+        }
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+    );
+    Future<void> update(ChatRoom room) async {
+      reads.roomUpdate(room);
+      rooms.value++;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+    }
+
+    // Unread: nothing is looked up.
+    await update(
+      const ChatRoom(
+        id: '!one:test',
+        name: 'One',
+        unreadCount: 3,
+        latestEventId: r'$two',
+      ),
+    );
+    expect(backend.lookups, isEmpty);
+    // Another device moves the fully-read marker to the latest message.
+    // With no local progress, every alert of the room is looked up.
+    backend.mainRead['!one:test'] = {r'$one', r'$two'};
+    final read = const ChatRoom(
+      id: '!one:test',
+      name: 'One',
+      latestEventId: r'$two',
+      fullyReadEventId: r'$two',
+    );
+    await update(read);
+    expect(backend.lookups, [('!one:test', r'$two', r'$one $two $thread')]);
+    expect(delivered.keys, ['thread']);
+    // The thread reply is not looked up again for the same read point.
+    await update(read);
+    expect(backend.lookups, hasLength(1));
+    // A newer message read through again: the remaining alert is rechecked.
+    await update(
+      const ChatRoom(
+        id: '!one:test',
+        name: 'One',
+        latestEventId: r'$three',
+        fullyReadEventId: r'$three',
+      ),
+    );
+    expect(backend.lookups.last, ('!one:test', r'$three', r'$thread'));
+    expect(delivered.keys, ['thread']);
+  });
+
+  testWidgets('a room with over 100 alerts is looked up 100 at a time', (
+    tester,
+  ) async {
+    final reads = ReadTracker({});
+    final rooms = ValueNotifier(0);
+    final connected = MobilePushAccount(
+      id,
+      backend,
+      service,
+      registry: registry,
+      reads: reads,
+      rooms: rooms,
+    );
+    addTearDown(() {
+      connected.dispose();
+      reads.dispose();
+      rooms.dispose();
+    });
+    final delivered = [
+      for (var i = 0; i < 101; i++)
+        {'id': 'alert-$i', 'room': '!busy:test', 'event': '\$e$i'},
+    ];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      if (call.method == 'delivered') return delivered;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+    );
+    reads.roomUpdate(
+      const ChatRoom(
+        id: '!busy:test',
+        name: 'Busy',
+        latestEventId: r'$latest',
+        fullyReadEventId: r'$latest',
+      ),
+    );
+    for (var pass = 0; pass < 3; pass++) {
+      rooms.value++;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+    }
+    // Nothing is read, so the alerts stay; each is looked up once.
+    expect(backend.lookups.map((lookup) => lookup.$3.split(' ').length), [
+      100,
+      1,
+    ]);
+    expect(backend.lookups.last.$3, r'$e100');
   });
 
   late Map<String, String> data;

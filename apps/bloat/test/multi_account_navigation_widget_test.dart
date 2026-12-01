@@ -1,8 +1,10 @@
+import 'package:bloat/app/account_navigation_scope.dart';
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/account_navigation.dart';
 import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/core/conversation_tools_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/rooms/spaces_rail.dart';
 import 'package:bloat/platform/desktop_shortcuts.dart';
@@ -12,6 +14,19 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/multi_account_backend.dart';
 import 'support/glass_finders.dart';
+
+class _PinsBackend extends MultiAccountBackend implements RoomPinsBackend {
+  _PinsBackend(super.accountUser);
+  @override
+  Future<bool> canPinMessages(String room) async => false;
+  @override
+  Future<List<String>> pinnedMessages(String room) async => [r'$pinned'];
+  @override
+  Future<String?> messagePreview(String room, String event) async =>
+      'Pinned decision';
+  @override
+  Future<void> setMessagePin(String room, String event, bool pin) async {}
+}
 
 void main() {
   testWidgets(
@@ -312,6 +327,69 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       navigation.dispose();
       await tester.runAsync(controller.dispose);
+    },
+  );
+
+  testWidgets(
+    'a pin opened from another account\'s Room details shows that account',
+    (tester) async {
+      tester.view.physicalSize = const Size(1180, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final a = _PinsBackend('@alice:a.test');
+      final b = _PinsBackend('@alice:b.test');
+      final first = ChatController(a)..start();
+      final second = ChatController(b)..start();
+      final navigation = AccountNavigation()
+        ..updateAccounts([
+          AccountView(id: 'a', userId: a.userId, controller: first),
+          AccountView(id: 'b', userId: b.userId, controller: second),
+        ]);
+      await tester.pumpWidget(
+        BloatApplication(
+          theme: bloatTheme(Brightness.dark),
+          // BloatApp publishes its navigation above every route.
+          builder: (context, child) =>
+              AccountNavigationScope(navigation: navigation, child: child!),
+          home: ListenableBuilder(
+            listenable: navigation,
+            builder: (context, _) => DesktopShell(
+              controller: navigation.active!.controller!,
+              navigation: navigation,
+              onLogout: () async {},
+              onToggleTheme: () {},
+              onAppearanceChanged: (_) {},
+              onAddAccount: () {},
+              sidebarWidth: 280,
+              usernameWidth: 144,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(navigation.activeAccountId, 'a');
+      await tester.tap(
+        find.byKey(ValueKey((accountId: 'b', roomId: sharedRoom.id))),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await tester.tap(find.text('Room details…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pinned messages'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pinned decision'));
+      await tester.pumpAndSettle();
+      expect(navigation.activeAccountId, 'b');
+      expect(b.focused, [(sharedRoom.id, r'$pinned')]);
+      expect(a.focused, isEmpty);
+      expect(find.byType(BloatDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      navigation.dispose();
+      await tester.runAsync(
+        () => Future.wait([first.dispose(), second.dispose()]),
+      );
     },
   );
 }

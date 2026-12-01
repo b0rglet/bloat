@@ -45,7 +45,10 @@ disabled by the local launcher.
 
 Nix flakes include locally Git-tracked inputs. Stage the Rust sources, config,
 and flake files locally before building; no commit or remote operation is
-required. The build refuses omitted native inputs. Toolchain/config/source
+required. The build refuses omitted native inputs: any untracked file under
+`rust/`, including one Git ignores, except local OS and editor files such as
+`.DS_Store`, `Thumbs.db`, Vim and Kate swap files, Emacs auto-save and lock
+files and `.idea/`. Toolchain/config/source
 changes require an independent second compilation. The lock updater preserves
 the old hash for each target omitted from its arguments. When shared Rust
 inputs change, rebuild and verify every target declared in `dnix.json`.
@@ -218,8 +221,12 @@ Account profile/setup, room administration/discovery and history operations are
 implemented in dedicated Rust API modules and Dart client parts. They use the
 same owner, cancellation and wire-validation paths. Setup eligibility is separate
 from identity presence, so partially published setup can resume without resetting
-an existing identity. Timeline snapshots carry optional SDK-sanitized formatted
-text; the UI applies its own restricted formatting renderer. Room snapshots carry
+an existing identity. Timeline snapshots carry optional formatted text. The
+SDK bounds and sanitizes the HTML of text, notice and emote messages; media
+captions (image, file, video and audio) are only capped at 64,000 bytes in
+Rust and are neither sanitized nor markup-budgeted by the SDK. The UI applies
+its own markup budget (`withinMarkupBudget`) and restricted formatting renderer
+to all formatted text. Room snapshots carry
 the SDK favourite tag. History preparation and cached-text export are bounded,
 finite streams; cancellation stops further pages and releases their subscriptions.
 All these account/room/history control operations are rejected on timeline-only
@@ -390,6 +397,24 @@ both implementations and the ABI compatibility check in agreement.
 Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
+
+ABI 40 adds operation 223, which takes a room, a read-through event and at
+most 100 event IDs, and returns those that the room's event cache places at
+or before that event, leaving out thread replies by their cleartext
+relation. It scans the cached events newest first, so an event this device
+has not synced is never returned. While some are missing it loads up to two
+older pages of 50 events, keeping what it found if a page fails or takes
+over 20 seconds, and returns nothing when the read-through event is not
+cached. The mobile app uses it to withdraw the push alerts of a room read
+through its latest event.
+
+ABI 39 bounds the lists in room summaries and timeline rows that other users
+or servers can grow, which the Dart reader rejects past 100,000 items. A row
+lists at most 64 readers, keeping its author's receipt, followed by
+`reader_count`, the number of all of them. A room summary lists at most 1,000
+unread threads, those with mentions and notifications first, and ends with
+their totals (threads, notifications, mentions); a space lists at most 4,096
+children, the joined rooms first.
 
 ABI 38 appends the pusher's device name and `default_payload` (a JSON object
 of at most 2 KiB) to operation 217, so each app build chooses them: Apple's

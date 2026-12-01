@@ -20,11 +20,13 @@ class UnifiedPushReceiver : BroadcastReceiver() {
         when (intent.action) {
             UnifiedPushProtocol.NEW_ENDPOINT -> {
                 val endpoint = intent.getStringExtra(UnifiedPushProtocol.EXTRA_ENDPOINT)
+                val before = state.snapshot()
                 if (!state.newEndpoint(token, endpoint)) return
                 if (state.needsDiscovery) {
                     val pending = goAsync()
                     FlavourTransport.discover(context, endpoint!!) { pending.finish() }
-                } else if (state.tooLongEndpoint) {
+                } else if (state.snapshot() != before) {
+                    // A too-long endpoint, or a cleared failure.
                     MobilePush.registrationChanged()
                 }
             }

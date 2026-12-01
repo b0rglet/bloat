@@ -80,6 +80,14 @@ pub struct UnreadThread {
     pub mentions: u64,
 }
 
+/// Every unread thread in a room, including those beyond the bounded list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnreadThreadTotals {
+    pub threads: u64,
+    pub notifications: u64,
+    pub mentions: u64,
+}
+
 #[derive(Clone, Debug)]
 pub struct RoomSummary {
     pub id: String,
@@ -89,7 +97,9 @@ pub struct RoomSummary {
     pub unread_count: u32,
     pub notification_count: u32,
     pub mention_count: u32,
+    /// At most `MAX_UNREAD_THREADS`, those with mentions or notifications first.
     pub unread_threads: Vec<UnreadThread>,
+    pub unread_thread_totals: UnreadThreadTotals,
     pub marked_unread: bool,
     pub latest_event_id: Option<String>,
     pub latest_activity_ms: Option<u64>,
@@ -97,6 +107,7 @@ pub struct RoomSummary {
     pub read_event_id: Option<String>,
     pub fully_read_event_id: Option<String>,
     pub is_space: bool,
+    /// At most `MAX_SPACE_CHILDREN`, joined rooms first.
     pub space_children: Vec<String>,
     pub notification_mode: Option<RoomNotificationMode>,
     pub favourite: bool,
@@ -270,7 +281,9 @@ pub struct TimelineMessage {
     pub is_own: bool,
     pub status: MessageStatus,
     pub kind: MessageKind,
+    /// At most `MAX_READERS`; `reader_count` counts every reader.
     pub read_by: Vec<MessageReader>,
+    pub reader_count: u32,
     pub highlighted: bool,
     pub notifiable: bool,
     pub edited: bool,

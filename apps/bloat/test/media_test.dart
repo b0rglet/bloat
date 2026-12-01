@@ -834,4 +834,60 @@ void main() {
       TargetPlatform.windows,
     }),
   );
+
+  genericTestWidgets('a drop routed to a covered composer closes its files', (
+    tester,
+  ) async {
+    final backend = _MediaBackend(), desktop = _Desktop();
+    final controller = ChatController(backend)..start();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settleController(tester, controller.dispose());
+      await desktop.changes.close();
+    });
+    await controller.selectRoom(firstRoom);
+    // A compact inspector covers the conversation, which makes its composer
+    // inactive while the room remains the attachment destination.
+    controller.showInspector(ConversationInspectorPage.details);
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: MessageComposer(
+            controller: controller,
+            room: firstRoom,
+            desktop: desktop,
+            active: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final destination = controller.attachmentDrops.current!;
+    expect(destination.target, firstRoom.id);
+    final closed = <String>[];
+    desktop.changes.add(
+      DesktopFilesDropped(
+        [
+          DesktopFile.decode(
+            {
+              'id': 'dropped',
+              'name': 'dropped.txt',
+              'mime': 'text/plain',
+              'size': 1,
+            },
+            read: (_, _, _) async => Uint8List(1),
+            close: (id) async => closed.add(id),
+          ),
+        ],
+        context: DesktopDropContext(
+          context: destination.context,
+          epoch: destination.epoch,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(closed, ['dropped']);
+    expect(find.text('dropped.txt'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -161,7 +161,9 @@ impl SqliteMediaStore {
                 txn.execute("DELETE FROM media WHERE uri = ? AND format = ?", (uri, format))?;
             }
             Ok(())
-        }).await
+        }).await?;
+        self.reclaim_free_pages().await;
+        Ok(())
     }
 
     /// Read a bounded piece of a completed attachment. May return fewer bytes
@@ -226,9 +228,12 @@ impl SqliteMediaStore {
         }).await
     }
 
-    /// Cancel unfinished staging or release completed content and all chunks.
+    /// Cancel unfinished staging or release completed content and all chunks,
+    /// and give their space back to the file system.
     pub async fn remove_chunked(&self, request: &MediaRequestParameters) -> Result<()> {
-        self.remove_media_content(request).await
+        self.remove_media_content(request).await?;
+        self.reclaim_free_pages().await;
+        Ok(())
     }
 
     /// Atomically move all chunks with the SDK media key after upload.
@@ -482,5 +487,159 @@ mod tests {
         store.clean_inner(policy, SystemTime::now()).await.unwrap();
         assert_eq!(store.chunked_size(&queued).await.unwrap(), Some(1000));
         assert_eq!(store.chunked_size(&cache).await.unwrap(), None);
+    }
+
+    async fn stage(store: &SqliteMediaStore, request: &MediaRequestParameters, chunks: usize) {
+        let size = (chunks * MAX_CHUNK) as u64;
+        store.begin_chunked(request, Some(size)).await.unwrap();
+        for index in 0..chunks {
+            store
+                .write_chunked(request, (index * MAX_CHUNK) as u64, vec![7; MAX_CHUNK])
+                .await
+                .unwrap();
+        }
+    }
+
+    async fn size(store: &SqliteMediaStore) -> usize {
+        store.get_db_size().await.unwrap().unwrap()
+    }
+
+    /// 0 for none, 2 for incremental.
+    async fn auto_vacuum(store: &SqliteMediaStore) -> u8 {
+        store
+            .write()
+            .await
+            .unwrap()
+            .query_row("PRAGMA auto_vacuum", (), |row| row.get(0))
+            .await
+            .unwrap()
+    }
+
+    #[async_test]
+    async fn test_removed_staging_gives_its_space_back() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(root.path()).await;
+        // A new store uses incremental auto-vacuum from its first table.
+        assert_eq!(auto_vacuum(&store).await, 2);
+        let baseline = size(&store).await;
+        // A released Save or a cancelled upload.
+        let released = request("released");
+        stage(&store, &released, 32).await;
+        store.finish_chunked(&released).await.unwrap();
+        assert!(size(&store).await > baseline + 32 * MAX_CHUNK);
+        store.remove_chunked(&released).await.unwrap();
+        assert!(size(&store).await < baseline + MAX_CHUNK);
+        // Completed staging that no queued send refers to any more.
+        let orphaned = request("orphaned");
+        stage(&store, &orphaned, 32).await;
+        store.finish_chunked(&orphaned).await.unwrap();
+        store.remove_unreferenced_chunked(&[]).await.unwrap();
+        assert_eq!(store.chunked_size(&orphaned).await.unwrap(), None);
+        assert!(size(&store).await < baseline + MAX_CHUNK);
+        // Unfinished staging that an earlier process left, removed on open.
+        stage(&store, &request("abandoned"), 32).await;
+        store.close().await.unwrap();
+        let reopened = self::store(root.path()).await;
+        assert!(size(&reopened).await < baseline + MAX_CHUNK);
+    }
+
+    #[async_test]
+    async fn test_staging_released_before_live_media_shrinks_the_file_and_the_wal() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(root.path()).await;
+        // A long Save staged first, then media written while it ran, whose
+        // pages now sit after the Save's.
+        let released = request("released");
+        stage(&store, &released, 32).await;
+        store.finish_chunked(&released).await.unwrap();
+        let live = request("live");
+        stage(&store, &live, 32).await;
+        store.finish_chunked(&live).await.unwrap();
+        let full = size(&store).await;
+        store.remove_chunked(&released).await.unwrap();
+        // The live pages move down into the freed space and the file shrinks.
+        assert!(size(&store).await + 28 * MAX_CHUNK < full);
+        assert_eq!(
+            store.read_chunked(&live, (31 * MAX_CHUNK) as u64, MAX_CHUNK).await.unwrap(),
+            Some(vec![7; MAX_CHUNK])
+        );
+        // The write-ahead log does not keep the size of the pages it moved.
+        let wal = std::fs::metadata(root.path().join(format!("{DATABASE_NAME}-wal")))
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        assert!(wal < MAX_CHUNK as u64, "the WAL keeps {wal} bytes");
+    }
+
+    #[async_test]
+    async fn test_a_reclaim_that_frees_nothing_leaves_the_wal_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(root.path()).await;
+        let cached = request("cached");
+        store
+            .add_media_content(&cached, vec![1; 1000], IgnoreMediaRetentionPolicy::No)
+            .await
+            .unwrap();
+        let free: u64 = store
+            .write()
+            .await
+            .unwrap()
+            .query_row("PRAGMA freelist_count", (), |row| row.get(0))
+            .await
+            .unwrap();
+        assert_eq!(free, 0);
+        let wal = || {
+            std::fs::metadata(root.path().join(format!("{DATABASE_NAME}-wal")))
+                .map(|metadata| metadata.len())
+                .unwrap_or(0)
+        };
+        let before = wal();
+        assert!(before > 0);
+        // No checkpoint, which would sync and wait for readers for nothing.
+        store.reclaim_free_pages().await;
+        assert_eq!(wal(), before);
+    }
+
+    #[async_test]
+    async fn test_an_earlier_store_switches_at_its_next_vacuum_not_at_open() {
+        for optimize in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let store = store(root.path()).await;
+            // A version 3 store without auto-vacuum, as earlier builds made it.
+            let write = store.write().await.unwrap();
+            write
+                .execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
+                .await
+                .unwrap();
+            write
+                .with_transaction::<_, Error, _>(|txn| Ok(txn.set_db_version(3)?))
+                .await
+                .unwrap();
+            drop(write);
+            store.close().await.unwrap();
+            // Opening it does not rewrite the whole database.
+            let reopened = self::store(root.path()).await;
+            assert_eq!(auto_vacuum(&reopened).await, 0, "optimize: {optimize}");
+            // The next VACUUM that the store runs anyway switches it: a
+            // cleanup that removed something, or an explicit optimization.
+            if optimize {
+                reopened.optimize().await.unwrap();
+            } else {
+                let cached = request("cached");
+                reopened
+                    .add_media_content(&cached, vec![1; 1000], IgnoreMediaRetentionPolicy::No)
+                    .await
+                    .unwrap();
+                let mut policy = MediaRetentionPolicy::default();
+                policy.max_file_size = Some(500);
+                reopened.clean_inner(policy, SystemTime::now()).await.unwrap();
+                assert_eq!(reopened.get_media_content(&cached).await.unwrap(), None);
+            }
+            assert_eq!(auto_vacuum(&reopened).await, 2, "optimize: {optimize}");
+            let baseline = size(&reopened).await;
+            let released = request("released");
+            stage(&reopened, &released, 32).await;
+            reopened.remove_chunked(&released).await.unwrap();
+            assert!(size(&reopened).await < baseline + MAX_CHUNK, "optimize: {optimize}");
+        }
     }
 }

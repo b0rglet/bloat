@@ -38,6 +38,24 @@ protected staging with no durable owner. An enumeration failure prevents this
 cleanup. Completed queued files survive restart; unprotected downloaded cache
 entries retain the ordinary SDK retention policy.
 
+A new media store uses incremental auto-vacuum from its first table. A store
+made without it switches at the next VACUUM the store already runs (a cleanup
+that removed media, or an explicit optimization), never by rewriting the
+database when it opens; a failed VACUUM leaves it unchanged until the next one.
+Releasing or cancelling staged chunks, collecting abandoned completed staging
+and removing incomplete staging at open then return the freed pages to the
+file system in bounded `PRAGMA incremental_vacuum(512)` steps, each stepped to
+completion on the write connection taken anew so that other writes run
+between steps, until no page is free or a step frees none. Only when a step
+freed pages does a truncating WAL checkpoint follow. A released
+multi-gigabyte transfer thus does not stay in the database as free pages,
+and the rest of the database is not rewritten. Reclaiming is best effort: a
+failure is logged, and neither the store's open nor the removal fails
+because of it; closing the store ends a reclaim without a warning. Regressions remove staging
+each of these ways, release staging that live media was written after and
+check that the file and the WAL shrink, and check that an earlier store keeps
+its mode at open and switches at its next cleanup or optimization.
+
 The event cache also exposes bounded local context around a stable event ID.
 It follows stored room/thread chunk links, stops at real gaps, and preserves
 unknown continuations when topology is missing or the cached live tail is

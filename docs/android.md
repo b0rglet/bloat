@@ -52,19 +52,30 @@ with the same key, so either can update the other and keep its accounts.
 Firebase's libraries are closed source. Gradle checks every file it
 downloads against the SHA-256 hashes in
 `apps/bloat/android/gradle/verification-metadata.xml`, and refuses a file
-that is missing or different. The Flutter engine's own artifacts (group
-`io.flutter`) are trusted by group instead, since they change with every
-Flutter version and CPU type and come with the pinned Flutter SDK. After
-changing a Gradle dependency, regenerate the file from `apps/bloat/android`
-and review the difference:
+that is missing or different. That includes the Flutter engine's artifacts
+(group `io.flutter`), which Flutter's Gradle plugin downloads from
+download.flutter.io rather than taking from the Flutter SDK; the
+`arm64_v8a` and `x86_64` jars hold the `libflutter.so` that ships in the
+APK. Their entries cover debug and release builds for those two CPU types.
+The wrapper checks the Gradle distribution it downloads against
+`distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`.
+After changing a Gradle dependency, regenerate the file from
+`apps/bloat/android` and review the difference:
 
 ```sh
 ./gradlew --write-verification-metadata sha256 \
   :app:assembleFcmDebug :app:assembleUnifiedpushDebug \
   :app:assembleFcmRelease :app:assembleUnifiedpushRelease \
   :app:testFcmDebugUnitTest :app:testUnifiedpushDebugUnitTest \
-  :desktop_services:testDebugUnitTest -Ptarget-platform=android-x64
+  :desktop_services:testDebugUnitTest \
+  -Ptarget-platform=android-arm64,android-x64
 ```
+
+A Flutter upgrade changes the engine version, so regenerate then too and
+check each new `io.flutter` file against the MD5 that download.flutter.io
+sends in its `x-goog-hash` header, since it publishes no checksum files. A
+Gradle upgrade needs the new distribution's SHA-256 from
+<https://gradle.org/release-checksums/>.
 
 Gradle records only what the host it runs on downloads. The Android resource
 compiler, `com.android.tools.build:aapt2`, comes as a separate jar for each
@@ -83,7 +94,10 @@ room mutes. A push carries IDs only, so Bloat shows a generic "New message"
 alert, and no alert while it is in the foreground. Tapping an alert opens its
 account, room and event after sync. Alerts are withdrawn as the messages are
 read in Bloat, and an account's alerts are cleared when a push reports that
-nothing is unread. Android 13 and later ask for notification permission when
+nothing is unread. Once a room is read through its latest message, here or
+on another device, Bloat also withdraws the alerts of its earlier messages
+outside threads after it has synced them; it loads up to two pages of older
+messages to find ones a sync skipped. Alerts for unread thread replies stay. Android 13 and later ask for notification permission when
 an account first turns notifications on. **Account → Background
 notifications** shows the registration status and turns alerts off for that
 account.
@@ -123,7 +137,7 @@ service account. Neither is in the repository.
    `send_badge_counts: false` stops pushes that only update unread counts.
    Sygnal sends those at high priority, and Android lowers the priority of
    apps whose high-priority messages show nothing. The cost is that alerts
-   read on another device stay until Bloat opens.
+   read on another device stay until Bloat opens and syncs.
 3. Build with the gateway's notify endpoint and the app ID configured in it:
 
    ```sh
@@ -148,10 +162,14 @@ leaves that screen without choosing, it opens again only when they tap
 **Background notifications**. The distributor's server must also
 relay Matrix notifications (ntfy does): Bloat asks the endpoint's server for
 its Matrix gateway and reports a server without one. It never falls back to a
-public gateway, which would learn which rooms get notifications. A lookup
-that fails is retried with the account's backoff, from 15 seconds up to five
-minutes, or when the person taps. An endpoint longer than Matrix's 512-byte
-push key limit is reported instead of registered.
+public gateway, which would learn which rooms get notifications. A
+registration or lookup that fails is retried with the account's backoff,
+from 15 seconds up to five minutes, when Bloat returns to the foreground or
+when the person taps. An endpoint longer than Matrix's 512-byte
+push key limit is reported instead of registered. Each time Bloat starts, it
+registers again with its existing token, as the protocol asks, so a
+distributor that lost the registration (its data cleared, for example) gives
+it a new endpoint.
 
 Bloat implements the UnifiedPush protocol itself instead of using the
 connector library, which would add Tink and protobuf for Web Push decryption
@@ -196,7 +214,9 @@ homeserver to a tapped alert. The host runs:
 - `tool/android/push_test_distributor`, a test distributor installed on the
   device, built with
   `apps/bloat/android/gradlew -p tool/android/push_test_distributor assembleDebug`
-  and configured with
+  (it has its own `gradle/verification-metadata.xml`; regenerate it the same
+  way with `assembleDebug` when its Android Gradle plugin changes, and keep
+  all three `aapt2` host jars) and configured with
   `adb shell am broadcast -n dev.slopbot.bloat.pushtest/.DistributorReceiver -a dev.slopbot.bloat.pushtest.CONFIGURE --es base http://127.0.0.1:<gateway port>`.
 
 Forward both ports with `adb reverse`, then run the test through

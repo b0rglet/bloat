@@ -23,8 +23,8 @@ use matrix_sdk::{
         },
     },
 };
+use serde::Deserialize;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use super::{
     session::ChatSession,
@@ -41,17 +41,27 @@ const ENABLED_ROOM_TYPES: [&str; 2] = ["im.ponies.emote_rooms", "m.image_pack.ro
 
 const MAX_PACKS: usize = 64;
 const MAX_ENABLED_ROOMS: usize = 64;
-const MAX_STICKERS_PER_PACK: usize = 500;
+pub(super) const MAX_STICKERS_PER_PACK: usize = 500;
 const MAX_SHORTCODE: usize = 100;
 const MAX_BODY: usize = 500;
-const MAX_NAME: usize = 100;
+pub(super) const MAX_NAME: usize = 100;
 const MAX_THUMBNAIL_BYTES: usize = 1024 * 1024;
 
-#[derive(Clone)]
-struct ParsedSticker {
-    item: StickerItem,
-    url: OwnedMxcUri,
-    info: Option<ImageInfo>,
+#[derive(Clone, Debug)]
+pub(super) struct ParsedSticker {
+    pub(super) item: StickerItem,
+    pub(super) url: OwnedMxcUri,
+    /// The entry's `info`, when it is a valid `ImageInfo`, as JSON text. Kept
+    /// typed, a pack's nested maps and lists would take many times its size.
+    info: Option<String>,
+    /// The byte size that `info` declares.
+    declared_size: Option<u64>,
+}
+
+impl ParsedSticker {
+    fn image_info(&self) -> Option<ImageInfo> {
+        serde_json::from_str(self.info.as_deref()?).ok()
+    }
 }
 
 struct ParsedPack {
@@ -91,11 +101,7 @@ impl StickerPreviewIndex {
         self.rooms.truncate(1);
         let mut offers = HashMap::new();
         for sticker in packs.iter().flat_map(|p| &p.stickers) {
-            let declared_size = sticker
-                .info
-                .as_ref()
-                .and_then(|info| info.size)
-                .map(u64::from);
+            let declared_size = sticker.declared_size;
             offers
                 .entry(sticker.item.url.clone())
                 .and_modify(|offer: &mut Offer| {
@@ -144,7 +150,7 @@ impl ParsedPack {
     }
 }
 
-fn bounded(value: &str, limit: usize) -> String {
+pub(super) fn bounded(value: &str, limit: usize) -> String {
     value
         .chars()
         .filter(|c| !c.is_control())
@@ -202,7 +208,7 @@ fn parse_pack(id: String, fallback_name: &str, content: &Value) -> Option<Parsed
 }
 
 /// One image entry with an `mxc://` `url`, optional `body` and `info`.
-fn parse_image(shortcode: &str, image: &Value) -> Option<ParsedSticker> {
+pub(super) fn parse_image(shortcode: &str, image: &Value) -> Option<ParsedSticker> {
     let url = OwnedMxcUri::from(image.get("url")?.as_str()?);
     if !url.is_valid() {
         return None;
@@ -213,10 +219,13 @@ fn parse_image(shortcode: &str, image: &Value) -> Option<ParsedSticker> {
         .map(|v| bounded(v.trim(), MAX_BODY))
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| shortcode.to_owned());
-    let info = image
+    let (info, declared_size) = image
         .get("info")
-        .cloned()
-        .and_then(|v| serde_json::from_value::<ImageInfo>(v).ok());
+        .and_then(|value| {
+            let info = ImageInfo::deserialize(value).ok()?;
+            Some((Some(value.to_string()), info.size.map(u64::from)))
+        })
+        .unwrap_or_default();
     Some(ParsedSticker {
         item: StickerItem {
             shortcode: shortcode.to_owned(),
@@ -225,41 +234,28 @@ fn parse_image(shortcode: &str, image: &Value) -> Option<ParsedSticker> {
         },
         url,
         info,
+        declared_size,
     })
 }
 
-/// Widget packs have no shortcodes. Bind the selection to the media and
-/// label so a pack refresh cannot redirect a queued choice to a different sticker.
 fn convert_widget_pack(widget: &str, pack: &WidgetPack) -> Option<ParsedPack> {
-    let mut stickers = Vec::new();
-    let mut seen = HashSet::new();
-    for image in &pack.stickers {
-        if stickers.len() >= MAX_STICKERS_PER_PACK {
-            break;
-        }
-        let Some(mut sticker) = parse_image("Sticker", image) else {
-            continue;
-        };
-        let key = Sha256::new()
-            .chain_update(sticker.url.as_str())
-            .chain_update([0])
-            .chain_update(&sticker.item.body)
-            .finalize();
-        if seen.insert(key) {
-            sticker.item.shortcode = format!("{key:x}");
-            stickers.push(sticker);
-        }
-    }
-    let name = bounded(pack.title.trim(), MAX_NAME);
-    (!stickers.is_empty()).then(|| ParsedPack {
+    (!pack.stickers.is_empty()).then(|| ParsedPack {
         id: pack_id(&["widget", widget, &pack.key]),
-        name: if name.is_empty() {
+        name: if pack.title.is_empty() {
             "Stickers".to_owned()
         } else {
-            name
+            pack.title.clone()
         },
-        stickers,
+        stickers: pack.stickers.clone(),
     })
+}
+
+/// The widget that a chosen pack ID names, if it names one.
+fn widget_of_pack(pack: &str) -> Option<String> {
+    match serde_json::from_str::<Vec<String>>(pack).ok()?.as_slice() {
+        [kind, widget, _] if kind == "widget" => Some(widget.clone()),
+        _ => None,
+    }
 }
 
 fn pack_id(parts: &[&str]) -> String {
@@ -310,7 +306,14 @@ impl ChatSession {
         serde_json::from_str(raw.json().get()).ok()
     }
 
-    async fn collect_packs(&self, room: &Room) -> (Vec<ParsedPack>, Vec<String>) {
+    /// Every pack for the picker, or for a send only the packs that can hold
+    /// `chosen`: a send never waits on a sticker widget it does not use.
+    async fn collect_packs(
+        &self,
+        room: &Room,
+        chosen: Option<&str>,
+    ) -> (Vec<ParsedPack>, Vec<String>) {
+        let chosen_widget = chosen.map(widget_of_pack);
         let mut packs = Vec::new();
         let mut notices = Vec::new();
         let mut seen = HashSet::new();
@@ -338,9 +341,16 @@ impl ChatSession {
             .map(|content| sticker_widget_urls(&content))
             .unwrap_or_default();
         for widget in widgets {
-            match widget_packs(&widget).await {
+            if chosen_widget
+                .as_ref()
+                .is_some_and(|chosen| chosen.as_deref() != Some(widget.as_str()))
+            {
+                continue;
+            }
+            // A send accepts the packs the picker showed, even once expired.
+            match widget_packs(&widget, chosen.is_some()).await {
                 Ok(widget_packs) => {
-                    for pack in &widget_packs {
+                    for pack in widget_packs.iter() {
                         push(convert_widget_pack(widget.as_str(), pack), &mut packs);
                     }
                 }
@@ -406,7 +416,7 @@ impl ChatSession {
         self.ensure_open()?;
         let room = self.room(&room_id)?;
         let mut previews = self.sticker_previews.lock().await;
-        let (packs, notices) = self.collect_packs(&room).await;
+        let (packs, notices) = self.collect_packs(&room, None).await;
         previews.replace(&room_id, &packs);
         drop(previews);
         Ok(StickerCatalog {
@@ -430,7 +440,7 @@ impl ChatSession {
             .sticker_previews
             .lock()
             .await
-            .offers(&room_id, &url, self.collect_packs(&room))
+            .offers(&room_id, &url, self.collect_packs(&room, None))
             .await
         else {
             return Ok(None);
@@ -506,7 +516,7 @@ impl ChatSession {
         }
         let room = self.room(&room_id)?;
         let sticker = self
-            .collect_packs(&room)
+            .collect_packs(&room, Some(&pack_id))
             .await
             .0
             .into_iter()
@@ -522,8 +532,8 @@ impl ChatSession {
                 )
             })?;
         let content = AnyMessageLikeEventContent::Sticker(StickerEventContent::new(
-            sticker.item.body,
-            sticker.info.unwrap_or_default(),
+            sticker.item.body.clone(),
+            sticker.image_info().unwrap_or_default(),
             sticker.url,
         ));
         let _guard = self.lock_room(&room_id).await?;
@@ -590,8 +600,9 @@ mod tests {
         assert_eq!(pack.stickers.len(), 2);
         assert_eq!(pack.stickers[0].item.body, "A cat");
         assert_eq!(pack.stickers[1].item.body, "b");
-        let info = pack.stickers[0].info.as_ref().unwrap();
+        let info = pack.stickers[0].image_info().unwrap();
         assert_eq!(info.mimetype.as_deref(), Some("image/png"));
+        assert!(pack.stickers[1].image_info().is_none());
     }
 
     #[test]
@@ -621,16 +632,20 @@ mod tests {
 
     #[test]
     fn widget_packs_keep_order_and_skip_invalid_media() {
-        let pack = WidgetPack {
-            key: "tg_cats".into(),
-            title: " Cats ".into(),
-            stickers: vec![
-                json!({"body": "first", "url": "mxc://h.example/1", "info": {"mimetype": "image/png"}}),
-                json!({"body": "web", "url": "https://h.example/2.png"}),
-                json!({"url": "mxc://h.example/3"}),
-            ],
+        let source = url::Url::parse("https://h.example/web/packs/cats.json").unwrap();
+        let mut stickers = vec![
+            json!({"body": "first", "url": "mxc://h.example/1", "info": {"mimetype": "image/png"}}),
+            json!({"body": "web", "url": "https://h.example/2.png"}),
+            json!({"url": "mxc://h.example/3"}),
+        ];
+        let pack = |stickers: &[Value]| {
+            super::super::widget_stickers::parse_widget_pack(
+                &source,
+                &json!({"id": "tg_cats", "title": " Cats ", "stickers": stickers}),
+            )
+            .unwrap()
         };
-        let parsed = convert_widget_pack("https://h.example/web/", &pack).unwrap();
+        let parsed = convert_widget_pack("https://h.example/web/", &pack(&stickers)).unwrap();
         assert_eq!(parsed.name, "Cats");
         assert_eq!(
             parsed.id,
@@ -639,10 +654,9 @@ mod tests {
         assert_eq!(parsed.stickers.len(), 2);
         assert_eq!(parsed.stickers[0].item.body, "first");
         assert_eq!(parsed.stickers[1].item.body, "Sticker");
-        let mut reordered = pack;
-        reordered.stickers.reverse();
-        reordered.stickers.push(reordered.stickers[0].clone());
-        let refreshed = convert_widget_pack("https://h.example/web/", &reordered).unwrap();
+        stickers.reverse();
+        stickers.push(stickers[0].clone());
+        let refreshed = convert_widget_pack("https://h.example/web/", &pack(&stickers)).unwrap();
         assert_eq!(refreshed.stickers.len(), 2);
         assert_eq!(
             parsed.stickers[0].item.shortcode,
@@ -652,7 +666,7 @@ mod tests {
             parsed.stickers[0].item.shortcode,
             refreshed.stickers[0].item.shortcode
         );
-        assert!(parsed.stickers[0].info.is_some());
+        assert!(parsed.stickers[0].image_info().is_some());
     }
 
     #[test]

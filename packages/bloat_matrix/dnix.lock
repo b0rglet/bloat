@@ -1,19 +1,19 @@
 {
-  "release": "8ca9a2811f21",
-  "date": "2026-11-29",
+  "release": "87fd73c84542",
+  "date": "2026-12-01",
   "files": {
-    "aarch64-apple-darwin/libbloat_core.dylib": "7eaa250ce82a2e9fe647d17c1f8868a879c622800bb05e1efa0f152fe17630e6",
-    "x86_64-pc-windows-msvc/bloat_core.dll": "532427426237bcc982494bc61d60f824d538ecc9946dcbf127927eb710577b36",
-    "aarch64-pc-windows-msvc/bloat_core.dll": "9547a58ca8b37ffaa151bcdc791b7f0b1b4fb67df01b57472c3c9f90ad4e8382",
-    "x86_64-unknown-linux-gnu/libbloat_core.so": "1d38a522dd70393ee0bff139261705986612aae97148c4efc759fd88e2f9b32f",
-    "aarch64-unknown-linux-gnu/libbloat_core.so": "caa49da55cccb135f75d56f10b5c5e66f25342ae10fb91391aaa56f4dc4827f8",
-    "x86_64-apple-darwin/libbloat_core.dylib": "5164952ab78edfa54d30abd0276817aafe1f75129133189a8ef49c7bdb35fbf2",
-    "aarch64-apple-ios-sim/libbloat_core.dylib": "cc4a56ec6f303824ce44b57868073a82db7068eb2d3cb0ec93a5758a27c32f7e",
-    "aarch64-apple-ios/libbloat_core.dylib": "835c3e686d53b00c1cc318ade5832a972042136d013cd8df7ab36f624324c3b0",
-    "x86_64-apple-ios/libbloat_core.dylib": "f54139c646781deae88f2a184dbd9192be16603163d047c163632d8c3e2eba7d",
-    "aarch64-linux-android/libbloat_core.so": "6946f6e2757e6268f25ba4c31c5410ae4f3cd68e7909ecb966bd734cfa228505",
-    "x86_64-linux-android/libbloat_core.so": "c2ff6d718066e32476a4f4d2b871f0ed57402aaa03399f9f630d23bc14bef47b",
-    "aarch64-linux-android/symbols/libbloat_core.so": "e5d92d3a298ef7c2d996f7ca2341a47a3ac014c4a5aaa5a3537fdc49b1c71bb1",
-    "x86_64-linux-android/symbols/libbloat_core.so": "7db8f3a7c516e3ac69e6166a0da5dfde3fccd08e05c226ded053e69cfc2ae149"
+    "aarch64-apple-darwin/libbloat_core.dylib": "d90e3694264c779c3987dc61f20f0a90cfd7acefd33496e3b67dde5221a824c1",
+    "x86_64-pc-windows-msvc/bloat_core.dll": "c71bf6b5884ffcbb5528a7a558f927a9e4be5c3314de5c8d9b80d8d9e9fa0d10",
+    "aarch64-pc-windows-msvc/bloat_core.dll": "9db907b6e27be2e11a94af5ab41a1a76466c547219f0eb1ff5c045785f72f166",
+    "x86_64-unknown-linux-gnu/libbloat_core.so": "51f2f32bb5bee9baa185fc08a6fdce3f0f35bf36b2f7bd324bc5a7b9808d00a0",
+    "aarch64-unknown-linux-gnu/libbloat_core.so": "98f0368a1990644387597dc25e8c7e07fa8205e1fd32f15efda167c1d4661300",
+    "x86_64-apple-darwin/libbloat_core.dylib": "2091739c1c45e5c497a04c9b6427795ce38b43ed3fc1e9b32b04a244745ec339",
+    "aarch64-apple-ios-sim/libbloat_core.dylib": "4cf1bbb6d278819403cc06e375437e6c3ce3880d479a712b20aad7e54c7afe8b",
+    "aarch64-apple-ios/libbloat_core.dylib": "c99b015f8709d70420f4f8fa20410f74107fcd8889781db3158807e0fb38d34c",
+    "x86_64-apple-ios/libbloat_core.dylib": "7596247293d3715bf561c43ef2cb8dd539338d581696ad45bb80c90b6592c326",
+    "aarch64-linux-android/libbloat_core.so": "c9b970f6757336a4d111738f91ef6d3d6fb15d7c8860cd59b304a73fd7899566",
+    "x86_64-linux-android/libbloat_core.so": "74c6807fbbb54a012eca5c90a6009e70f935ba16691007ef15dc4ddd6fad2e59",
+    "aarch64-linux-android/symbols/libbloat_core.so": "362bded0479570152ef3800641e35719d5b33e2630ba9b02bd92ffb05b447cd2",
+    "x86_64-linux-android/symbols/libbloat_core.so": "1a188e0feb448aee5c4dc16a9771ba735769f8ad14a9a4925d22345f3ef65ddd"
   }
 }

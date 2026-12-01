@@ -95,6 +95,26 @@ String releaseId(Map<String, dynamic> files) {
       .substring(0, 12);
 }
 
+// Finder, Explorer, Vim, Emacs, Kate, JetBrains, Visual Studio and direnv
+// files. Emacs keeps #name# auto-saves and a .#name lock link while a buffer
+// has unsaved changes, and Kate keeps .name.kate-swp.
+bool _localFile(String name) {
+  final lower = name.toLowerCase();
+  return const {
+        '.ds_store',
+        'thumbs.db',
+        'desktop.ini',
+        '.idea',
+        '.vs',
+        '.direnv',
+      }.contains(lower) ||
+      name.startsWith('._') ||
+      name.startsWith('.#') ||
+      (name.length > 1 && name.startsWith('#') && name.endsWith('#')) ||
+      name.endsWith('~') ||
+      ['.swp', '.swo', '.swn', '.kate-swp'].any(lower.endsWith);
+}
+
 Iterable<Uri> nativeInputs(Directory root) sync* {
   void rejectLink(String path) {
     if (FileSystemEntity.typeSync(path, followLinks: false) ==
@@ -110,12 +130,15 @@ Iterable<Uri> nativeInputs(Directory root) sync* {
     yield File('${root.path}/$name').uri;
   }
   // Match dnix's Rust workspace filter, including resources and .cargo files.
-  // Only the workspace's own target directory and Git metadata are excluded.
+  // Only the workspace's own target directory and Git metadata are excluded,
+  // and local OS and editor files, which .gitignore keeps out of the flake.
+  // Any other untracked file still fails [trackedNativeInputs].
   Iterable<Uri> scan(Directory directory, {bool workspace = false}) sync* {
     rejectLink(directory.path);
     for (final entity in directory.listSync(followLinks: false)) {
       final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
       if (name == '.git' || (workspace && name == 'target')) continue;
+      if (_localFile(name)) continue;
       if (entity is Link) rejectLink(entity.path);
       if (entity is File) yield entity.uri;
       if (entity is Directory) yield* scan(entity);
@@ -170,9 +193,22 @@ Future<Map<String, int>> trackedNativeInputs(Directory root) async {
     if (name == 'dnix.lock') continue;
     final mode = modes[name];
     if (mode != 0x81a4 && mode != 0x81ed) {
+      // git add refuses an ignored file unless it is forced.
+      final check = mode == null
+          ? await Process.run('git', [
+              'check-ignore',
+              '-q',
+              '--',
+              name,
+            ], workingDirectory: root.path)
+          : null;
+      final ignored = check?.exitCode == 0;
       throw NativeBuildFailure(
-        'Native build input "$name" must be a tracked regular file without merge conflicts. '
-        'Stage native sources and flake files locally so Nix includes them; no push is needed.',
+        ignored
+            ? 'Native build input "$name" is ignored by Git, so Nix cannot see it. '
+                  'Remove it, or add it with git add -f if the native build needs it.'
+            : 'Native build input "$name" must be a tracked regular file without merge conflicts. '
+                  'Stage native sources and flake files locally so Nix includes them; no push is needed.',
       );
     }
     if (name.contains('\n') ||
@@ -283,7 +319,6 @@ Future<File> buildSource(
     artifact = await buildSnapshotWithWsl(
       root,
       target,
-      output,
       rebuild: rebuild,
       wslDistributionName: wslDistributionName,
     );
@@ -327,20 +362,22 @@ typedef WslBuilder = Future<File> Function({
 final _wslAttempts = <String, Directory>{};
 
 /// The Windows half of [buildSource]: WSL builds a snapshot of the tracked
-/// sources in a private directory under [output]. A failed build removes that
-/// directory. A successful one keeps only the library in lib/, and an Android
+/// sources in a private directory under the system temporary directory. A
+/// long checkout builds through a subst drive, which WSL cannot see, so that
+/// directory is never in the checkout or the hook output. A failed build
+/// removes it. A successful one keeps only the library in lib/, and an Android
 /// build its unstripped copy in symbols/, until the caller has read them and
 /// calls [releaseSourceBuild]; each library is about 90 MB.
 Future<File> buildSnapshotWithWsl(
   Directory root,
-  String target,
-  Directory output, {
+  String target, {
   bool rebuild = false,
   Object? wslDistributionName,
   WslBuilder build = buildWithWsl,
 }) async {
-  await output.create(recursive: true);
-  final attempt = await output.createTemp('wsl-');
+  // Resolved, because TEMP can name a folder by its 8.3 short name.
+  final temporary = Directory(Directory.systemTemp.resolveSymbolicLinksSync());
+  final attempt = await temporary.createTemp('bloat-wsl-');
   final snapshot = Directory('${attempt.path}/source');
   var kept = false;
   try {
@@ -389,6 +426,12 @@ Future<void> _discardAttempt(Directory attempt) async {
     }
   }
 }
+
+/// The checked library that [buildVerified] keeps in [entry], a
+/// `.dart_tool/dnix-source/<target>/<source id>` directory. The macOS bundle
+/// audit reads it from there too.
+File cachedSourceLibrary(Directory entry, String target) =>
+    File('${entry.path}/lib/${libraryName(target)}');
 
 /// Builds [target] from source, or reuses a checked local build, and copies the
 /// library into output/verified/target/ once its hash matches dnix.lock. An
@@ -439,7 +482,7 @@ Future<File> buildVerified(
   await cache.create(recursive: true);
   final guard = await File('${cache.path}/build.lock')
       .open(mode: FileMode.append);
-  final cached = File('${cache.path}/lib/${libraryName(target)}');
+  final cached = cachedSourceLibrary(cache, target);
   final cachedSymbols = symbolsBeside(cached);
   late final List<int> bytes;
   List<int>? symbolBytes;

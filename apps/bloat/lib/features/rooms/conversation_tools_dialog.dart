@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show setEquals;
 
+import '../../app/account_navigation_scope.dart';
 import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
@@ -31,6 +32,7 @@ Future<void> showConversationTool(
   ChatMessage? message,
   VoidCallback? onOpenedPin,
 }) async {
+  final navigation = AccountNavigationScope.maybeOf(context);
   final selected = await conversationToolDialog<String>(
     context,
     controller,
@@ -43,7 +45,26 @@ Future<void> showConversationTool(
   );
   if (selected != null && tool == RoomTool.pins) {
     try {
-      await controller.navigateToCachedEvent(room, selected);
+      // Room details can belong to a hidden account. Only navigation reveals
+      // that account; its controller alone would move out of sight.
+      final owner = navigation?.accounts
+          .where(
+            (account) =>
+                !account.removing &&
+                identical(
+                  account.controller?.accountBackend,
+                  controller.accountBackend,
+                ),
+          )
+          .firstOrNull;
+      if (owner != null && owner.id != navigation!.activeAccountId) {
+        await navigation.openRoom((
+          accountId: owner.id,
+          roomId: room.id,
+        ), eventId: selected);
+      } else {
+        await controller.navigateToCachedEvent(room, selected);
+      }
       onOpenedPin?.call();
     } on ChatFailure catch (error) {
       if (context.mounted) showBloatNotice(context, error.message);

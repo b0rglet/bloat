@@ -1,6 +1,7 @@
 import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glass/glass.dart';
@@ -109,6 +110,59 @@ void main() {
       Tristate.isTrue,
     );
     semantics.dispose();
+  });
+
+  testWidgets('icon buttons announce their label once, without a tooltip', (
+    tester,
+  ) async {
+    // iOS joins a node's label and tooltip, and Windows appends the tooltip
+    // to the name, so the same text in both is read twice.
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      host(
+        GlassIconButton(
+          icon: CupertinoIcons.xmark,
+          label: 'Close',
+          onPressed: () {},
+        ),
+      ),
+    );
+    final data = tester
+        .getSemantics(find.bySemanticsLabel('Close'))
+        .getSemanticsData();
+    expect(data.label, 'Close');
+    expect(data.tooltip, isEmpty);
+    semantics.dispose();
+  });
+
+  testWidgets('button labels stay out of a surrounding text selection', (
+    tester,
+  ) async {
+    SelectedContent? selected;
+    await tester.pumpWidget(
+      host(
+        SelectableRegion(
+          selectionControls: emptyTextSelectionControls,
+          onSelectionChanged: (value) => selected = value,
+          child: Column(
+            children: [
+              const Text('Message body'),
+              GlassButton(onPressed: () {}, child: const Text('Retry send')),
+              GlassButton(
+                style: GlassButtonStyle.plain,
+                onPressed: () {},
+                child: const Text('All reactions…'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion))
+        .selectAll(SelectionChangedCause.keyboard);
+    await tester.pump();
+    expect(selected?.plainText, 'Message body');
   });
 
   testWidgets('reduced motion removes the button press scale', (tester) async {

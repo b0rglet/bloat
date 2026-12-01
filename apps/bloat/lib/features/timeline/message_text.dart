@@ -1,6 +1,13 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
-    show Selectable, SelectedContent, SelectionRegistrar;
+    show
+        Selectable,
+        SelectedContent,
+        SelectedContentRange,
+        SelectionEvent,
+        SelectionGeometry,
+        SelectionRegistrar,
+        SelectionResult;
 import 'package:html/dom.dart' as html;
 import 'package:html/parser.dart' as html;
 
@@ -58,6 +65,22 @@ class _MessageTextState extends State<MessageText> {
     return rest.trim().isEmpty ? text : rest;
   }
 
+  static final _htmlInteger = RegExp(r'^[\t\n\f\r ]*([+-]?[0-9]+)');
+
+  static final _directionControls = RegExp(
+    r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]',
+  );
+
+  /// The destination a named link appends, in a left-to-right isolate. An
+  /// override in the sender's label or before the link cannot then draw it
+  /// reversed, and its own direction controls cannot end the isolate early.
+  /// Copies leave out the isolate marks around what this build appended.
+  String _isolated(String destination) {
+    final shown = '(${destination.replaceAll(_directionControls, '')})';
+    _appended.add(shown);
+    return '\u2066$shown\u2069';
+  }
+
   static const _discard = {
     'script',
     'style',
@@ -96,6 +119,8 @@ class _MessageTextState extends State<MessageText> {
   bool _truncated = false;
   Uri? _previewTarget;
   final _selection = _MessageSelectionDelegate();
+  _CopyRegistrar? _copyRegistrar;
+  Set<String> _appended = {};
   late final _markers = _MarkerRegistrar(_selection);
 
   void _clear() {
@@ -105,6 +130,7 @@ class _MessageTextState extends State<MessageText> {
     _recognizers.clear();
     _spans = null;
     _previewTarget = null;
+    _appended = {};
   }
 
   @override
@@ -183,10 +209,10 @@ class _MessageTextState extends State<MessageText> {
               caption == target ||
               matrixPermalink(caption) == permalink
           ? label
-          : '$label ($destination)';
+          : '$label ${_isolated(destination)}';
     } else {
       shown = label != target && label != web!.host
-          ? '$label (${web.host})'
+          ? '$label ${_isolated(web.host)}'
           : label;
     }
     return TextSpan(
@@ -407,7 +433,17 @@ class _MessageTextState extends State<MessageText> {
       result.add(marker);
       inner = [...indent, marker];
     }
-    var listOrdinal = 0;
+    // Markdown writes start for a list that does not begin at 1. Read it as
+    // HTML does (ASCII whitespace, a sign, the leading digits) and clamp it
+    // so the following items cannot overflow.
+    final start = tag == 'ol'
+        ? _htmlInteger.firstMatch(node.attributes['start'] ?? '')?.group(1)
+        : null;
+    final first = start == null
+        ? 1
+        : int.tryParse(start) ??
+              (start.startsWith('-') ? -999999999 : 999999999);
+    var listOrdinal = first.clamp(-999999999, 999999999) - 1;
     // Every marker of a list gets the room of its widest one, so the items'
     // text starts at the same place.
     String? room;
@@ -415,12 +451,13 @@ class _MessageTextState extends State<MessageText> {
       final items = node.nodes
           .where((n) => n is html.Element && n.localName == 'li')
           .length;
-      final first = '${listOrdinal + 1}. ', last = '${listOrdinal + items}. ';
+      final firstMarker = '${listOrdinal + 1}. ';
+      final lastMarker = '${listOrdinal + items}. ';
       room = tag == 'ul'
           ? '• '
-          : last.length >= first.length
-          ? last
-          : first;
+          : lastMarker.length >= firstMarker.length
+          ? lastMarker
+          : firstMarker;
     }
     for (final (index, child) in node.nodes.indexed) {
       final element = child is html.Element ? child.localName : null;
@@ -551,6 +588,7 @@ class _MessageTextState extends State<MessageText> {
     if (_spans != null) return _spans!;
     _nodes = _linkCount = _codeBlocks = _inlineCode = 0;
     _truncated = false;
+    _appended = {};
     final markup = widget.formattedBody;
     List<InlineSpan> fallback() =>
         _plain(_withoutForwardSeparator(concealedPreview(widget.body, markup)));
@@ -641,11 +679,13 @@ class _MessageTextState extends State<MessageText> {
           if (span is! _LineStart) span,
       ];
       return _withPreview(
-        _withCodeBoxes(
-          spans,
-          Text.rich(
-            TextSpan(children: _withoutEdgeGaps(text)),
-            style: widget.style,
+        _copiedWithoutIsolates(
+          _withCodeBoxes(
+            spans,
+            Text.rich(
+              TextSpan(children: _withoutEdgeGaps(text)),
+              style: widget.style,
+            ),
           ),
         ),
       );
@@ -653,18 +693,32 @@ class _MessageTextState extends State<MessageText> {
     // The IRC selection registrar sorts columns horizontally. Register this
     // structured body once, then order its blocks vertically inside it.
     return _withPreview(
-      SelectionContainer(
-        delegate: _selection,
-        child: _withCodeBoxes(
-          spans,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: _layout(spans),
+      _copiedWithoutIsolates(
+        SelectionContainer(
+          delegate: _selection,
+          child: _withCodeBoxes(
+            spans,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _layout(spans),
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// Registers [body] with the enclosing selection through proxies that copy
+  /// it without the marks [_isolated] adds. The selection keeps its shape: a
+  /// nested container would change how the timeline selects whole rows.
+  Widget _copiedWithoutIsolates(Widget body) {
+    final parent = SelectionContainer.maybeOf(context);
+    if (parent == null) return body;
+    if (_copyRegistrar?.parent != parent) {
+      _copyRegistrar = _CopyRegistrar(parent, () => _appended);
+    }
+    return SelectionRegistrarScope(registrar: _copyRegistrar!, child: body);
   }
 
   /// Lays out a body with lists or code blocks a block at a time. A list item
@@ -910,6 +964,107 @@ class _CodeBlockSpan extends WidgetSpan {
 
   /// The markers of the list items the code block is in.
   final List<_ListMarker> indent;
+}
+
+// The isolate pair [_MessageTextState._isolated] puts around an appended
+// "(destination)", whose inside has no direction controls. A selection may
+// cut the pair, leaving a mark and part of the destination at either end.
+const _destinationText = r'[^\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]*';
+final _isolatePair = RegExp(r'\u2066(\(' + _destinationText + r'\))\u2069');
+final _cutPairStart = RegExp(r'^(' + _destinationText + r'\))\u2069');
+final _cutPairEnd = RegExp(r'\u2066(\(' + _destinationText + r')$');
+
+/// [text] without the isolate marks around the [appended] destinations.
+/// Marks the sender wrote, and marks around any other text, stay.
+String _withoutInsertedIsolates(String text, Set<String> appended) {
+  if (appended.isEmpty) return text;
+  String keep(Match match, bool Function(String) ours) =>
+      ours(match[1]!) ? match[1]! : match[0]!;
+  return text
+      .replaceAllMapped(_isolatePair, (m) => keep(m, appended.contains))
+      .replaceFirstMapped(
+        _cutPairStart,
+        (m) => keep(m, (part) => appended.any((s) => s.endsWith(part))),
+      )
+      .replaceFirstMapped(
+        _cutPairEnd,
+        (m) => keep(m, (part) => appended.any((s) => s.startsWith(part))),
+      );
+}
+
+class _CopyRegistrar implements SelectionRegistrar {
+  _CopyRegistrar(this.parent, this.appended);
+  final SelectionRegistrar parent;
+  final Set<String> Function() appended;
+  final _proxies = <Selectable, _CopyWithoutIsolates>{};
+
+  @override
+  void add(Selectable selectable) => parent.add(
+    _proxies.putIfAbsent(
+      selectable,
+      () => _CopyWithoutIsolates(selectable, appended),
+    ),
+  );
+
+  @override
+  void remove(Selectable selectable) {
+    final proxy = _proxies.remove(selectable);
+    if (proxy != null) parent.remove(proxy);
+  }
+}
+
+/// Forwards everything to [inner] except the copied text.
+class _CopyWithoutIsolates with Selectable {
+  _CopyWithoutIsolates(this.inner, this.appended);
+  final Selectable inner;
+  final Set<String> Function() appended;
+
+  @override
+  SelectedContent? getSelectedContent() {
+    final content = inner.getSelectedContent();
+    return content == null
+        ? null
+        : SelectedContent(
+            plainText: _withoutInsertedIsolates(content.plainText, appended()),
+          );
+  }
+
+  @override
+  SelectedContentRange? getSelection() => inner.getSelection();
+
+  @override
+  SelectionResult dispatchSelectionEvent(SelectionEvent event) =>
+      inner.dispatchSelectionEvent(event);
+
+  @override
+  int get contentLength => inner.contentLength;
+
+  @override
+  void pushHandleLayers(LayerLink? startHandle, LayerLink? endHandle) =>
+      inner.pushHandleLayers(startHandle, endHandle);
+
+  @override
+  SelectionGeometry get value => inner.value;
+
+  @override
+  void addListener(VoidCallback listener) => inner.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => inner.removeListener(listener);
+
+  @override
+  Matrix4 getTransformTo(RenderObject? ancestor) =>
+      inner.getTransformTo(ancestor);
+
+  @override
+  Size get size => inner.size;
+
+  @override
+  List<Rect> get boundingBoxes => inner.boundingBoxes;
+
+  // The inner selectable belongs to its own widget.
+  @override
+  void dispose() {}
 }
 
 /// A line break on one side of a block element, before runs are merged.

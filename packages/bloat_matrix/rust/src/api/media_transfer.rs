@@ -36,7 +36,10 @@ pub const CHUNK_BYTES: usize = 256 * 1024;
 // A single protected-cache chunk is enough for ordinary image headers.
 // Unknown formats and headers beyond this boundary keep their original file.
 pub(super) fn image_upload_info(size: UInt, bytes: &[u8]) -> BaseImageInfo {
-    let dimensions = imagesize::blob_size(&bytes[..bytes.len().min(CHUNK_BYTES)])
+    let header = &bytes[..bytes.len().min(CHUNK_BYTES)];
+    // Matrix w and h are the displayed size; a JPEG's frame is turned by its
+    // Exif orientation. An orientation that cannot be read keeps the frame's.
+    let dimensions = imagesize::blob_size(header)
         .ok()
         .and_then(|image| {
             Some((
@@ -44,13 +47,85 @@ pub(super) fn image_upload_info(size: UInt, bytes: &[u8]) -> BaseImageInfo {
                 u32::try_from(image.height).ok()?,
             ))
         })
-        .filter(|(width, height)| *width != 0 && *height != 0);
+        .filter(|(width, height)| *width != 0 && *height != 0)
+        .map(|(width, height)| {
+            if jpeg_transposed(header) {
+                (height, width)
+            } else {
+                (width, height)
+            }
+        });
     BaseImageInfo {
         size: Some(size),
         width: dimensions.map(|(width, _)| width.into()),
         height: dimensions.map(|(_, height)| height.into()),
         ..Default::default()
     }
+}
+
+/// Whether a JPEG's Exif orientation is read as 5 to 8, which turns its frame
+/// a quarter, so it is displayed with its width and height swapped. Other
+/// images, and orientations that cannot be read, keep the frame's size.
+fn jpeg_transposed(bytes: &[u8]) -> bool {
+    matches!(jpeg_orientation(bytes), Some(5..=8))
+}
+
+/// The orientation in a JPEG's Exif, an APP1 segment ahead of its frame
+/// header and scan.
+fn jpeg_orientation(bytes: &[u8]) -> Option<u16> {
+    let mut rest = bytes.strip_prefix(&[0xFF, 0xD8])?;
+    loop {
+        // Any number of 0xFF fill bytes may come before a marker.
+        while let [0xFF, 0xFF, ..] = rest {
+            rest = &rest[1..];
+        }
+        let [0xFF, marker, high, low, ..] = *rest else {
+            return None;
+        };
+        let frame = (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker);
+        if marker == 0xDA || frame {
+            return None;
+        }
+        let end = 2 + usize::from(u16::from_be_bytes([high, low]));
+        let segment = rest.get(4..end)?;
+        if marker == 0xE1
+            && let Some(tiff) = segment.strip_prefix(b"Exif\0\0")
+        {
+            return exif_orientation(tiff);
+        }
+        rest = &rest[end..];
+    }
+}
+
+/// The Orientation tag (0x0112) in the first image directory of an Exif TIFF
+/// block, 1 when it has none.
+fn exif_orientation(tiff: &[u8]) -> Option<u16> {
+    let big = match tiff.get(..4)? {
+        b"MM\0*" => true,
+        b"II*\0" => false,
+        _ => return None,
+    };
+    let number = |at: usize, length: usize| {
+        let bytes = tiff.get(at..at.checked_add(length)?)?;
+        let fold = |value: u32, byte: &u8| value << 8 | u32::from(*byte);
+        Some(if big {
+            bytes.iter().fold(0, fold)
+        } else {
+            bytes.iter().rev().fold(0, fold)
+        })
+    };
+    let directory = usize::try_from(number(4, 4)?).ok()?;
+    for index in 0..number(directory, 2)? as usize {
+        let entry = directory.checked_add(2 + index * 12)?;
+        if number(entry, 2)? == 0x0112 {
+            // A SHORT, stored at the start of the entry's value field.
+            if number(entry + 2, 2)? != 3 {
+                return None;
+            }
+            return u16::try_from(number(entry + 8, 2)?).ok();
+        }
+    }
+    Some(1)
 }
 
 static DOWNLOAD_SLOTS: Semaphore = Semaphore::const_new(2);

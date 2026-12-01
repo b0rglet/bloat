@@ -106,6 +106,55 @@ void main() {
     expect(Directory('${temporary.path}/out').existsSync(), isFalse);
   });
 
+  test('local OS and editor files are not native inputs', () async {
+    for (final name in [
+      'rust/src/.DS_Store',
+      'rust/src/._lib.rs',
+      'rust/src/.lib.rs.swp',
+      'rust/src/lib.rs~',
+      'rust/src/#lib.rs#',
+      'rust/src/.lib.rs.kate-swp',
+      'rust/src/Thumbs.db',
+      'rust/DESKTOP.INI',
+      'rust/.idea/workspace.xml',
+      'rust/.vs/state.json',
+      'rust/.direnv/env',
+    ]) {
+      final file = File('${package.path}/$name');
+      await file.parent.create(recursive: true);
+      await file.writeAsString('local');
+    }
+    // Emacs's lock is a dangling link, which an input may never be.
+    await Link('${package.path}/rust/src/.#lib.rs')
+        .create('user@host.1234:1700000000');
+    expect((await trackedNativeInputs(package)).keys.toSet(), {
+      'dnix.json',
+      'flake.nix',
+      'flake.lock',
+      'rust/Cargo.toml',
+      'rust/src/lib.rs',
+      'rust/vendor/run.sh',
+    });
+  });
+
+  test('an ignored native file is refused with advice Git accepts', () async {
+    await File('${repository.path}/.gitignore').writeAsString('*.pem\n');
+    await File('${package.path}/rust/src/key.pem').writeAsString('fixture');
+    await expectLater(
+      trackedNativeInputs(package),
+      throwsA(
+        isA<NativeBuildFailure>().having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains('"rust/src/key.pem" is ignored by Git'),
+            contains('git add -f'),
+          ),
+        ),
+      ),
+    );
+  });
+
   test('stale snapshot contents cannot enter a later source build', () async {
     final output = await Directory('${temporary.path}/out').create();
     await File('${output.path}/stale').writeAsString('old');
@@ -142,8 +191,180 @@ void main() {
     });
   }
 
-  // Windows is the only host that builds from the snapshot, so the cases
-  // below run there only.
+  List<String> names(Directory directory) => [
+    for (final entry in directory.listSync())
+      entry.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
+  ];
+
+  // Stands in for the system temporary directory of a Windows source build.
+  Directory systemTemp() => Directory('${temporary.path}/system temp');
+
+  Future<File> wslBuild({
+    WslBuilder? build,
+    String target = 'x86_64-pc-windows-msvc',
+  }) async {
+    await systemTemp().create();
+    return IOOverrides.runZoned(
+      () => buildSnapshotWithWsl(
+        package,
+        target,
+        build:
+            build ??
+            ({
+              required source,
+              required target,
+              required destination,
+              required rebuild,
+              distribution,
+              symbols,
+            }) async {
+              expect(
+                await File('${source.path}/rust/src/lib.rs').readAsString(),
+                'tracked rust/src/lib.rs\n',
+              );
+              if (symbols != null) {
+                await symbols.create(recursive: true);
+                await symbols.writeAsBytes([127, 69, 76, 70, 1]);
+              }
+              await destination.create(recursive: true);
+              return destination.writeAsBytes([77, 90, 64]);
+            },
+      ),
+      getSystemTempDirectory: systemTemp,
+    );
+  }
+
+  // A long checkout builds through a subst drive, which WSL cannot see, and
+  // the hook output is inside the checkout.
+  test('WSL reads and writes only in the system temporary directory', () async {
+    Directory? handedSource;
+    File? handedDestination;
+    final built = await wslBuild(
+      build:
+          ({
+            required source,
+            required target,
+            required destination,
+            required rebuild,
+            distribution,
+            symbols,
+          }) async {
+            handedSource = source;
+            handedDestination = destination;
+            await destination.create(recursive: true);
+            return destination.writeAsBytes([77, 90, 64]);
+          },
+    );
+    final temporaryPath = systemTemp().resolveSymbolicLinksSync();
+    expect(handedSource!.parent.parent.path, temporaryPath);
+    expect(handedDestination!.parent.parent.parent.path, temporaryPath);
+    await releaseSourceBuild(built);
+    expect(systemTemp().listSync(), isEmpty);
+  });
+
+  test(
+    'a Windows source build keeps only its library until it is released',
+    () async {
+      final built = await wslBuild();
+      final attempt = built.parent.parent;
+      expect(names(systemTemp()), [startsWith('bloat-wsl-')]);
+      expect(names(attempt), ['lib']);
+      expect(names(built.parent), ['bloat_core.dll']);
+      expect(await built.readAsBytes(), [77, 90, 64]);
+      await releaseSourceBuild(built);
+      expect(systemTemp().listSync(), isEmpty);
+      await releaseSourceBuild(built);
+    },
+  );
+
+  test(
+    'an Android source build keeps its unstripped library beside it',
+    () async {
+      final built = await wslBuild(target: 'aarch64-linux-android');
+      final attempt = built.parent.parent;
+      expect(names(attempt)..sort(), ['lib', 'symbols']);
+      expect(built.path, endsWith('libbloat_core.so'));
+      expect(await symbolsBeside(built).readAsBytes(), [127, 69, 76, 70, 1]);
+      await releaseSourceBuild(built);
+      expect(systemTemp().listSync(), isEmpty);
+    },
+  );
+
+  test('a failed Windows source build leaves nothing behind', () async {
+    await expectLater(
+      wslBuild(
+        build:
+            ({
+              required source,
+              required target,
+              required destination,
+              required rebuild,
+              distribution,
+              symbols,
+            }) async {
+              await destination.create(recursive: true);
+              await destination.writeAsBytes([0]);
+              throw const NativeBuildFailure('synthetic WSL failure');
+            },
+      ),
+      throwsA(
+        isA<NativeBuildFailure>().having(
+          (error) => error.message,
+          'message',
+          'synthetic WSL failure',
+        ),
+      ),
+    );
+    expect(systemTemp().listSync(), isEmpty);
+    await File('${package.path}/rust/src/untracked.rs').writeAsString('new');
+    await expectLater(
+      wslBuild(),
+      throwsA(isA<NativeBuildFailure>()),
+      reason: 'The snapshot is refused before WSL starts.',
+    );
+    expect(systemTemp().listSync(), isEmpty);
+  });
+
+  for (final matches in [true, false]) {
+    test(
+      'verification removes the Windows build it read (hash matches: $matches)',
+      () async {
+        const target = 'x86_64-pc-windows-msvc';
+        final files = {
+          '$target/bloat_core.dll': sha256
+              .convert(matches ? [77, 90, 64] : [0])
+              .toString(),
+        };
+        await File('${package.path}/dnix.lock').writeAsString(
+          jsonEncode({'release': releaseId(files), 'files': files}),
+        );
+        final output = Directory('${temporary.path}/hook output');
+        Future<File> verify() => buildVerified(
+          package,
+          target,
+          output,
+          sourceBuilder: (
+            root,
+            target,
+            output, {
+            bool rebuild = false,
+            Object? wslDistributionName,
+          }) => wslBuild(),
+        );
+        if (matches) {
+          expect(await (await verify()).readAsBytes(), [77, 90, 64]);
+        } else {
+          await expectLater(verify(), throwsA(isA<NativeBuildFailure>()));
+        }
+        expect(
+          output.existsSync() ? names(output) : const <String>[],
+          matches ? ['verified'] : isEmpty,
+        );
+        expect(systemTemp().listSync(), isEmpty);
+      },
+    );
+  }
+
   if (!Platform.isWindows) return;
 
   // A junction is the directory link every Windows account can create.
@@ -176,143 +397,4 @@ void main() {
     );
     expect(Directory('${temporary.path}/out').existsSync(), isFalse);
   });
-
-  List<String> names(Directory directory) => [
-    for (final entry in directory.listSync())
-      entry.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
-  ];
-
-  Future<File> wslBuild(
-    Directory output, {
-    WslBuilder? build,
-    String target = 'x86_64-pc-windows-msvc',
-  }) => buildSnapshotWithWsl(
-    package,
-    target,
-    output,
-    build:
-        build ??
-        ({
-          required source,
-          required target,
-          required destination,
-          required rebuild,
-          distribution,
-          symbols,
-        }) async {
-          expect(
-            await File('${source.path}/rust/src/lib.rs').readAsString(),
-            'tracked rust/src/lib.rs\n',
-          );
-          if (symbols != null) {
-            await symbols.create(recursive: true);
-            await symbols.writeAsBytes([127, 69, 76, 70, 1]);
-          }
-          await destination.create(recursive: true);
-          return destination.writeAsBytes([77, 90, 64]);
-        },
-  );
-
-  test(
-    'a Windows source build keeps only its library until it is released',
-    () async {
-      final output = Directory('${temporary.path}/build output');
-      final built = await wslBuild(output);
-      final attempt = built.parent.parent;
-      expect(names(output), [startsWith('wsl-')]);
-      expect(names(attempt), ['lib']);
-      expect(names(built.parent), ['bloat_core.dll']);
-      expect(await built.readAsBytes(), [77, 90, 64]);
-      await releaseSourceBuild(built);
-      expect(output.listSync(), isEmpty);
-      await releaseSourceBuild(built);
-    },
-  );
-
-  test(
-    'an Android source build keeps its unstripped library beside it',
-    () async {
-      final output = Directory('${temporary.path}/build output');
-      final built = await wslBuild(output, target: 'aarch64-linux-android');
-      final attempt = built.parent.parent;
-      expect(names(attempt)..sort(), ['lib', 'symbols']);
-      expect(built.path, endsWith('libbloat_core.so'));
-      expect(await symbolsBeside(built).readAsBytes(), [127, 69, 76, 70, 1]);
-      await releaseSourceBuild(built);
-      expect(output.listSync(), isEmpty);
-    },
-  );
-
-  test('a failed Windows source build leaves nothing behind', () async {
-    final output = Directory('${temporary.path}/build output');
-    await expectLater(
-      wslBuild(
-        output,
-        build:
-            ({
-              required source,
-              required target,
-              required destination,
-              required rebuild,
-              distribution,
-              symbols,
-            }) async {
-              await destination.create(recursive: true);
-              await destination.writeAsBytes([0]);
-              throw const NativeBuildFailure('synthetic WSL failure');
-            },
-      ),
-      throwsA(
-        isA<NativeBuildFailure>().having(
-          (error) => error.message,
-          'message',
-          'synthetic WSL failure',
-        ),
-      ),
-    );
-    expect(output.listSync(), isEmpty);
-    await File('${package.path}/rust/src/untracked.rs').writeAsString('new');
-    await expectLater(
-      wslBuild(output),
-      throwsA(isA<NativeBuildFailure>()),
-      reason: 'The snapshot is refused before WSL starts.',
-    );
-    expect(output.listSync(), isEmpty);
-  });
-
-  for (final matches in [true, false]) {
-    test(
-      'verification removes the Windows build it read (hash matches: $matches)',
-      () async {
-        const target = 'x86_64-pc-windows-msvc';
-        final files = {
-          '$target/bloat_core.dll': sha256
-              .convert(matches ? [77, 90, 64] : [0])
-              .toString(),
-        };
-        await File('${package.path}/dnix.lock').writeAsString(
-          jsonEncode({'release': releaseId(files), 'files': files}),
-        );
-        final output = Directory('${temporary.path}/hook output');
-        Future<File> verify() => buildVerified(
-          package,
-          target,
-          output,
-          sourceBuilder: (
-            root,
-            target,
-            output, {
-            bool rebuild = false,
-            Object? wslDistributionName,
-          }) => wslBuild(output),
-        );
-        if (matches) {
-          expect(await (await verify()).readAsBytes(), [77, 90, 64]);
-        } else {
-          await expectLater(verify(), throwsA(isA<NativeBuildFailure>()));
-        }
-        expect(names(output), matches ? ['verified'] : isEmpty);
-      },
-    );
-  }
 }

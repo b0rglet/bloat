@@ -175,5 +175,21 @@ esac
 
 promoting=false
 rm -rf -- "$previous"
+
+# GNOME starts Bloat by D-Bus activation. dbus-broker (Fedora, Arch) reads
+# service files only from directories that existed when it started or last
+# reloaded, so on a first install it would not find Bloat until the next login.
+# Ask the session bus to reload. Best effort, and skipped without a session bus
+# so that no bus is autolaunched.
+if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+  {
+    gdbus call --session --timeout 5 --dest org.freedesktop.DBus \
+      --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.ReloadConfig ||
+      busctl --user --timeout=5 call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus ReloadConfig ||
+      dbus-send --session --print-reply --reply-timeout=5000 --dest=org.freedesktop.DBus \
+        /org/freedesktop/DBus org.freedesktop.DBus.ReloadConfig
+  } >/dev/null 2>&1 || true
+fi
 printf 'Installed Bloat in %s. Start it from your applications or with %s.\n' "$app" "$app/bloat"
 printf 'Saved accounts and encrypted data were kept.\n'

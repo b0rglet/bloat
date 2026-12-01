@@ -331,6 +331,45 @@ void main() {
     },
   );
 
+  genericTestWidgets('icon and menu buttons announce their name once', (
+    tester,
+  ) async {
+    // iOS joins a node's label and tooltip, and Windows appends the tooltip
+    // to the name, so the same text in both is read twice.
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              BloatIconButton(
+                tooltip: 'Add account',
+                onPressed: () {},
+                icon: const Icon(CupertinoIcons.person_add),
+              ),
+              BloatMenuButton<int>(
+                tooltip: 'Filter conversations',
+                icon: const Icon(CupertinoIcons.line_horizontal_3_decrease),
+                itemBuilder: (_) => const [
+                  BloatMenuItem(value: 1, child: Text('All')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    for (final name in ['Add account', 'Filter conversations']) {
+      final data = tester
+          .getSemantics(find.bySemanticsLabel(name))
+          .getSemanticsData();
+      expect(data.label, name);
+      expect(data.tooltip, isEmpty, reason: name);
+    }
+    semantics.dispose();
+  });
+
   genericTestWidgets(
     'system Increase Contrast removes app and dialog filters',
     (tester) async {

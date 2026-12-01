@@ -337,6 +337,14 @@ class NativeBackend
   );
 
   @override
+  Future<List<String>> mainEventsReadThrough(
+    String room,
+    String readThrough,
+    List<String> events,
+  ) =>
+      coreCall(() => _session.mainEventsReadThrough(room, readThrough, events));
+
+  @override
   Stream<IncomingMessageNotification> watchNotifications() =>
       _session.watchNotifications().map(toIncomingNotification);
 

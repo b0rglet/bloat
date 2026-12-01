@@ -4,12 +4,14 @@ import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/app/connected_account.dart';
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/attachment_drop_state.dart';
 import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/workspace.dart';
 import 'package:bloat/features/about/licenses_panel.dart';
 import 'package:bloat/features/auth/login_screen.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'notification_coordinator_test.dart' show TestDesktop;
@@ -146,4 +148,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
   });
+
+  for (final adding in [false, true]) {
+    genericTestWidgets(
+      'a sign-in saved before a storage error opens its account${adding ? ' beside another' : ''}',
+      (tester) async {
+        prepare(tester);
+        final existing = _Backend('@a:test'), saved = _Backend('@saved:test');
+        final catalog = [
+          if (adding)
+            AccountRestoreRequest(
+              id: 'existing-store',
+              userId: existing.userId,
+              restore: () async => existing,
+            ),
+        ];
+        var attempts = 0;
+        await tester.pumpWidget(
+          BloatApp(
+            loadAccounts: () async => List.of(catalog),
+            signIn:
+                ({
+                  required homeserver,
+                  required username,
+                  required password,
+                }) async {
+                  attempts++;
+                  // The registry committed the account before a later secure
+                  // write failed, so the sign-in reports a storage error.
+                  catalog.add(
+                    AccountRestoreRequest(
+                      id: 'saved-store',
+                      userId: saved.userId,
+                      restore: () async => saved,
+                    ),
+                  );
+                  throw const ChatFailure(
+                    'Secure storage is in use. Retry when it is available.',
+                    kind: ChatFailureKind.storage,
+                    retryable: true,
+                  );
+                },
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (adding) {
+          await tester.tap(find.byKey(const ValueKey('add-account')));
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(LoginScreen), findsOneWidget);
+        await tester.enterText(
+          find.byType(BloatTextFormField).at(1),
+          '@saved:test',
+        );
+        await tester.enterText(
+          find.byType(BloatTextFormField).at(2),
+          'fixture-only',
+        );
+        await tester.ensureVisible(find.text('Sign in'));
+        await tester.tap(find.text('Sign in'));
+        await tester.pumpAndSettle();
+        expect(attempts, 1);
+        final account = _shell(tester).navigation!.account('saved-store');
+        expect(account?.controller?.backend, same(saved));
+        expect(account!.restoring, isFalse);
+      },
+    );
+  }
+
+  genericTestWidgets(
+    'a drop that no destination accepts is closed, and a current one is left',
+    (tester) async {
+      prepare(tester);
+      final backend = _Backend('@a:test');
+      final desktop = _Desktop()
+        ..current = const DesktopStatus(permission: 'denied', focused: true);
+      await tester.pumpWidget(
+        BloatApp(
+          desktopServices: desktop,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: backend.userId,
+              userId: backend.userId,
+              restore: () async => backend,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final owner = _shell(tester).controller;
+      final closed = <String>[];
+      DesktopFilesDropped drop(String id, AttachmentDropDestination at) =>
+          DesktopFilesDropped([
+            DesktopFile.decode(
+              {'id': id, 'name': '$id.txt', 'mime': 'text/plain', 'size': 1},
+              read: (_, _, _) async => Uint8List(1),
+              close: (id) async => closed.add(id),
+            ),
+          ], context: DesktopDropContext(context: at.context, epoch: at.epoch));
+      final stale = owner.attachmentDrops.current!;
+      // Native code read the files for this destination, which then moved on
+      // before Bloat received them.
+      final reveal = owner.obscureConversation();
+      reveal();
+      desktop.eventStream.add(drop('stale', stale));
+      await tester.pump();
+      expect(closed, ['stale']);
+      desktop.eventStream.add(drop('current', owner.attachmentDrops.current!));
+      await tester.pump();
+      expect(closed, ['stale']);
+    },
+  );
 }

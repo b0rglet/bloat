@@ -118,6 +118,76 @@ class UnifiedPushStateTest {
     }
 
     @Test
+    fun afterAFailedRegistrationOnlyARequestRegistersAgain() {
+        state.useDistributor("io.heckel.ntfy")
+        assertTrue(state.shouldRegister(request = false, sent = null))
+        val first = token()
+        // One REGISTER per token unless Dart asks again.
+        assertFalse(state.shouldRegister(request = false, sent = first))
+        assertTrue(state.shouldRegister(request = true, sent = first))
+        assertTrue(state.registrationFailed(first))
+        // The change reported after the failure refreshes without a request.
+        assertFalse(state.shouldRegister(request = false, sent = first))
+        assertTrue(state.shouldRegister(request = true, sent = first))
+        // Dart's retry registers with a new token; the failure stays until an
+        // endpoint arrives, so the retries keep backing off.
+        val second = token()
+        assertTrue(second != first)
+        assertEquals(true, state.snapshot()["failed"])
+        assertFalse(state.shouldRegister(request = false, sent = second))
+        assertTrue(state.newEndpoint(second, "https://push.example/up/b"))
+        assertEquals(mapOf<String, Any>("token" to "https://push.example/up/b"), state.snapshot())
+    }
+
+    @Test
+    fun anEndpointIsRegisteredAgainOncePerProcess() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        // A process that has sent nothing yet registers again with the same token.
+        assertTrue(state.shouldRegister(request = false, sent = null))
+        assertEquals(token, token())
+        assertFalse(state.shouldRegister(request = false, sent = token))
+        assertFalse(state.shouldRegister(request = true, sent = token))
+        // A distributor that lost the registration answers with a new endpoint.
+        assertTrue(state.newEndpoint(token, "https://push.example/up/b"))
+        assertEquals("https://push.example/up/b", state.endpoint)
+        assertTrue(state.needsDiscovery)
+    }
+
+    @Test
+    fun anOutageLeavesAnEndpointRegisteredOncePerProcess() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        assertTrue(state.temporarilyUnavailable(token))
+        // A process that has sent nothing yet still registers, request or not.
+        assertTrue(state.shouldRegister(request = false, sent = null))
+        assertEquals(token, token())
+        // Once sent, Dart's retries, a resume or a tap send nothing more.
+        assertFalse(state.shouldRegister(request = true, sent = token))
+        assertFalse(state.shouldRegister(request = false, sent = token))
+        // The distributor sends the endpoint again when its server is back.
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        assertNull(state.snapshot()["failed"])
+        assertFalse(state.shouldRegister(request = true, sent = token))
+    }
+
+    @Test
+    fun theEndpointSentAfterAnOutageClearsTheFailure() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        val gateway = "https://push.example/_matrix/push/v1/notify"
+        state.newEndpoint(token, "https://push.example/up/a")
+        state.discovered("https://push.example/up/a", Discovery.Gateway(gateway))
+        assertTrue(state.temporarilyUnavailable(token))
+        assertEquals(true, state.snapshot()["failed"])
+        // The server is back: the distributor sends the same endpoint again.
+        assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
+        assertEquals(mapOf<String, Any>("token" to "https://push.example/up/a", "gateway" to gateway), state.snapshot())
+    }
+
+    @Test
     fun unregistrationAndDistributorChangesDropTheRegistration() {
         state.useDistributor("io.heckel.ntfy")
         val token = token()

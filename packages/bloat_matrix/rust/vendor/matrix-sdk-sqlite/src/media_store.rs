@@ -45,7 +45,7 @@ use tokio::{
     fs,
     sync::{Mutex, OwnedMutexGuard},
 };
-use tracing::{debug, instrument};
+use tracing::{debug, instrument, warn};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -219,14 +219,47 @@ impl SqliteMediaStore {
             write_connection: Some(Arc::new(Mutex::new(conn))),
         };
 
-        Ok(Self {
+        let store = Self {
             store_cipher,
             connections: Arc::new(Mutex::new(Some(connections))),
             db_path,
             pool_config,
             runtime_config,
             media_service,
-        })
+        };
+        // Bloat: the store opens whether or not that space comes back.
+        store.reclaim_free_pages().await;
+        Ok(store)
+    }
+
+    /// Bloat: return the pages that deleted media left free to the file
+    /// system, a bounded step at a time. Each step takes the write connection
+    /// anew, so other writes run between steps. Best effort: a failure is
+    /// logged, and the pages stay free for later writes.
+    async fn reclaim_free_pages(&self) {
+        let mut freed = false;
+        loop {
+            match async { reclaim_step(&*self.write().await?).await }.await {
+                Ok((0, _)) => break,
+                Ok((_, left)) => {
+                    freed = true;
+                    if left == 0 {
+                        break;
+                    }
+                }
+                // Closing the store ends the reclaim; nothing went wrong.
+                Err(Error::StoreClosed) => return,
+                Err(error) => {
+                    warn!("Could not return free media pages to the file system: {error}");
+                    break;
+                }
+            }
+        }
+        // The write-ahead log must not keep the size of the pages moved. A
+        // checkpoint syncs and waits for readers, so only after a move.
+        if freed && let Ok(conn) = self.write().await {
+            conn.wal_checkpoint().await;
+        }
     }
 
     // Acquire a connection for executing read operations.
@@ -279,7 +312,7 @@ impl SqliteMediaStore {
             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
             conns.write_connection.clone().ok_or(Error::StoreClosed)?
         };
-        write_connection.lock().await.vacuum().await
+        vacuum_incremental(&*write_connection.lock().await).await
     }
 
     async fn get_db_size(&self) -> Result<Option<usize>> {
@@ -315,6 +348,46 @@ impl SqliteMediaStore {
     }
 }
 
+/// Bloat: VACUUM into incremental auto-vacuum. A store created before Bloat
+/// used it switches here, at a VACUUM that runs anyway, rather than by
+/// rewriting the database when it opens. A failed VACUUM leaves the mode
+/// unchanged, and the next one tries again.
+async fn vacuum_incremental(conn: &SqliteAsyncConn) -> Result<()> {
+    conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
+    conn.vacuum().await
+}
+
+/// Bloat: the most free pages one reclaim step returns. A step moves up to as
+/// many live pages from the end of the file, so it stays short: 2 MiB with
+/// the default 4 KiB pages.
+const RECLAIM_STEP_PAGES: u32 = 512;
+
+/// Bloat: return up to [`RECLAIM_STEP_PAGES`] free pages to the file system
+/// without rewriting the rest of the database: how many it returned, and how
+/// many stay free. The pragma frees pages as it is stepped, so step it to the
+/// end. It does nothing until the store uses incremental auto-vacuum.
+async fn reclaim_step(conn: &SqliteAsyncConn) -> Result<(u64, u64)> {
+    let before: u64 = conn
+        .query_row("PRAGMA freelist_count", (), |row| row.get(0))
+        .await?;
+    if before == 0 {
+        return Ok((0, 0));
+    }
+    conn.prepare(
+        format!("PRAGMA incremental_vacuum({RECLAIM_STEP_PAGES})"),
+        |mut statement| {
+            let mut rows = statement.query(())?;
+            while rows.next()?.is_some() {}
+            Ok(())
+        },
+    )
+    .await?;
+    let after: u64 = conn
+        .query_row("PRAGMA freelist_count", (), |row| row.get(0))
+        .await?;
+    Ok((before.saturating_sub(after), after))
+}
+
 /// Run migrations for the given version of the database.
 async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     // Always enable foreign keys for the current connection.
@@ -322,6 +395,10 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
 
     if version < 1 {
         debug!("Creating database");
+        // Bloat: deleted attachment staging gives its pages back to the file
+        // system (see `reclaim_free_pages`). The mode applies only to a
+        // database without tables, so set it first.
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;").await?;
         // First turn on WAL mode, this can't be done in the transaction, it fails with
         // the error message: "cannot change into wal mode from within a transaction".
         conn.execute_batch("PRAGMA journal_mode = wal;").await?;
@@ -761,7 +838,7 @@ impl MediaStoreInner for SqliteMediaStore {
         // If we removed media, defragment the database and free space on the
         // filesystem.
         if removed {
-            conn.vacuum().await?;
+            vacuum_incremental(&conn).await?;
         }
 
         Ok(())

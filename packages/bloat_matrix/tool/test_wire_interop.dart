@@ -170,6 +170,7 @@ void main() {
         summary.latestActivityMs,
         summary.avatar,
         summary.unreadThreads,
+        summary.unreadThreadTotals,
       ],
       [
         '!summary:test',
@@ -190,6 +191,7 @@ void main() {
         8000000001,
         'mxc://test/avatar',
         [(root: r'$unread-root', unread: 11, notifications: 7, mentions: 2)],
+        (threads: 1001, notifications: 0x0102030405060708, mentions: 9),
       ],
     );
     final poll = readPoll(reader), answer = poll.answers.single;
@@ -524,6 +526,7 @@ void main() {
         full.status.name,
         full.kind.name,
         full.readers,
+        full.readerCount,
         full.highlighted,
         full.notifiable,
         full.edited,
@@ -554,6 +557,7 @@ void main() {
           (userId: '@r1:test', timestampMs: 0x0102030405060708),
           (userId: '@r2:test', timestampMs: null),
         ],
+        65,
         true,
         false,
         true,
@@ -684,6 +688,7 @@ void main() {
         bare.status.name,
         bare.kind.name,
         bare.readers,
+        bare.readerCount,
         bare.highlighted,
         bare.notifiable,
         bare.edited,
@@ -716,6 +721,7 @@ void main() {
         'sent',
         'text',
         isEmpty,
+        0,
         false,
         true,
         false,
@@ -759,6 +765,7 @@ void main() {
         changedRoom.latestActivityMs,
         changedRoom.avatar,
         changedRoom.unreadThreads,
+        changedRoom.unreadThreadTotals,
       ],
       [
         41,
@@ -780,6 +787,7 @@ void main() {
         null,
         null,
         isEmpty,
+        (threads: 0, notifications: 0, mentions: 0),
       ],
     );
     final removed = readRoomChange(reader);

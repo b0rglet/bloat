@@ -31,6 +31,7 @@ class _Backend extends WorkspaceTestBackend implements ProcessExitBackend {
   bool rejectSync = false;
   Completer<void>? cleanupGate;
   Completer<void>? snapshotGate;
+  Completer<void>? logoutGate;
   @override
   String get userId => '@account$index:test';
   @override
@@ -82,6 +83,7 @@ class _Backend extends WorkspaceTestBackend implements ProcessExitBackend {
   Future<void> cancelProcessExit() async {}
   @override
   Future<void> logout() async {
+    await logoutGate?.future;
     signedOut = true;
   }
 
@@ -306,6 +308,33 @@ void main() {
           findsOneWidget,
         );
       }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  genericTestWidgets(
+    'sign-out shows the account as removing while the server revokes it',
+    (tester) async {
+      final backends = List.generate(2, _Backend.new);
+      final gate = backends.first.logoutGate = Completer<void>();
+      await tester.pumpWidget(BloatApp(initialBackends: backends));
+      await tester.pumpAndSettle();
+      final navigation = _shell(tester).navigation!;
+      final id = backends.first.userId;
+      late Future<void> logout;
+      await tester.runAsync(() async {
+        logout = _shell(tester).onLogoutAccount!(id);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(backends.first.signedOut, isFalse);
+      expect(navigation.account(id)!.removing, isTrue);
+      gate.complete();
+      await tester.runAsync(() => logout);
+      await tester.pumpAndSettle();
+      expect(backends.first.signedOut, isTrue);
+      expect(navigation.account(id), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     },

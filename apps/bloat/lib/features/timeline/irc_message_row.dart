@@ -60,8 +60,7 @@ class MessageRow extends StatelessWidget {
   Widget _threadLabel(
     BuildContext context,
     String? name,
-  ) => DefaultSelectionStyle.merge(
-    mouseCursor: MouseCursor.defer,
+  ) => SelectionContainer.disabled(
     child: Text(
       '${message.threadReplyCount} ${message.threadReplyCount == 1 ? 'reply' : 'replies'} in ${name ?? 'thread'}',
       maxLines: 1,
@@ -396,31 +395,37 @@ class MessageRow extends StatelessWidget {
                             message.reply == null &&
                             !_stickerBody)
                           IgnoreBaseline(child: attachmentView!),
+                        // Status lines and controls below are not message
+                        // content, so a copied selection leaves them out.
                         if (message.editStatus == SendStatus.pending ||
                             message.editStatus == SendStatus.failed)
-                          Text(
-                            message.editStatus == SendStatus.failed
-                                ? 'Edit failed — see message actions'
-                                : 'Edit queued',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: message.editStatus == SendStatus.failed
-                                  ? colors.error
-                                  : colors.secondaryText,
+                          SelectionContainer.disabled(
+                            child: Text(
+                              message.editStatus == SendStatus.failed
+                                  ? 'Edit failed — see message actions'
+                                  : 'Edit queued',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: message.editStatus == SendStatus.failed
+                                    ? colors.error
+                                    : colors.secondaryText,
+                              ),
                             ),
                           ),
                         if (message.redactionStatus == SendStatus.pending ||
                             message.redactionStatus == SendStatus.failed)
-                          Text(
-                            message.redactionStatus == SendStatus.failed
-                                ? 'Removal failed — cancel it in message actions to try again'
-                                : 'Removal queued',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color:
-                                  message.redactionStatus == SendStatus.failed
-                                  ? colors.error
-                                  : colors.secondaryText,
+                          SelectionContainer.disabled(
+                            child: Text(
+                              message.redactionStatus == SendStatus.failed
+                                  ? 'Removal failed — cancel it in message actions to try again'
+                                  : 'Removal queued',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color:
+                                    message.redactionStatus == SendStatus.failed
+                                    ? colors.error
+                                    : colors.secondaryText,
+                              ),
                             ),
                           ),
                         if (message.reactions.isNotEmpty)
@@ -487,17 +492,19 @@ class MessageRow extends StatelessWidget {
                             ),
                           ),
                         if (message.isOwn && message.status != SendStatus.sent)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              message.status == SendStatus.pending
-                                  ? 'Queued'
-                                  : 'Send failed',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: message.status == SendStatus.failed
-                                    ? colors.error
-                                    : colors.secondaryText,
+                          SelectionContainer.disabled(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                message.status == SendStatus.pending
+                                    ? 'Queued'
+                                    : 'Send failed',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: message.status == SendStatus.failed
+                                      ? colors.error
+                                      : colors.secondaryText,
+                                ),
                               ),
                             ),
                           ),

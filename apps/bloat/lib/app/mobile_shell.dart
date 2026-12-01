@@ -15,6 +15,7 @@ import '../features/rooms/room_avatar.dart';
 import '../features/search/mobile_search_button.dart';
 import 'settings_panel.dart';
 import '../features/account/device_verification_notice.dart';
+import '../features/account/verification_requests.dart';
 import '../features/rooms/room_dialogs.dart';
 import '../features/threads/conversation_panes.dart';
 import '../features/threads/mobile_thread_header.dart';
@@ -44,10 +45,14 @@ class MobileShell extends StatefulWidget {
   final int reveal;
   final ChatController controller;
   final AccountNavigation navigation;
+
+  /// Opens settings at [section], for the account with ID `accountId` when
+  /// given, otherwise for the active one.
   final void Function(
     SettingsSection? section,
-    ValueChanged<MobileDestination> onDestination,
-  )
+    ValueChanged<MobileDestination> onDestination, [
+    String? accountId,
+  ])
   onSettings;
   final VoidCallback onAddAccount;
   final ValueChanged<String>? onRetryAccount, onRemoveAccount;
@@ -558,6 +563,44 @@ class _MobileShellState extends State<MobileShell> {
     },
   );
 
+  /// A row above the chats for each signed-in account with pending
+  /// verification requests, opening that account's settings. Requests expire
+  /// after ten minutes, and Settings is otherwise the only place they show.
+  Widget _verificationRequests() => ListenableBuilder(
+    listenable: widget.navigation,
+    builder: (context, _) => VerificationRequests(
+      accounts: verificationAccounts(widget.navigation, widget.controller),
+      builder: (context, prompts) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final prompt in prompts)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: CupertinoButton(
+                key: ValueKey('verification-requests-${prompt.accountId}'),
+                color: BloatTheme.of(context).colors.mutedSurface,
+                borderRadius: BorderRadius.circular(16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                onPressed: () => widget.onSettings(
+                  SettingsSection.accounts,
+                  _selectDestination,
+                  prompt.accountId,
+                ),
+                child: Text(
+                  prompt.label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: BloatTheme.of(context).colors.accent),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
   Widget _accounts() => ListenableBuilder(
     listenable: widget.navigation,
     builder: (context, _) {
@@ -727,6 +770,7 @@ class _MobileShellState extends State<MobileShell> {
           },
         ),
       ),
+      _verificationRequests(),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: CupertinoSearchTextField(
@@ -909,7 +953,7 @@ class _MobileUnreadBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = BloatTheme.of(context).colors;
-    final count = room.unreadCount, threads = room.unreadThreads.length;
+    final count = room.unreadCount, threads = room.unreadThreadCount;
     final mention = RoomListFilter.mentions.includes(room);
     final color = mention ? colors.error : colors.accent;
     final icon = mention

@@ -11,13 +11,12 @@ import 'maintenance_backend.dart';
 import 'models.dart';
 import 'native_model_adapters.dart';
 
-typedef HistoryArchiveOpener =
-    Future<matrix.HistoryArchive> Function({
-      required String dataPath,
-      required String storeSecret,
-      required String userId,
-      required String deviceId,
-    });
+typedef HistoryArchiveOpener = Future<matrix.HistoryArchive> Function({
+  required String dataPath,
+  required String storeSecret,
+  required String userId,
+  required String deviceId,
+});
 
 Future<ArchiveCatalog<ArchivedHistoryBackend>> loadHistoryArchives({
   AccountRegistry registry = const AccountRegistry(),

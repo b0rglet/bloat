@@ -67,6 +67,9 @@ typedef UnreadThread = ({
   int mentions,
 });
 
+/// Every unread thread in a room, including any beyond the bounded list.
+typedef UnreadThreadTotals = ({int threads, int notifications, int mentions});
+
 @immutable
 class ChatRoom {
   const ChatRoom({
@@ -88,6 +91,7 @@ class ChatRoom {
     this.spaceChildren = const [],
     this.notificationMode,
     this.favourite = false,
+    this.unreadThreadTotals,
   });
 
   final String id;
@@ -97,7 +101,20 @@ class ChatRoom {
   final bool isSpace;
   final List<String> spaceChildren;
   final int unreadCount, notificationCount, mentionCount;
+
+  /// A bounded list; [unreadThreadTotals] counts every unread thread.
   final List<UnreadThread> unreadThreads;
+
+  /// `null` when [unreadThreads] lists every unread thread.
+  final UnreadThreadTotals? unreadThreadTotals;
+  int get unreadThreadCount =>
+      unreadThreadTotals?.threads ?? unreadThreads.length;
+  int get threadNotificationCount =>
+      unreadThreadTotals?.notifications ??
+      unreadThreads.fold(0, (sum, thread) => sum + thread.notifications);
+  int get threadMentionCount =>
+      unreadThreadTotals?.mentions ??
+      unreadThreads.fold(0, (sum, thread) => sum + thread.mentions);
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final int? latestActivityMs;
@@ -118,6 +135,7 @@ class ChatRoom {
           notificationCount == other.notificationCount &&
           mentionCount == other.mentionCount &&
           listEquals(unreadThreads, other.unreadThreads) &&
+          unreadThreadTotals == other.unreadThreadTotals &&
           markedUnread == other.markedUnread &&
           latestEventId == other.latestEventId &&
           latestActivityMs == other.latestActivityMs &&
@@ -148,6 +166,7 @@ class ChatRoom {
     favourite,
     Object.hashAll(spaceChildren),
     Object.hashAll(unreadThreads),
+    unreadThreadTotals,
   );
 
   ChatRoom withReadCounts({
@@ -164,6 +183,7 @@ class ChatRoom {
     notificationCount: notifications,
     mentionCount: mentions,
     unreadThreads: unreadThreads,
+    unreadThreadTotals: unreadThreadTotals,
     markedUnread: reminder,
     latestEventId: latestEventId,
     latestActivityMs: latestActivityMs,
@@ -276,6 +296,7 @@ class ChatMessage {
     this.transactionId,
     this.eventId,
     this.readers = const [],
+    this.readerCount,
     this.senderAvatar,
     this.highlighted = false,
     this.notifiable = true,
@@ -311,7 +332,13 @@ class ChatMessage {
   final MessageKind kind;
   final String? transactionId;
   final String? eventId;
+
+  /// A bounded list; [readerTotal] counts everyone who read this far.
   final List<MessageReader> readers;
+
+  /// `null` when [readers] lists everyone.
+  final int? readerCount;
+  int get readerTotal => readerCount ?? readers.length;
   final String? senderAvatar;
   final bool highlighted, notifiable;
   final bool edited, canReply, canEdit, canRedact, canReact;
@@ -360,6 +387,7 @@ class ChatMessage {
     transactionId: transactionId,
     eventId: eventId ?? this.eventId,
     readers: readers,
+    readerCount: readerCount,
     senderAvatar: senderAvatar,
     highlighted: highlighted,
     notifiable: notifiable,

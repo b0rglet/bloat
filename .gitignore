@@ -6,6 +6,9 @@
 *.swo
 *.swn
 *~
+\#*#
+.#*
+*.kate-swp
 .DS_Store
 ._*
 .AppleDouble/

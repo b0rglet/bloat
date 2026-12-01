@@ -161,11 +161,9 @@ class _GlassButtonState extends State<GlassButton> {
         child: Center(
           widthFactor: 1,
           heightFactor: 1,
-          // Selectable text otherwise claims the I-beam over the button label.
-          child: DefaultSelectionStyle.merge(
-            mouseCursor: MouseCursor.defer,
-            child: widget.child,
-          ),
+          // A label is not content: a surrounding selection area must neither
+          // copy it nor claim the I-beam over it.
+          child: SelectionContainer.disabled(child: widget.child),
         ),
       ),
     );
@@ -394,6 +392,8 @@ class GlassIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlassTooltip(
     message: label,
+    // The button's semantic label already says this.
+    excludeFromSemantics: true,
     child: GlassButton(
       onPressed: onPressed,
       semanticLabel: label,

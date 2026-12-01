@@ -99,6 +99,26 @@ class ChatSession extends NativeHandle {
     (_) {},
   );
 
+  /// Of [events], at most 100, those that the room's cached timeline places
+  /// at or before [readThrough], leaving out thread replies. An event this
+  /// device has not synced is never returned, as it may be newer; while some
+  /// are missing, up to two older pages are loaded. Nothing is returned when
+  /// [readThrough] is not cached.
+  Future<List<String>> mainEventsReadThrough(
+    String roomId,
+    String readThrough,
+    List<String> events,
+  ) {
+    final w = WireWriter()
+      ..string(roomId)
+      ..string(readThrough)
+      ..u32(events.length);
+    for (final event in events) {
+      w.string(event);
+    }
+    return _call(223, w, (r) => r.list(r.string));
+  }
+
   Future<T> _call<T>(int op, WireWriter? w, T Function(WireReader) decode) =>
       isReleased(this)
       ? Future.error(released)

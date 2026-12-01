@@ -370,7 +370,10 @@ void main() {
           '<a href="matrix:future/thing">#news:matrix.org</a>',
       matrix: (_) {},
     );
-    final text = paragraph(tester).text.toPlainText();
+    // The destination is drawn in a left-to-right isolate.
+    final text = paragraph(tester).text
+        .toPlainText()
+        .replaceAll(RegExp('[\u2066\u2069]'), '');
     expect(text, contains('#official-support:matrix.org (!XyZ:matrix.org)'));
     expect(text, contains('this message (#rust:matrix.org)'));
     expect(text, contains('rust room (#rust:matrix.org)'));
@@ -589,6 +592,234 @@ void main() {
   });
 
   testWidgets(
+    'direction controls cannot reverse the destination a named link shows',
+    (tester) async {
+      // Lays out [needle] and reports whether its characters are drawn left
+      // to right in their logical order, as the destination must be read.
+      bool drawnInOrder(String needle) {
+        final render = paragraph(tester);
+        final start = render.text.toPlainText().indexOf(needle);
+        expect(start, isNonNegative, reason: 'Shows $needle');
+        final lefts = [
+          for (var i = start; i < start + needle.length; i++)
+            render
+                .getBoxesForSelection(
+                  TextSelection(baseOffset: i, extentOffset: i + 1),
+                )
+                .single
+                .left,
+        ];
+        for (var i = 1; i < lefts.length; i++) {
+          if (lefts[i] <= lefts[i - 1]) return false;
+        }
+        return true;
+      }
+
+      for (final html in [
+        // An unterminated override in the label would otherwise draw this
+        // host as "ten.live.google.com".
+        '<a href="https://moc.elgoog.evil.net/login">Sign in \u202e</a>'
+            '\u202c to keep your account',
+        // An override before the link reverses a pre-reversed label and the
+        // host Bloat appends to it.
+        '\u202e<a href="https://moc.elgoog.evil.net/login">ni ngiS</a>'
+            '\u202c to keep your account',
+        // Right-to-left isolates and embeddings in the label.
+        '<a href="https://moc.elgoog.evil.net/login">Sign in \u2067</a>',
+        '<a href="https://moc.elgoog.evil.net/login">Sign in \u202b</a>',
+      ]) {
+        await showMessage(tester, html: html, web: (_) {});
+        expect(drawnInOrder('moc.elgoog.evil.net'), isTrue, reason: html);
+      }
+      for (final (html, room) in [
+        ('<a href="matrix:r/rust:evil.net">Rust \u202e</a>', '#rust:evil.net'),
+        // A direction control inside the room cannot end Bloat's isolate.
+        (
+          '<a href="matrix:r/sup%E2%81%A9port:evil.net">Help \u202e</a>',
+          '#support:evil.net',
+        ),
+      ]) {
+        await showMessage(tester, html: html, matrix: (_) {});
+        expect(drawnInOrder(room), isTrue, reason: html);
+      }
+    },
+  );
+
+  testWidgets(
+    'a copied named link leaves out the isolate Bloat draws around its destination',
+    (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      Future<void> copy() async {
+        tester
+            .state<SelectableRegionState>(find.byType(SelectableRegion))
+            .contextMenuButtonItems
+            .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+            .onPressed!();
+        await tester.pumpAndSettle();
+      }
+
+      // The sender's own override, pop and right-to-left isolate stay.
+      const prose =
+          '<a href="https://moc.elgoog.evil.net/login">Sign in \u202e</a>'
+          '\u202c and <a href="matrix:r/rust:evil.net">Rust</a>, '
+          'from \u2067\u05e9\u05dc\u05d5\u05dd\u2069';
+      for (final code in [false, true]) {
+        await tester.pumpWidget(
+          BloatApplication(
+            home: CupertinoPageScaffold(
+              child: BloatSelectionArea(
+                child: MessageText(
+                  // A fresh body each time: one that loses its code block
+                  // while selected trips a framework assertion (unrelated).
+                  key: ValueKey(code),
+                  body: 'plain fallback',
+                  formattedBody: code
+                      ? '<p>$prose</p><pre><code>x</code></pre>'
+                      : prose,
+                  style: const TextStyle(fontSize: 14),
+                  onWebLink: (_) {},
+                  onMessageLink: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          paragraph(tester).text.toPlainText(),
+          contains('Sign in \u202e \u2066(moc.elgoog.evil.net)\u2069'),
+          reason: 'The destination is still drawn in its isolate.',
+        );
+        tester
+            .state<SelectableRegionState>(find.byType(SelectableRegion))
+            .selectAll(SelectionChangedCause.keyboard);
+        await tester.pump();
+        await copy();
+        expect(
+          copied,
+          'Sign in \u202e (moc.elgoog.evil.net)\u202c and '
+          'Rust (#rust:evil.net), from \u2067\u05e9\u05dc\u05d5\u05dd\u2069'
+          '${code ? '\nx' : ''}',
+          reason: 'code=$code',
+        );
+      }
+
+      // A selection that ends inside the destination leaves no mark either.
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: BloatSelectionArea(
+              child: MessageText(
+                key: const ValueKey('partial'),
+                body: 'plain fallback',
+                formattedBody: prose,
+                style: const TextStyle(fontSize: 14),
+                onWebLink: (_) {},
+                onMessageLink: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final render = paragraph(tester);
+      Offset caret(int offset) => render.localToGlobal(
+        render.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) +
+            const Offset(0, 8),
+      );
+      final inside = render.text.toPlainText().indexOf('elgoog') + 2;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: caret(0));
+      await mouse.down(caret(0));
+      await mouse.moveTo(caret(inside));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      copied = null;
+      await copy();
+      expect(copied, startsWith('Sign in \u202e (moc.el'));
+      expect(copied, isNot(contains('\u2066')));
+      expect(copied, isNot(contains('\u2069')));
+      await mouse.removePointer();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets('copies keep the direction controls the sender wrote', (
+    tester,
+  ) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    // An isolate the sender typed around "(a)", a pop at the start of the
+    // copy and an isolate at its end.
+    const typed = '\u2069x = "\u2066(a)\u2069"\u2066';
+    const code = 'y = "\u2066(b)\u2069"';
+    for (final (name, body, html, expected) in [
+      ('plain body', typed, null, typed),
+      ('formatted', 'fallback', '<p>$typed</p>', typed),
+      (
+        'code block',
+        'fallback',
+        '<p>$typed</p><pre><code>$code</code></pre>',
+        '$typed\n$code',
+      ),
+      // Only the isolate around the destination Bloat appended goes.
+      (
+        'named link',
+        'fallback',
+        '<a href="https://example.org/x">Docs</a> and $typed',
+        'Docs (example.org) and $typed',
+      ),
+    ]) {
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: BloatSelectionArea(
+              child: MessageText(
+                key: ValueKey(name),
+                body: body,
+                formattedBody: html,
+                style: const TextStyle(fontSize: 14),
+                onWebLink: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final region = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      region.selectAll(SelectionChangedCause.keyboard);
+      await tester.pump();
+      copied = null;
+      region.contextMenuButtonItems
+          .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+          .onPressed!();
+      await tester.pumpAndSettle();
+      expect(copied, expected, reason: name);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
     'unsafe anchors are inert and named links expose destination host',
     (tester) async {
       final opened = <String>[];
@@ -604,7 +835,10 @@ void main() {
           .where((s) => s.recognizer != null)
           .toList();
       expect(links, hasLength(1));
-      expect(links.single.text, 'https://trusted.test (elsewhere.test)');
+      expect(
+        links.single.text,
+        'https://trusted.test \u2066(elsewhere.test)\u2069',
+      );
       (links.single.recognizer! as TapGestureRecognizer).onTap!();
       expect(opened, ['https://elsewhere.test/path']);
       expect(paragraph(tester).text.toPlainText(), isNot(contains('HIDDEN')));
@@ -627,6 +861,44 @@ void main() {
       expect(text, contains('3. Third'));
     },
   );
+
+  testWidgets('ordered lists number their items from the start attribute', (
+    tester,
+  ) async {
+    // Markdown emits start=N for a list that begins at N, or resumes after
+    // an interrupting paragraph.
+    await showMessage(
+      tester,
+      html:
+          '<ol start="3"><li>Restart the server</li></ol>'
+          '<p>Then</p><ol start="2"><li>a</li><li>b<ol><li>inner</li></ol></li></ol>'
+          '<ol start="-1"><li>below zero</li></ol>'
+          '<ol start="9223372036854775807"><li>huge</li><li>next</li></ol>'
+          '<ol start="x"><li>invalid</li></ol>'
+          // HTML's rules for parsing integers: ASCII whitespace, a sign and
+          // the leading digits; anything else keeps 1.
+          '<ol start="0x10"><li>hex</li></ol>'
+          '<ol start="\t+7"><li>signed</li></ol>'
+          '<ol start="3rd"><li>suffix</li></ol>'
+          '<ol start="\u00a05"><li>no-break space</li></ol>'
+          '<ol start="99999999999999999999"><li>overflow</li></ol>',
+    );
+    final text = shownText(tester);
+    expect(text, contains('3. Restart the server'));
+    expect(text, contains('2. a'));
+    expect(text, contains('3. b'));
+    expect(text, contains('1. inner'));
+    expect(text, contains('-1. below zero'));
+    // A huge start is clamped so later items cannot overflow.
+    expect(text, contains('999999999. huge'));
+    expect(text, contains('1000000000. next'));
+    expect(text, contains('1. invalid'));
+    expect(text, contains('\n0. hex'));
+    expect(text, contains('\n7. signed'));
+    expect(text, contains('\n3. suffix'));
+    expect(text, contains('\n1. no-break space'));
+    expect(text, contains('\n999999999. overflow'));
+  });
 
   testWidgets(
     'paragraphs keep one blank line and lists follow the line before them',

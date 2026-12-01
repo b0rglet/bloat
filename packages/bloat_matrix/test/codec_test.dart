@@ -172,7 +172,7 @@ void main() {
     expect(MessageKind.sticker.index, 5);
   });
   test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 38);
+    expect(nativeAbiVersion, 40);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
     for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
@@ -232,7 +232,10 @@ void main() {
         ..string(r'$thread')
         ..u64(8)
         ..u64(4)
-        ..u64(1);
+        ..u64(1)
+        ..u64(1001)
+        ..u64(40)
+        ..u64(9);
       final bytes = writer.finish();
       final reader = WireReader(bytes);
       final change = readRoomChange(reader);
@@ -245,6 +248,11 @@ void main() {
       expect(change.room!.unreadThreads, [
         (root: r'$thread', unread: 8, notifications: 4, mentions: 1),
       ]);
+      expect(change.room!.unreadThreadTotals, (
+        threads: 1001,
+        notifications: 40,
+        mentions: 9,
+      ));
       expect(change.room!.unreadCount, 7);
       expect(change.room!.notificationCount, 3);
       expect(change.room!.mentionCount, 2);
@@ -445,6 +453,7 @@ void main() {
       ..string('@bob:test')
       ..boolean(true)
       ..u64(1234567)
+      ..u32(65)
       ..boolean(false)
       ..boolean(true)
       ..boolean(true)
@@ -505,6 +514,7 @@ void main() {
     expect(message.reply?.authenticity, MessageAuthenticity.unsignedDevice);
     expect(message.authenticity, MessageAuthenticity.verified);
     expect(message.readers.single, (userId: '@bob:test', timestampMs: 1234567));
+    expect(message.readerCount, 65);
     expect(message.senderAvatar, 'mxc://test/alice');
     expect(message.reply?.image?.name, 'crab.png');
     expect(message.reply?.image?.encrypted, isTrue);

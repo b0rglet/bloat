@@ -326,12 +326,25 @@ impl ServerState {
                     .to_string(),
                 ));
             }
+            // Return only the requested event types, as a server does.
+            let types: Option<Vec<String>> = query
+                .get("filter")
+                .and_then(|filter| serde_json::from_str::<Value>(filter).ok())
+                .and_then(|filter| serde_json::from_value(filter.get("types")?.clone()).ok());
+            let chunk: Vec<&Value> = if older { &self.older } else { &self.history }
+                .iter()
+                .filter(|event| {
+                    types
+                        .as_ref()
+                        .is_none_or(|types| types.iter().any(|kind| event["type"] == *kind))
+                })
+                .collect();
             return Some((
                 200,
                 json!({
                     "start": "response-start-not-reusable",
                     "end": if older { None } else { self.next_batch },
-                    "chunk": if older { &self.older } else { &self.history },
+                    "chunk": chunk,
                     "state": [],
                 })
                 .to_string(),
@@ -415,6 +428,10 @@ impl ServerState {
         }
         if let Some((_, media)) = path.split_once("/media/download/") {
             self.downloads.push(media.to_owned());
+            if media == "localhost/oversized-thumbnail" {
+                // Just over the 1 MiB preview limit.
+                return Some((200, "x".repeat(1024 * 1024 + 1)));
+            }
             return Some((200, "validated latest media".to_owned()));
         }
         Some((
@@ -888,6 +905,127 @@ async fn sticker_send_rejects_replaced_media_and_accepts_a_fresh_selection() {
         .expect("queued m.sticker");
     assert_eq!(event["body"], "Dog");
     assert_eq!(event["url"], "mxc://localhost/Dog");
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn gallery_lists_plaintext_stickers_with_the_rooms_images() {
+    let fixture = Fixture::new(&["$photo", "$sticker"], &[]);
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state.history[1]["type"] = json!("m.sticker");
+        state.history[1]["content"] = json!({
+            "body": "Waving cat", "url": "mxc://localhost/wave",
+            "info": {"mimetype": "image/png", "w": 128, "h": 128, "size": 4}
+        });
+    }
+    let session = fixture.session().await;
+    let page = page(&session, "initial-page").await.unwrap();
+    assert_eq!(page.scanned, 2);
+    let sticker = page
+        .items
+        .iter()
+        .find(|item| item.event_id == "$sticker")
+        .expect("an unencrypted room's stickers are listed");
+    assert!(sticker.attachment.image);
+    assert_eq!(sticker.attachment.name, "Waving cat.png");
+    assert!(page.items.iter().any(|item| item.event_id == "$photo"));
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn quoted_image_thumbnail_files_stay_within_the_preview_limit() {
+    let fixture = Fixture::new(&["$photo"], &[("$photo", Relations::Empty)]);
+    fixture.state.lock().unwrap().history[0]["content"] = json!({
+        "msgtype": "m.image", "body": "photo.png", "url": "mxc://localhost/photo",
+        "info": {"mimetype": "image/png", "thumbnail_url": "mxc://localhost/oversized-thumbnail"}
+    });
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let event = room
+        .event(EventId::parse("$photo").unwrap().as_ref(), None)
+        .await
+        .unwrap();
+    let content = TimelineItemContent::from_event(&room, event).await.unwrap();
+    let revision = reply_image(&content).unwrap().content_revision;
+    let thumbnail = session
+        .reply_image_thumbnail(ROOM.to_owned(), "$photo".to_owned(), revision)
+        .await;
+    assert!(!matches!(thumbnail, Ok(Some(_))));
+    // The sender-chosen file is refused at the preview limit, so nothing is
+    // cached: each later mount requests it again and stops at that limit,
+    // instead of reading up to 16 MiB and discarding it.
+    let request = MediaRequestParameters {
+        source: MediaSource::Plain("mxc://localhost/oversized-thumbnail".into()),
+        format: MediaFormat::File,
+    };
+    let cached = session
+        .client
+        .media_store()
+        .lock()
+        .await
+        .unwrap()
+        .get_media_content(&request)
+        .await
+        .unwrap();
+    assert!(cached.is_none());
+    assert_eq!(
+        fixture.state.lock().unwrap().downloads,
+        ["localhost/oversized-thumbnail"]
+    );
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn sending_a_personal_pack_sticker_does_not_contact_the_sticker_widget() {
+    // A sticker-widget host that is reachable but would answer nothing.
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    host.set_nonblocking(true).unwrap();
+    let widget = format!("https://{}/web/", host.local_addr().unwrap());
+    let fixture = Fixture::new(&[], &[]);
+    let session = fixture.session().await;
+    session.client.send_queue().set_enabled(false).await;
+    let mut changes = matrix_sdk::StateChanges::default();
+    for event in [
+        json!({
+            "type": "im.ponies.user_emotes",
+            "content": {"images": {"wave": {"url": "mxc://localhost/Cat", "body": "Cat"}}}
+        }),
+        json!({
+            "type": "m.widgets",
+            "content": {"picker": {"content": {"type": "m.stickerpicker", "url": widget}}}
+        }),
+    ] {
+        changes.account_data.insert(
+            event["type"].as_str().unwrap().into(),
+            serde_json::from_value(event).unwrap(),
+        );
+    }
+    session
+        .client
+        .state_store()
+        .save_changes(&changes)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        session.send_sticker(
+            ROOM.into(),
+            r#"["user","im.ponies.user_emotes"]"#.into(),
+            "wave".into(),
+            "mxc://localhost/Cat".into(),
+            None,
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        matches!(host.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+        "the send contacted the sticker-widget host and waited {:?}",
+        started.elapsed()
+    );
     session.shutdown().await;
 }
 

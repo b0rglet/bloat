@@ -115,15 +115,42 @@ internal class UnifiedPushState(private val store: PushStore) {
 
     fun forgetDistributor() = reset(mapOf("distributor" to null))
 
-    /** The token to register with, made fresh after a failure or unregistration. */
+    /**
+     * The token to register with, made fresh after a failure or unregistration.
+     * A failure stays recorded until an endpoint arrives.
+     */
     fun registrationToken(newToken: () -> String): String =
-        token ?: newToken().also { store.put(mapOf("token" to it, "failed" to null)) }
+        token ?: newToken().also { store.put(mapOf("token" to it)) }
 
     fun owns(token: String?) = token != null && token == this.token
 
     /**
+     * Whether a registration should send REGISTER now, given the token already
+     * [sent] in this process.
+     *
+     * With an endpoint, its token is registered again once per process, as
+     * the spec asks, whatever the [request] or a recorded failure, so a
+     * distributor that lost the registration answers with a new endpoint.
+     * After [temporarilyUnavailable] the failure clears when the distributor
+     * sends NEW_ENDPOINT again once its server is back ([newEndpoint]).
+     *
+     * Without an endpoint, one REGISTER is sent per token unless Dart asks
+     * again. After a failure only such a [request] registers; Dart makes one
+     * when it retries with backoff, when Bloat resumes or when the person
+     * taps. The change a failure reports therefore cannot ask a distributor
+     * that keeps failing again at once.
+     */
+    fun shouldRegister(request: Boolean, sent: String?): Boolean = when {
+        endpoint != null -> token != sent
+        store.get("failed") == "true" -> request
+        else -> request || token == null || token != sent
+    }
+
+    /**
      * Records the distributor's endpoint. One too long to be a Matrix pushkey
      * replaces the current endpoint with [tooLongEndpoint], which Dart reports.
+     * Any endpoint clears a failure: the distributor sends the same one again
+     * when its server is back after [temporarilyUnavailable].
      */
     fun newEndpoint(token: String?, endpoint: String?): Boolean {
         if (!owns(token) || endpoint.isNullOrEmpty()) return false
@@ -131,6 +158,8 @@ internal class UnifiedPushState(private val store: PushStore) {
             store.put(mapOf("endpoint" to null, "gateway" to null, "failed" to null, "tooLong" to "true"))
         } else if (endpoint != this.endpoint || tooLongEndpoint) {
             store.put(mapOf("endpoint" to endpoint, "gateway" to null, "failed" to null, "tooLong" to null))
+        } else {
+            store.put(mapOf("failed" to null))
         }
         return true
     }

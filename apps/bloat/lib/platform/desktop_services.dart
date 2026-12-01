@@ -357,7 +357,11 @@ class DesktopServices {
               visibilityTarget: a['visibilityTarget'] as String?,
               marker: a['event'] as String,
               title: preferences.previews ? a['title'] as String : 'Bloat',
-              body: preferences.previews ? a['body'] as String : 'New message',
+              // A card without message content, such as a verification
+              // request, names its kind instead.
+              body: preferences.previews
+                  ? a['body'] as String
+                  : a['genericBody'] as String? ?? 'New message',
               sound: a['noisy'] == true,
             ),
           );
