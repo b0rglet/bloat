@@ -598,7 +598,8 @@ void main() {
         (
           '<ol><li>First</li><li>Second<ul><li>Nested</li></ul></li>'
               '<li>Third</li></ol>',
-          '1. First\n2. Second\n• Nested\n3. Third',
+          // The placeholder indents the nested item.
+          '1. First\n2. Second\n￼• Nested\n3. Third',
         ),
         // A loose list wraps each item in a paragraph.
         (
@@ -625,6 +626,104 @@ void main() {
       }
     },
   );
+
+  testWidgets('nested lists and the other lines of an item start at its text', (
+    tester,
+  ) async {
+    // The left edge of the first glyph of [needle] after [from].
+    double left(String needle, {String from = '', RenderParagraph? within}) {
+      final render = within ?? paragraph(tester);
+      final text = render.text.toPlainText();
+      final start = text.indexOf(needle, text.indexOf(from));
+      expect(start, isNonNegative, reason: 'Shows $needle in $text');
+      return render
+          .getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: start + 1),
+          )
+          .first
+          .left;
+    }
+
+    for (final scale in [1.0, 1.5]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final reason = 'text scale $scale';
+
+      await showMessage(
+        tester,
+        html:
+            '<ol><li>First</li><li>Second<ul><li>Nested<ul><li>Deeper</li>'
+            '</ul></li></ul></li><li>Third</li></ol>',
+      );
+      expect(left('1.'), 0, reason: reason);
+      expect(left('3.'), 0, reason: reason);
+      // Each nested bullet starts where its parent item's text does.
+      expect(left('•', from: 'Second') - left('Second'), 0, reason: reason);
+      expect(left('Nested'), greaterThan(left('•', from: 'Second')));
+      expect(left('•', from: 'Nested') - left('Nested'), 0, reason: reason);
+      expect(left('Deeper'), greaterThan(left('•', from: 'Nested')));
+      final nested = paragraph(tester).size.height;
+      await showMessage(
+        tester,
+        html:
+            '<ol><li>First</li><li>Second</li><li>Nested</li><li>Deeper</li>'
+            '<li>Third</li></ol>',
+      );
+      expect(
+        nested,
+        paragraph(tester).size.height,
+        reason: 'The indent keeps the line height. $reason',
+      );
+
+      for (final (html, line, item) in [
+        // A loose item's second paragraph.
+        ('<ul><li><p>one</p><p>more</p></li></ul>', 'more', 'one'),
+        ('<ul><li>one<br>more</li></ul>', 'more', 'one'),
+        // The item's text after a nested list.
+        ('<ul><li>one<ul><li>x</li></ul>more</li></ul>', 'more', 'one'),
+        ('<ol><li>one<blockquote>more</blockquote></li></ol>', 'more', 'one'),
+        // A list directly in a list, which some editors write.
+        ('<ul><li>one</li><ul><li>more</li></ul></ul>', '•', 'one'),
+      ]) {
+        await showMessage(tester, html: html);
+        expect(
+          left(line, from: 'one\n') - left(item),
+          0,
+          reason: '$html, $reason',
+        );
+      }
+
+      // A code block in an item starts at the item's text. The paragraph
+      // before it ends at its last line, and the item continues after it.
+      await showMessage(
+        tester,
+        html:
+            '<ol><li><p>Run:</p><pre><code>flutter test</code></pre>'
+            '<p>then</p></li><li>Next</li></ol>',
+      );
+      final run = paragraph(tester);
+      expect(run.text.toPlainText(), '1. Run:');
+      double global(String needle, RenderParagraph render) =>
+          render.localToGlobal(Offset(left(needle, within: render), 0)).dx;
+      final itemText = global('Run', run);
+      expect(
+        tester.getTopLeft(find.byType(MessageCodeBlock)).dx - itemText,
+        0,
+        reason: reason,
+      );
+      final rest = find
+          .descendant(
+            of: find.byType(MessageText),
+            matching: find.byType(RichText),
+          )
+          .evaluate()
+          .map((element) => element.renderObject! as RenderParagraph)
+          .firstWhere((render) => render.text.toPlainText().contains('then'));
+      expect(rest.text.toPlainText(), '￼then\n2. Next');
+      expect(global('then', rest) - itemText, 0, reason: reason);
+      expect(global('2.', rest), global('1.', run), reason: reason);
+    }
+  });
 
   testWidgets('excess closing brackets stay outside a web link', (
     tester,

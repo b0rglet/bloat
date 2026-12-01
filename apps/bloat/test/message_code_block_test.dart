@@ -423,6 +423,11 @@ void main() {
               '<li>check</li>\n</ul>',
           'Checklist:\n• run x\n• check',
         ),
+        // The room before a nested item is not text.
+        (
+          '<ol><li>Second<ul><li>Nested<br>more</li></ul></li></ol>',
+          '1. Second\n• Nested\nmore',
+        ),
         // Code that wraps copies as one command, without padding.
         (
           '<p>Then run <code>$longCommand</code> to confirm.</p>',

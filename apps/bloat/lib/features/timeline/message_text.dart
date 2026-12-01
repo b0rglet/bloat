@@ -243,12 +243,14 @@ class _MessageTextState extends State<MessageText> {
     bool code = false,
     String path = '',
     int ordinal = 1,
-    bool inListItem = false,
+    List<InlineSpan> indent = const [],
   }) {
     if (++_nodes > 2048 || depth > 32) {
       _truncated = true;
       return const [];
     }
+    // Lines inside a list item start at the item's text.
+    late final lead = indent.isEmpty ? null : _ListIndent(indent, widget.style);
     if (node is html.Text) {
       return _plain(
         code ? node.data : node.data.replaceAll(RegExp(r'\s+'), ' '),
@@ -260,12 +262,12 @@ class _MessageTextState extends State<MessageText> {
       return const [];
     }
     final tag = node.localName!;
-    if (tag == 'br') return const [TextSpan(text: '\n')];
+    if (tag == 'br') return [const TextSpan(text: '\n'), ?lead];
     if (tag == 'hr') {
-      return const [
-        _BlockBreak(),
-        TextSpan(text: '────────'),
-        _BlockBreak(endsParagraph: true),
+      return [
+        _BlockBreak(indent: lead),
+        const TextSpan(text: '────────'),
+        _BlockBreak(endsParagraph: true, indent: lead),
       ];
     }
     if (tag == 'span' && node.attributes.containsKey('data-mx-spoiler')) {
@@ -334,6 +336,7 @@ class _MessageTextState extends State<MessageText> {
           code: text.endsWith('\n') ? text.substring(0, text.length - 1) : text,
           language: hint,
           style: widget.style,
+          indent: indent,
         ),
       ];
     }
@@ -386,14 +389,20 @@ class _MessageTextState extends State<MessageText> {
     final list = tag == 'ul' || tag == 'ol';
     final block = _blocks.contains(tag) || tag == 'li';
     final result = <InlineSpan>[];
-    if (block) result.add(_BlockBreak(opensList: list || tag == 'li'));
+    if (block) {
+      result.add(_BlockBreak(opensList: list || tag == 'li', indent: lead));
+    }
+    var inner = indent;
     if (tag == 'li') {
       final ordered = node.parent?.localName == 'ol';
-      result.add(_ListMarker(ordered ? '$ordinal. ' : '• ', next));
+      final marker = _ListMarker(ordered ? '$ordinal. ' : '• ', next);
+      result.add(marker);
+      inner = [...indent, marker];
     }
     var listOrdinal = 0;
     for (final (index, child) in node.nodes.indexed) {
-      if (child is html.Element && child.localName == 'li') listOrdinal++;
+      final element = child is html.Element ? child.localName : null;
+      if (element == 'li') listOrdinal++;
       result.addAll(
         _node(
           child,
@@ -402,7 +411,11 @@ class _MessageTextState extends State<MessageText> {
           code: isCode,
           path: '$path.$index',
           ordinal: listOrdinal,
-          inListItem: inListItem || tag == 'li',
+          // Some editors put a nested list directly in a list, not in an
+          // item. Indent it as if it were in one.
+          indent: list && (element == 'ul' || element == 'ol')
+              ? [...inner, _ListMarker('• ', next)]
+              : inner,
         ),
       );
     }
@@ -410,7 +423,9 @@ class _MessageTextState extends State<MessageText> {
       // Items and rows end a line. A list nested in an item continues it.
       result.add(
         _BlockBreak(
-          endsParagraph: tag != 'li' && tag != 'tr' && !(list && inListItem),
+          endsParagraph:
+              tag != 'li' && tag != 'tr' && !(list && indent.isNotEmpty),
+          indent: lead,
         ),
       );
     }
@@ -421,7 +436,8 @@ class _MessageTextState extends State<MessageText> {
   /// HTML marks a break on both sides of every block, and inter-block
   /// whitespace adds spaces between them. Merge each run into one line break,
   /// or a blank line after a paragraph. A list follows the line before it
-  /// directly, and an item's first line stays beside its marker.
+  /// directly, an item's first line stays beside its marker, and the line
+  /// after a run starts where its last break says.
   static List<InlineSpan> _joinBlocks(List<InlineSpan> spans) {
     bool between(InlineSpan span) =>
         span is _BlockBreak ||
@@ -433,11 +449,13 @@ class _MessageTextState extends State<MessageText> {
     var index = 0;
     while (index < spans.length) {
       var end = index, paragraph = false, list = false, breaks = false;
+      _ListIndent? lead;
       for (; end < spans.length && between(spans[end]); end++) {
         if (spans[end] case final _BlockBreak mark) {
           breaks = true;
           paragraph |= mark.endsParagraph;
           list |= mark.opensList;
+          lead = mark.indent;
         }
       }
       if (!breaks) {
@@ -449,6 +467,7 @@ class _MessageTextState extends State<MessageText> {
         continue;
       }
       result.add(TextSpan(text: paragraph && !list ? '\n\n' : '\n'));
+      if (lead != null) result.add(lead);
     }
     return result;
   }
@@ -590,9 +609,11 @@ class _MessageTextState extends State<MessageText> {
           (prose.first as TextSpan).text?.trim().isEmpty == true) {
         prose.removeAt(0);
       }
+      // An indent at the end starts an empty line before a code block.
       while (prose.isNotEmpty &&
-          prose.last is TextSpan &&
-          (prose.last as TextSpan).text?.trim().isEmpty == true) {
+          (prose.last is _ListIndent ||
+              prose.last is TextSpan &&
+                  (prose.last as TextSpan).text?.trim().isEmpty == true)) {
         prose.removeLast();
       }
       if (prose.isNotEmpty) {
@@ -755,27 +776,85 @@ class _CodeBlockSpan extends WidgetSpan {
     required String code,
     required TextStyle style,
     String? language,
+    List<InlineSpan> indent = const [],
   }) : super(
-         child: MessageCodeBlock(code: code, language: language, style: style),
+         child: _indented(
+           indent,
+           style,
+           MessageCodeBlock(code: code, language: language, style: style),
+         ),
        );
+
+  /// A block in a list item starts at the item's text.
+  static Widget _indented(List<InlineSpan> indent, TextStyle style, Widget c) {
+    if (indent.isEmpty) return c;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _MarkerSpace(indent, style),
+        Expanded(child: c),
+      ],
+    );
+  }
 }
 
 /// A line break on one side of a block element, before runs are merged.
 class _BlockBreak extends TextSpan {
-  const _BlockBreak({this.opensList = false, this.endsParagraph = false})
-    : super(text: '\n');
+  const _BlockBreak({
+    this.opensList = false,
+    this.endsParagraph = false,
+    this.indent,
+  }) : super(text: '\n');
 
   /// Opens a list or list item, which needs no blank line before it.
   final bool opensList;
 
   /// Closes a paragraph-like block, which is followed by a blank line.
   final bool endsParagraph;
+
+  /// Starts the following line at the text of the list items around it.
+  final _ListIndent? indent;
 }
 
 /// The bullet or number that starts a list item.
 class _ListMarker extends TextSpan {
   const _ListMarker(String text, TextStyle style)
     : super(text: text, style: style);
+}
+
+/// Room at the start of a line for the markers of the list items around it,
+/// so the line starts at the innermost item's text.
+class _ListIndent extends WidgetSpan {
+  _ListIndent(List<InlineSpan> markers, TextStyle style)
+    : super(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        // The paragraph scales its placeholders by its own text scale.
+        child: _MarkerSpace(markers, style, textScaler: TextScaler.noScaling),
+      );
+}
+
+/// Unpainted copies of list markers, exactly as wide as the markers drawn
+/// above them. Selection and copies leave them out.
+class _MarkerSpace extends StatelessWidget {
+  const _MarkerSpace(this.markers, this.style, {this.textScaler});
+  final List<InlineSpan> markers;
+  final TextStyle style;
+  final TextScaler? textScaler;
+
+  @override
+  Widget build(BuildContext context) => SelectionContainer.disabled(
+    child: Opacity(
+      opacity: 0,
+      child: Text.rich(
+        TextSpan(children: markers),
+        style: style,
+        textScaler: textScaler,
+        maxLines: 1,
+        softWrap: false,
+      ),
+    ),
+  );
 }
 
 class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {
