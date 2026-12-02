@@ -395,4 +395,42 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('choosing a room rebuilds only the rows it selects and leaves', (
+    tester,
+  ) async {
+    final backend = _Backend('@one:test');
+    final controller = ChatController(backend)..start();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    });
+    await tester.pumpWidget(
+      BloatApplication(
+        home: RoomSidebar(
+          controller: controller,
+          onSwitchRoom: () {},
+          onToggleTheme: () {},
+          onSignOut: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    GlassButton row(String id) =>
+        tester.widget<GlassButton>(find.byKey(ValueKey('room-$id')));
+    ChatRoom room(String id) =>
+        controller.rooms.value.firstWhere((room) => room.id == id);
+    final archive = row('!archive:test');
+    await controller.selectRoom(room('!lobby:test'));
+    await tester.pumpAndSettle();
+    expect(row('!lobby:test').style, GlassButtonStyle.tinted);
+    await controller.selectRoom(room('!notes:test'));
+    await tester.pumpAndSettle();
+    expect(row('!lobby:test').style, GlassButtonStyle.plain);
+    expect(row('!notes:test').style, GlassButtonStyle.tinted);
+    // A row the selection never touched is the widget it was: it was not
+    // rebuilt, nor was the list sorted again.
+    expect(identical(row('!archive:test'), archive), isTrue);
+    expect(tester.takeException(), isNull);
+  });
 }

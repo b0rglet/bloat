@@ -718,7 +718,7 @@ class _MessageTextState extends State<MessageText> {
           _withCodeBoxes(
             spans,
             Text.rich(
-              TextSpan(children: _withoutEdgeGaps(text)),
+              TextSpan(children: _withCodeRoom(text)),
               style: widget.style,
             ),
           ),
@@ -782,9 +782,7 @@ class _MessageTextState extends State<MessageText> {
       }
       if (prose.isNotEmpty || marker != null) {
         final text = Text.rich(
-          TextSpan(
-            children: _withoutEdgeGaps(prose, afterMarker: marker != null),
-          ),
+          TextSpan(children: _withCodeRoom(prose, afterMarker: marker != null)),
           style: widget.style,
         );
         blocks.add(_block(widths, indent, marker, text));
@@ -878,15 +876,7 @@ class _MessageTextState extends State<MessageText> {
             child: Align(
               alignment: AlignmentDirectional.topEnd,
               heightFactor: 1,
-              child: SelectionRegistrarScope(
-                registrar: _markers,
-                child: Text.rich(
-                  marker,
-                  style: widget.style,
-                  maxLines: 1,
-                  softWrap: false,
-                ),
-              ),
+              child: widths.marker(context, marker, _markers),
             ),
           ),
           Expanded(child: body),
@@ -905,14 +895,20 @@ class _MessageTextState extends State<MessageText> {
     );
   }
 
-  /// Drops the room beside inline code where it starts or ends a line of the
-  /// source, so the code lines up with the text above and below it. Code
-  /// that starts a list item keeps its room from the item's marker.
-  static List<InlineSpan> _withoutEdgeGaps(
+  /// Makes the room beside inline code for its box's padding.
+  ///
+  /// The room is dropped where the code starts or ends a line of the source,
+  /// so the code lines up with the text above and below it. Code that starts
+  /// a list item keeps its room from the item's marker. Where the code meets
+  /// a space, the space is widened instead: a placeholder splits its
+  /// paragraph into pieces that are laid out, selected and described apart.
+  static List<InlineSpan> _withCodeRoom(
     List<InlineSpan> spans, {
     bool afterMarker = false,
   }) {
-    bool besideText(int index) {
+    final dropped = <int>{}, widenStart = <int>{}, widenEnd = <int>{};
+    for (final (index, span) in spans.indexed) {
+      if (!identical(span, inlineCodeGap)) continue;
       final before =
           index + 1 < spans.length && spans[index + 1] is InlineCodeSpan;
       final step = before ? -1 : 1;
@@ -923,15 +919,58 @@ class _MessageTextState extends State<MessageText> {
           spans[neighbour].toPlainText().isEmpty) {
         neighbour += step;
       }
-      if (neighbour < 0) return afterMarker;
-      if (neighbour >= spans.length) return false;
-      final text = spans[neighbour].toPlainText();
-      return before ? !text.endsWith('\n') : !text.startsWith('\n');
+      if (neighbour < 0) {
+        if (!afterMarker) dropped.add(index);
+        continue;
+      }
+      if (neighbour >= spans.length) {
+        dropped.add(index);
+        continue;
+      }
+      final next = spans[neighbour];
+      final text = next.toPlainText();
+      if (before ? text.endsWith('\n') : text.startsWith('\n')) {
+        dropped.add(index);
+      } else if (next.runtimeType == TextSpan &&
+          next is TextSpan &&
+          next.children == null &&
+          next.recognizer == null &&
+          next.semanticsLabel == null &&
+          (before ? text.endsWith(' ') : text.startsWith(' '))) {
+        dropped.add(index);
+        (before ? widenEnd : widenStart).add(neighbour);
+      }
     }
-
+    if (dropped.isEmpty) return spans;
     return [
       for (final (index, span) in spans.indexed)
-        if (!identical(span, inlineCodeGap) || besideText(index)) span,
+        if (widenStart.contains(index) || widenEnd.contains(index))
+          ..._widened(
+            span as TextSpan,
+            start: widenStart.contains(index),
+            end: widenEnd.contains(index),
+          )
+        else if (!dropped.contains(index))
+          span,
+    ];
+  }
+
+  /// [span] with its first or last space widened by the room for inline
+  /// code beside it.
+  static List<InlineSpan> _widened(
+    TextSpan span, {
+    required bool start,
+    required bool end,
+  }) {
+    final text = span.text!, style = span.style;
+    if (text == ' ') {
+      return [_CodeRoom(style, start && end ? 2 : 1)];
+    }
+    final middle = text.substring(start ? 1 : 0, text.length - (end ? 1 : 0));
+    return [
+      if (start) _CodeRoom(style, 1),
+      if (middle.isNotEmpty) TextSpan(text: middle, style: style),
+      if (end) _CodeRoom(style, 1),
     ];
   }
 
@@ -1140,6 +1179,20 @@ class _CopyWithoutIsolates with Selectable {
   void dispose() {}
 }
 
+/// A space beside inline code, widened by the room for the padding of the
+/// code's box. Letter spacing widens a space on its own; word spacing applies
+/// only between words.
+class _CodeRoom extends TextSpan {
+  _CodeRoom(TextStyle? style, int sides)
+    : super(
+        text: ' ',
+        style: (style ?? const TextStyle()).copyWith(
+          letterSpacing:
+              (style?.letterSpacing ?? 0) + sides * inlineCodePadding,
+        ),
+      );
+}
+
 /// A line break on one side of a block element, before runs are merged.
 class _BlockBreak extends TextSpan {
   const _BlockBreak({
@@ -1202,13 +1255,17 @@ class _MarkerWidths {
       _direction = Directionality.of(context),
       _scaler = MediaQuery.textScalerOf(context),
       _locale = Localizations.maybeLocaleOf(context),
-      _basis = DefaultTextStyle.of(context).textWidthBasis;
+      _basis = DefaultTextStyle.of(context).textWidthBasis,
+      _heights =
+          DefaultTextStyle.of(context).textHeightBehavior ??
+          DefaultTextHeightBehavior.maybeOf(context);
 
   final TextStyle _style;
   final TextDirection _direction;
   final TextScaler _scaler;
   final Locale? _locale;
   final TextWidthBasis _basis;
+  final TextHeightBehavior? _heights;
 
   /// The style [Text] gives a paragraph. Text spacing overrides apply to the
   /// paragraph's own style, not to a marker's.
@@ -1219,14 +1276,46 @@ class _MarkerWidths {
     if (MediaQuery.boldTextOf(context)) {
       resolved = resolved.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
+    final height = MediaQuery.maybeLineHeightScaleFactorOverrideOf(context);
     final letterSpacing = MediaQuery.maybeLetterSpacingOverrideOf(context);
     final wordSpacing = MediaQuery.maybeWordSpacingOverrideOf(context);
-    if (letterSpacing != null || wordSpacing != null) {
+    if (height != null || letterSpacing != null || wordSpacing != null) {
       resolved = resolved.merge(
-        TextStyle(letterSpacing: letterSpacing, wordSpacing: wordSpacing),
+        TextStyle(
+          height: height,
+          letterSpacing: letterSpacing,
+          wordSpacing: wordSpacing,
+        ),
       );
     }
     return resolved;
+  }
+
+  /// [marker] as [Text] lays it out, without the selection container [Text]
+  /// puts around every paragraph: a one-line marker registers with the
+  /// message's [registrar] directly.
+  Widget marker(
+    BuildContext context,
+    _ListMarker marker,
+    SelectionRegistrar registrar,
+  ) {
+    final selection = DefaultSelectionStyle.of(context);
+    return MouseRegion(
+      cursor: selection.mouseCursor ?? SystemMouseCursors.text,
+      child: RichText(
+        text: TextSpan(style: _style, children: [marker]),
+        textDirection: _direction,
+        locale: _locale,
+        softWrap: false,
+        maxLines: 1,
+        textScaler: _scaler,
+        textWidthBasis: _basis,
+        textHeightBehavior: _heights,
+        selectionRegistrar: registrar,
+        selectionColor:
+            selection.selectionColor ?? DefaultSelectionStyle.defaultColor,
+      ),
+    );
   }
 
   static final _widths = <Object, double>{};

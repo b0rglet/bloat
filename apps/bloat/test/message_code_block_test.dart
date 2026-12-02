@@ -540,12 +540,15 @@ void main() {
 
       await show('<p>Run flutter test now</p>');
       final plainHeight = tester.getSize(find.byKey(message)).height;
+      final plainSpace = glyphs(' ').width;
       expect(find.byType(InlineCodeBoxes), findsNothing);
 
       await show('<p>Run <code>flutter test</code> now</p>');
       final code = paragraph().text.toPlainText();
-      // Room for the padding beside the text, which copies as nothing.
-      expect(code, 'Run ￼flutter test￼ now');
+      // The spaces beside the code make room for the padding, so the text
+      // and copies are unchanged and nothing splits the paragraph.
+      expect(code, 'Run flutter test now');
+      expect(paragraph().childCount, 0);
       final span = (paragraph().text as TextSpan).children!
           .whereType<TextSpan>()
           .expand((span) => span.children ?? const <InlineSpan>[])
@@ -568,14 +571,23 @@ void main() {
       expect(fragments, hasLength(1));
       final short = fragments.single;
       expect(short.closedLeft && short.closedRight, isTrue);
-      final first = glyphs('f'), last = glyphs('t￼');
+      final first = glyphs('f'), last = glyphs('t ');
       expect(short.rect.left, moreOrLessEquals(first.left - inlineCodePadding));
       expect(
         short.rect.right,
         moreOrLessEquals(last.right + inlineCodePadding),
       );
-      // The padding sits in the gap after "Run ", not over its space.
-      expect(short.rect.left, moreOrLessEquals(glyphs(' ').right));
+      // The padding sits in the room added after "Run ", not over its space.
+      final space = glyphs(' ');
+      expect(space.width, moreOrLessEquals(plainSpace + inlineCodePadding));
+      expect(short.rect.left, moreOrLessEquals(space.left + plainSpace));
+      // Code against punctuation has no space to widen, so it keeps room
+      // that copies as nothing.
+      await show('<p>Run (<code>flutter</code>) now</p>');
+      expect(paragraph().text.toPlainText(), 'Run (￼flutter￼) now');
+      final tight = boxes().fragments().single;
+      expect(tight.rect.left, moreOrLessEquals(glyphs('(').right));
+      await show('<p>Run <code>flutter test</code> now</p>');
       expect(short.rect.top, greaterThanOrEqualTo(0));
       expect(short.rect.bottom, lessThanOrEqualTo(plainHeight));
       final colors = BloatTheme.of(tester.element(find.byKey(message))).colors;

@@ -613,7 +613,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
     ];
   }
 
-  Widget _room(ChatRoom room, {AccountView? account}) {
+  Widget _room(ChatRoom room, {AccountView? account, bool? isSelected}) {
     final owner = account?.controller ?? widget.controller;
     final navigation = widget.navigation;
     final qualified = account != null && navigation?.multiple == true;
@@ -622,8 +622,9 @@ class _RoomSidebarState extends State<RoomSidebar> {
         : (accountId: account.id, roomId: room.id);
     final showAccount = qualified && navigation?.grouped == false;
     final selected =
+        isSelected ??
         owner.selection.value?.id == room.id &&
-        (!qualified || navigation?.activeAccountId == account.id);
+            (!qualified || navigation?.activeAccountId == account.id);
     final colors = BloatTheme.of(context).colors;
     final indicators = <({Widget child, double width})>[
       if (owner.roomActions.value[room.id]?.busy == true ||
@@ -1496,7 +1497,8 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       listenable: Listenable.merge([
                         widget.controller.rooms,
                         widget.controller.selectedSpace,
-                        widget.controller.selection,
+                        // Rows follow the selection themselves, so choosing
+                        // a room rebuilds two rows rather than the list.
                         widget.controller.invitations,
                         widget.controller.invitation,
                         widget.controller.roomActions,
@@ -1581,7 +1583,14 @@ class _RoomSidebarState extends State<RoomSidebar> {
                                   ? const SizedBox(height: 10)
                                   : _section('Conversations', rooms.length);
                             }
-                            return _room(rooms[index - offset - 1]);
+                            final room = rooms[index - offset - 1];
+                            final selection = widget.controller.selection;
+                            return _SelectedRoom(
+                              selection: selection,
+                              selected: () => selection.value?.id == room.id,
+                              builder: (selected) =>
+                                  _room(room, isSelected: selected),
+                            );
                           },
                         );
                       },
@@ -1816,4 +1825,54 @@ class _SearchIndexIndicatorState extends State<_SearchIndexIndicator> {
       );
     },
   );
+}
+
+/// A room row that rebuilds when the room becomes or stops being the
+/// selected one, not whenever another room is selected.
+class _SelectedRoom extends StatefulWidget {
+  const _SelectedRoom({
+    required this.selection,
+    required this.selected,
+    required this.builder,
+  });
+  final Listenable selection;
+  final bool Function() selected;
+  final Widget Function(bool selected) builder;
+
+  @override
+  State<_SelectedRoom> createState() => _SelectedRoomState();
+}
+
+class _SelectedRoomState extends State<_SelectedRoom> {
+  late bool _selected = widget.selected();
+
+  void _changed() {
+    final selected = widget.selected();
+    if (selected != _selected) setState(() => _selected = selected);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.selection.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(_SelectedRoom oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selection != widget.selection) {
+      oldWidget.selection.removeListener(_changed);
+      widget.selection.addListener(_changed);
+    }
+    _selected = widget.selected();
+  }
+
+  @override
+  void dispose() {
+    widget.selection.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_selected);
 }
