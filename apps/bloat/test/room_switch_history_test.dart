@@ -91,16 +91,19 @@ void main() {
         await tester.pump();
         expect(rows, findsWidgets);
         expect(earlier, findsNothing);
-        expect(backend.paginations, 1);
         final message = controller.timeline.value.messages.last;
         final body = find.byKey(ValueKey('message-body-${message.id}'));
         final before = tester.getRect(body);
+        // Automatic paging passes a few filtered pages, then offers manual
+        // history.
+        await tester.pumpAndSettle();
         await tester.pump(const Duration(milliseconds: 250));
+        expect(backend.paginations, 5);
         expect(earlier, findsOneWidget);
         expect(tester.getRect(body), before);
         await tester.tap(earlier);
         await tester.pumpAndSettle();
-        expect(backend.paginations, 2);
+        expect(backend.paginations, 6);
         expect(earlier, findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
@@ -136,4 +139,55 @@ void main() {
     },
     variant: macOS,
   );
+
+  group('automatic history', () {
+    Future<void> settle([bool Function()? done]) async {
+      for (var turn = 0; turn < 400 && done?.call() != true; turn++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    test('returning to a room refills the history the reader had', () async {
+      final backend = HistoryBackend(initialCount: 120);
+      final chat = ChatController(backend)..start();
+      addTearDown(chat.dispose);
+      await chat.selectRoom(firstRoom);
+      await settle(() => chat.timeline.value.messages.length == 120);
+      expect(chat.timeline.value.messages, hasLength(120));
+      await chat.selectRoom(secondRoom);
+      await settle(() => chat.timeline.value.room?.id == secondRoom.id);
+      await settle();
+      final before = backend.paginations;
+      // A room nobody has open reopens with only its latest events.
+      await chat.selectRoom(firstRoom);
+      await settle(() => chat.timeline.value.messages.length >= 120);
+      await settle();
+      expect(chat.timeline.value.messages.length, greaterThanOrEqualTo(120));
+      expect(backend.paginations - before, 2);
+    });
+
+    test('a room that opens empty pages back to its first message', () async {
+      final backend = HistoryBackend(initialCount: 0);
+      final chat = ChatController(backend)..start();
+      addTearDown(chat.dispose);
+      await chat.selectRoom(firstRoom);
+      await settle(() => chat.timeline.value.messages.isNotEmpty);
+      await settle();
+      expect(chat.timeline.value.messages, hasLength(50));
+      expect(backend.paginations, 1);
+    });
+
+    test('pages of hidden events are paged past, within a bound', () async {
+      final backend = HistoryBackend(initialCount: 0)..hiddenOnlyPages = true;
+      final chat = ChatController(backend)..start();
+      addTearDown(chat.dispose);
+      await chat.selectRoom(firstRoom);
+      await settle(() => backend.paginations >= 20);
+      await settle();
+      expect(backend.paginations, 20);
+      expect(chat.timeline.value.messages, isEmpty);
+      expect(chat.timeline.value.loadingEarlier, isFalse);
+      expect(chat.timeline.value.canLoadEarlier, isTrue);
+    });
+  });
 }

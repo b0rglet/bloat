@@ -2167,15 +2167,15 @@ class ChatController {
       return;
     }
     if (_disposed || generation != _generation) return;
-    final cachedThread = threadRootId == null || eventId != null
+    final cached = eventId != null
         ? null
         : cachedMessages(room.id, threadRootId);
-    // On a warm return, refill roughly one screen. Remaining pages are
-    // available through the existing scroll-driven history loader.
+    // On a warm return, refill the history the reader last had, which the
+    // SDK pages back from local storage. Further pages are available through
+    // the scroll-driven history loader.
     final warmTarget =
-        cachedThread != null &&
-            cachedThread.any((m) => m.eventId != threadRootId)
-        ? cachedThread.length.clamp(1, 30)
+        cached != null && cached.any((m) => m.eventId != threadRootId)
+        ? cached.length.clamp(1, 500)
         : 0;
     final updates = threadRootId != null && backend is ThreadBackend
         ? (backend as ThreadBackend).watchThread(
@@ -2234,6 +2234,7 @@ class ChatController {
                 : messages,
           ),
           awaitingThreadHistory:
+              threadRootId != null &&
               warmTarget > 0 &&
               (previous.loading || previous.awaitingThreadHistory) &&
               !messages.any((m) => m.eventId != threadRootId),
@@ -2289,8 +2290,17 @@ class ChatController {
         if (eventId == null && batch.sequence == 0) {
           if (threadRootId != null) {
             unawaited(_loadThreadHistory(generation, warmTarget: warmTarget));
-          } else if (batch.messages.isEmpty) {
-            unawaited(loadEarlier());
+          } else if (warmTarget > 0 || batch.messages.isEmpty) {
+            // The SDK keeps only the latest events of a room nobody has
+            // open. Restore what the reader had, or find a first message.
+            unawaited(
+              _whileOpen(
+                () => _fillHistory(
+                  generation,
+                  target: warmTarget > 0 ? warmTarget : 1,
+                ),
+              ),
+            );
           }
         }
       },
@@ -2478,18 +2488,24 @@ class ChatController {
   Future<void> _loadThreadHistoryWork(
     int generation, {
     required int warmTarget,
-  }) async {
-    // A thread initially contains only cached replies. Fill its existing
-    // bounded window without making the reader click once per SDK page.
-    // Event-link contexts keep their requested position. Bound attempts too,
-    // since filtered/undecryptable pages need not add visible messages.
+  }) =>
+      // A thread initially contains only cached replies. Fill its existing
+      // bounded window without making the reader click once per SDK page. A
+      // reopened thread refills what the reader had; scrolling pages further.
+      _fillHistory(generation, target: warmTarget > 0 ? warmTarget : 500);
+
+  /// Pages back until the conversation shows [target] messages, its start or
+  /// its bounded window. Pages that add no visible message, such as
+  /// memberships, reactions and edits, count toward a bounded number of
+  /// attempts, as do filtered and undecryptable ones. Event-link contexts keep
+  /// their requested position.
+  Future<void> _fillHistory(int generation, {required int target}) async {
     // Leave the initial stream callback before a backend can publish a page.
     await Future<void>.delayed(Duration.zero);
     for (var page = 0; page < 20; page++) {
       final state = timeline.value;
       if (_disposed ||
           generation != _generation ||
-          !state.isThread ||
           state.focusEventId != null ||
           state.loading ||
           state.loadingEarlier ||
@@ -2497,12 +2513,8 @@ class ChatController {
           state.error != null) {
         return;
       }
-      // A reopened thread can page on scroll as soon as the current reply
-      // window is present. Avoid replaying the entire eager backfill on return.
       if (state.messages.length >= 500 ||
-          warmTarget > 0 &&
-              !state.awaitingThreadHistory &&
-              state.messages.length >= warmTarget) {
+          state.messages.length >= target && !state.awaitingThreadHistory) {
         return;
       }
       await loadEarlier();

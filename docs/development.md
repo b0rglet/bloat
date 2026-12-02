@@ -1548,8 +1548,13 @@ original message’s timestamp.
 While the SDK opens a room or thread timeline, the chat can display its last
 message window from RAM. The cached view uses the saved reading position and
 does not issue receipts or message actions. Live SDK snapshots replace it.
-Reopening a warm thread refills up to 30 messages before leaving further history
-to scroll-driven pagination.
+The SDK keeps only the latest events of a room nobody has open, so reopening a
+room or thread pages back, from local storage where it can, until it shows as
+many messages as the cached window did, within the 500-message window. A room
+that opens empty pages back to its first message. These refills and
+scroll-driven prefetch page past a bounded number of pages that add no visible
+message, such as memberships or reactions folded into shown messages, before
+leaving Load history to the reader.
 
 Settings → Appearance → Memory sets the shared conversation cache budget. The
 default is 1 GiB of estimated retained message data across accounts. The cache

@@ -250,15 +250,19 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
-  scenario('hidden-state-only pages do not cause an automatic request loop', (
+  scenario('hidden-state-only pages are paged past without a request loop', (
     tester,
     h,
   ) async {
     h.backend.hiddenOnlyPages = true;
     h.scroll.jumpTo(h.scroll.maxScrollExtent - h.scroll.viewportDimension / 2);
     await tester.pumpAndSettle();
+    // A few pages of memberships or folded reactions are paged past, so the
+    // reader need not ask for each one, and then automatic paging stops.
+    expect(h.backend.paginations, 5);
     await tester.pump(const Duration(seconds: 2));
-    expect(h.backend.paginations, 1);
+    await tester.pumpAndSettle();
+    expect(h.backend.paginations, 5);
     expect(h.controller.timeline.value.loadingEarlier, isFalse);
   });
 

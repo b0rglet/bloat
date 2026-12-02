@@ -256,7 +256,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Old reply'), findsNothing);
       expect(find.text('Edited reply'), findsOneWidget);
-      expect(view.loads, 1);
+      // The return refills the reader's window with one page. The pane is not
+      // full, so automatic paging tries a few more pages that add nothing,
+      // but never replays the eager backfill of a first visit.
+      expect(view.loads, 5);
       await tester.pumpWidget(const SizedBox());
       await settleController(tester, chat.dispose());
       expect(chat.conversationCache.estimatedBytes, 0);

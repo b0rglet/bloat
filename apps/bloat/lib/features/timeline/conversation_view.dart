@@ -121,6 +121,7 @@ class _ConversationViewState extends State<ConversationView> {
   bool _historyControlReady = false;
   Timer? _historyControlTimer;
   String? _prefetchedBefore;
+  int _prefetchAttempts = 0;
   VoidCallback? _restoreReadMenu;
   String? _revealedEvent;
   String? _navigationTarget;
@@ -212,6 +213,7 @@ class _ConversationViewState extends State<ConversationView> {
     _restoring = _position.restoring;
     _positionUnavailable = false;
     _prefetchedBefore = null;
+    _prefetchAttempts = 0;
     _awayFromLatest = false;
     _scroll.addListener(_scrollChanged);
     _reportVisible();
@@ -423,10 +425,15 @@ class _ConversationViewState extends State<ConversationView> {
       return;
     }
     final boundary = state.messages.first.id;
-    // A page containing only hidden state events must not cause a request loop.
-    // Explicit Load history remains available for that case and for retries.
-    if (_prefetchedBefore == boundary) return;
-    _prefetchedBefore = boundary;
+    // A page can hold only events the timeline hides: memberships, or
+    // reactions and edits folded into messages already shown. Page past a few
+    // of those, but never in a loop: Load history remains for longer runs.
+    if (_prefetchedBefore != boundary) {
+      _prefetchedBefore = boundary;
+      _prefetchAttempts = 0;
+    }
+    if (_prefetchAttempts >= 5) return;
+    _prefetchAttempts++;
     unawaited(widget.controller.loadEarlier());
   }
 
