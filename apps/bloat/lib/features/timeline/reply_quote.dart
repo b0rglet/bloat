@@ -142,6 +142,8 @@ class _ReplyQuoteState extends State<ReplyQuote> {
                   ? (_loading
                         ? 'Loading original message…'
                         : _loadError ?? 'Original message unavailable')
+                  : reply.emote && sender.isNotEmpty
+                  ? '* $sender ${reply.body}'
                   : reply.body,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

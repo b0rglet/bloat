@@ -57,6 +57,7 @@ pub(crate) fn timeline(rows: u32, body_bytes: u32, sequence: u32) -> TimelineUpd
                 edit_status: None,
                 redaction_status: None,
                 attachment: None,
+                emote: false,
             })
             .collect(),
     }

@@ -172,7 +172,7 @@ void main() {
     expect(MessageKind.sticker.index, 5);
   });
   test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 41);
+    expect(nativeAbiVersion, 42);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
     for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
@@ -473,6 +473,7 @@ void main() {
       ..u64(0)
       ..u64(0)
       ..string('reply:crab-revision')
+      ..boolean(true) // the quoted message is an action
       ..u32(1)
       ..string('👍')
       ..u32(2)
@@ -500,10 +501,13 @@ void main() {
       ..u32(MessageAuthenticity.verified.index)
       ..boolean(false)
       ..optionalString('<strong>Updated text</strong>')
-      ..optionalString('mxc://test/alice');
+      ..optionalString('mxc://test/alice')
+      ..boolean(true); // an action
     final r = WireReader(w.finish());
     final message = readTimelineMessage(r);
     r.finish();
+    expect(message.emote, isTrue);
+    expect(message.reply?.emote, isTrue);
     expect(message.id, 'stable-row');
     expect(message.formattedBody, '<strong>Updated text</strong>');
     expect(message.threadRootId, r'$thread-root');

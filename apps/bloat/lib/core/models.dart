@@ -206,11 +206,15 @@ class ReplyPreview {
     required this.senderName,
     required this.body,
     required this.unavailable,
+    this.emote = false,
   });
   final MessageAuthenticity authenticity;
   final String eventId, senderId, senderName, body;
   final bool unavailable;
   final Attachment? image;
+
+  /// The quoted message is an action, as written with /me.
+  final bool emote;
 }
 
 class MessageReaction {
@@ -313,9 +317,13 @@ class ChatMessage {
     this.attachment,
     this.threadRootId,
     this.threadReplyCount = 0,
+    this.emote = false,
   });
 
   final ChatPoll? poll;
+
+  /// An action, as written with /me or /slap: shown as the sender doing it.
+  final bool emote;
   final MessageAuthenticity authenticity;
   final String id;
   final String? threadRootId;
@@ -404,6 +412,8 @@ class ChatMessage {
     attachment: kind == MessageKind.redacted ? null : attachment,
     threadRootId: threadRootId,
     threadReplyCount: threadReplyCount ?? this.threadReplyCount,
+    // A removed or replaced action is no longer one.
+    emote: emote && (kind == null || kind == MessageKind.text),
   );
 }
 

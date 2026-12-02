@@ -119,7 +119,8 @@ record!(
     body,
     unavailable,
     authenticity,
-    image
+    image,
+    emote
 );
 record!(
     MessageReaction,
@@ -178,7 +179,8 @@ record!(
     authenticity,
     poll,
     formatted_body,
-    sender_avatar
+    sender_avatar,
+    emote
 );
 record!(
     TimelineUpdate,

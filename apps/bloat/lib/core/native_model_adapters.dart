@@ -374,6 +374,7 @@ ChatMessage _timelineMessage(
     redactionStatus: _sendStatus(message.redactionStatus),
     status: _sendStatus(message.status)!,
     kind: _messageKind(message.kind),
+    emote: message.emote,
   );
 }
 
@@ -385,6 +386,7 @@ ReplyPreview _replyPreview(matrix.ReplyPreview value) => ReplyPreview(
   body: _attachmentBody(value.body, value.image),
   unavailable: value.unavailable,
   image: value.image == null ? null : _attachment(value.image!),
+  emote: value.emote,
 );
 
 final _filenameDirectionMarks = RegExp(

@@ -39,6 +39,7 @@ class MessageText extends StatefulWidget {
     required this.style,
     this.formattedBody,
     this.edited = false,
+    this.leading,
     this.onMessageLink,
     this.onWebLink,
     this.previewBackend,
@@ -52,6 +53,10 @@ class MessageText extends StatefulWidget {
   final String? formattedBody;
   final TextStyle style;
   final bool edited;
+
+  /// Text before the message on its first line, such as the sender of an
+  /// action. It wraps, selects and copies with the message.
+  final InlineSpan? leading;
   final ValueChanged<String>? onMessageLink, onWebLink;
 
   @override
@@ -696,6 +701,7 @@ class _MessageTextState extends State<MessageText> {
   @override
   Widget build(BuildContext context) {
     final spans = <InlineSpan>[
+      ?widget.leading,
       ..._body(),
       if (widget.edited)
         TextSpan(

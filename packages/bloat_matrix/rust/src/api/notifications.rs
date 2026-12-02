@@ -29,9 +29,44 @@ fn spoiler_fallback_text_is_concealed_in_notifications() {
     );
 }
 
+#[cfg(test)]
+#[test]
+fn actions_read_as_the_sender_doing_them() {
+    let event = serde_json::json!({"type":"m.room.message","content":{
+        "msgtype":"m.emote","body":"slaps River around a bit with a large trout"}});
+    let preview = notification_preview(&event).unwrap();
+    assert_eq!(
+        preview.text("Morgan").as_deref(),
+        Some("* Morgan slaps River around a bit with a large trout")
+    );
+    let text = serde_json::json!({"type":"m.room.message","content":{
+        "msgtype":"m.text","body":"waves"}});
+    assert_eq!(
+        notification_preview(&text)
+            .unwrap()
+            .text("Morgan")
+            .as_deref(),
+        Some("waves")
+    );
+}
+
 struct NotificationPreview {
     body: Option<String>,
     thread_root_id: Option<String>,
+    /// An action (`m.emote`), as written with /me.
+    emote: bool,
+}
+
+impl NotificationPreview {
+    /// The text to show, with an action's sender before it as IRC shows it.
+    fn text(&self, sender: &str) -> Option<String> {
+        let body = self.body.as_deref()?;
+        Some(if self.emote {
+            format!("* {sender} {body}")
+        } else {
+            body.to_owned()
+        })
+    }
 }
 
 fn notification_preview(event: &serde_json::Value) -> Option<NotificationPreview> {
@@ -82,6 +117,9 @@ fn notification_preview(event: &serde_json::Value) -> Option<NotificationPreview
         None
     };
     Some(NotificationPreview {
+        // A concealed action still says only "Spoiler".
+        emote: event["content"]["msgtype"] == "m.emote"
+            && !super::presentation::spoiler_content(&event["content"]),
         body,
         thread_root_id,
     })
@@ -211,6 +249,7 @@ pub(super) async fn install(
                 } else {
                     authenticity
                 };
+                let body = preview.text(&name);
                 let _ = sender.send(IncomingNotification {
                     thread_root_id: preview.thread_root_id,
                     authenticity,
@@ -219,7 +258,7 @@ pub(super) async fn install(
                     room_name,
                     sender_id: sender_id.to_owned(),
                     sender_name: name,
-                    body: preview.body,
+                    body,
                     timestamp_ms: timestamp,
                     noisy,
                     highlighted,

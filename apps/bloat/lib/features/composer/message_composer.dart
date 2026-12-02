@@ -25,6 +25,7 @@ import 'poll_dialog.dart';
 import 'expression_picker.dart';
 import 'markdown_editing.dart';
 import 'send_button.dart';
+import 'slash_commands.dart';
 import '../../platform/desktop_services.dart';
 import '../../platform/desktop_shortcuts.dart';
 import '../../platform/mobile_platform.dart';
@@ -58,6 +59,11 @@ class _MessageComposerState extends State<MessageComposer> {
   MentionQuery? _query;
   List<RoomPerson> _suggestions = const [];
   String? _mentionError;
+  int _commandIndex = 0;
+  String? _commandsDismissedFor;
+
+  /// Suggested members complete a command's argument, not a mention.
+  bool _personForCommand = false;
   StreamSubscription<List<String>>? _typing;
   Timer? _typingExpiry;
   int _typingGeneration = 0;
@@ -112,6 +118,70 @@ class _MessageComposerState extends State<MessageComposer> {
   bool get _isComposing =>
       _text.value.composing.isValid && !_text.value.composing.isCollapsed;
 
+  List<SlashCommand> get _commands => slashCommands(
+    conversationTools:
+        widget.controller.accountBackend is ConversationToolsBackend,
+    polls: widget.controller.canUsePolls,
+  );
+
+  /// Commands completing what is typed, unless the reader dismissed them.
+  List<SlashCommand> get _commandSuggestions =>
+      _hasFiles ||
+          _composition != null ||
+          _isComposing ||
+          _text.text == _commandsDismissedFor
+      ? const []
+      : completeSlashCommand(_text.text, _commands);
+
+  void _completeCommand(SlashCommand command) {
+    final takesArgument = command.argument != null;
+    final completion = takesArgument ? '${command.command} ' : command.command;
+    _commandIndex = 0;
+    _text.value = TextEditingValue(
+      text: completion,
+      selection: TextSelection.collapsed(offset: completion.length),
+    );
+    if (takesArgument) {
+      _focus.requestFocus();
+    } else {
+      unawaited(_send());
+    }
+  }
+
+  KeyEventResult _commandKey(KeyEvent event, bool blocked) {
+    final commands = _commandSuggestions;
+    if (commands.isEmpty ||
+        event is! KeyDownEvent ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      setState(
+        () => _commandIndex =
+            (_commandIndex.clamp(0, commands.length - 1) +
+                (key == LogicalKeyboardKey.arrowDown ? 1 : -1)) %
+            commands.length,
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab || key == LogicalKeyboardKey.enter) {
+      if (!blocked && !_sending) {
+        _completeCommand(commands[_commandIndex.clamp(0, commands.length - 1)]);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      setState(() => _commandsDismissedFor = _text.text);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _completeMention(RoomPerson person) {
     final query = _query;
     if (query == null) return;
@@ -129,9 +199,24 @@ class _MessageComposerState extends State<MessageComposer> {
     if (mounted) setState(() {});
   }
 
+  /// The member a command such as /slap names, typed without an @.
+  MentionQuery? _commandPerson() {
+    if (_composition != null) return null;
+    final person = slashCommandPerson(
+      _text.text,
+      _text.selection.extentOffset,
+      _commands,
+    );
+    return person == null
+        ? null
+        : (start: person.start, end: _text.text.length, query: person.query);
+  }
+
   void _updateMentions() {
     final backend = widget.controller.accountBackend;
-    final next = mentionQuery(_text.value);
+    final mention = mentionQuery(_text.value);
+    final next = mention ?? _commandPerson();
+    _personForCommand = mention == null && next != null;
     if (next == _query) return;
     _mentionTimer?.cancel();
     final generation = ++_mentionGeneration;
@@ -149,7 +234,9 @@ class _MessageComposerState extends State<MessageComposer> {
         if (!mounted || generation != _mentionGeneration) return;
         final tools = widget.controller.accountBackend;
         var roomCandidate = false;
-        if (next.query.isNotEmpty &&
+        // A command names one person, never everyone in the room.
+        if (!_personForCommand &&
+            next.query.isNotEmpty &&
             'room'.startsWith(next.query.toLowerCase()) &&
             tools is ConversationToolsBackend) {
           try {
@@ -610,6 +697,7 @@ class _MessageComposerState extends State<MessageComposer> {
   void _changed() {
     final changed = _previousText != _text.text;
     _previousText = _text.text;
+    if (changed) _commandIndex = 0;
     if (_syncing) return;
     if (changed && _focus.hasFocus && widget.active) {
       if (_text.text.isEmpty) {
@@ -937,44 +1025,78 @@ class _MessageComposerState extends State<MessageComposer> {
                 style: theme.text.small,
               ),
             ),
-          if (!_hasFiles &&
-              _composition == null &&
-              _text.text.startsWith('/') &&
-              !_text.text.contains(RegExp(r'\s')))
-            Wrap(
-              children: [
-                for (final cmd in [
-                  if (widget.controller.accountBackend
-                      is ConversationToolsBackend) ...const [
-                    '/me',
-                    '/dm',
-                    '/invite',
-                    '/join',
-                    '/topic',
-                    '/slap',
-                  ],
-                  if (widget.controller.canUsePolls) '/poll',
-                ].where((c) => c.startsWith(_text.text)))
-                  BloatTextButton(
-                    onPressed: blocked || _sending
-                        ? null
-                        : () {
-                            final completion = cmd == '/poll' ? cmd : '$cmd ';
-                            _text.value = TextEditingValue(
-                              text: completion,
-                              selection: TextSelection.collapsed(
-                                offset: completion.length,
+          if (_commandSuggestions case final commands when commands.isNotEmpty)
+            TextFieldTapRegion(
+              child: Container(
+                key: const ValueKey('command-suggestions'),
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: colors.mutedSurface,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, command) in commands.indexed)
+                      Semantics(
+                        selected:
+                            index ==
+                            _commandIndex.clamp(0, commands.length - 1),
+                        button: true,
+                        label: '${command.command}, ${command.description}',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          key: ValueKey('command-${command.name}'),
+                          onTap: blocked || _sending
+                              ? null
+                              : () => _completeCommand(command),
+                          child: Container(
+                            color:
+                                index ==
+                                    _commandIndex.clamp(0, commands.length - 1)
+                                ? colors.accent.withValues(alpha: .14)
+                                : null,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            child: ExcludeSemantics(
+                              child: Row(
+                                children: [
+                                  Text(
+                                    command.command,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (command.argument
+                                      case final argument?) ...[
+                                    const SizedBox(width: 5),
+                                    Text(argument, style: theme.text.small),
+                                  ],
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      command.description,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.end,
+                                      style: theme.text.small.copyWith(
+                                        color: colors.secondaryText,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            );
-                            if (cmd == '/poll') {
-                              unawaited(_send());
-                            } else {
-                              _focus.requestFocus();
-                            }
-                          },
-                    child: Text(cmd),
-                  ),
-              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           if (_suggestions.isNotEmpty || _mentionError != null)
             TextFieldTapRegion(
@@ -1151,7 +1273,8 @@ class _MessageComposerState extends State<MessageComposer> {
                     if (!focused) _dismissMentions();
                   },
                   onKeyEvent: (_, event) {
-                    if (_mentionKey(event) == KeyEventResult.handled) {
+                    if (_commandKey(event, blocked) == KeyEventResult.handled ||
+                        _mentionKey(event) == KeyEventResult.handled) {
                       return KeyEventResult.handled;
                     }
                     final keyboard = HardwareKeyboard.instance;

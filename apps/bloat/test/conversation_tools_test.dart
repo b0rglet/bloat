@@ -17,6 +17,7 @@ import 'package:bloat/features/rooms/room_directory_dialog.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/features/timeline/message_actions.dart';
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -202,6 +203,29 @@ class _Backend extends ControlledBackend
       pins.remove(event);
     }
   }
+
+  @override
+  Future<RoomDirectory> roomDirectory(
+    String roomId, {
+    String query = '',
+  }) async => RoomDirectory(
+    name: 'Room',
+    topic: '',
+    encrypted: false,
+    canInvite: true,
+    canSetName: true,
+    canSetTopic: true,
+    total: 3,
+    matched: 3,
+    members: [
+      for (final person in const [
+        RoomPerson(id: '@river:test', name: 'River Song', membership: 'join'),
+        RoomPerson(id: '@rory:test', name: 'Rory', membership: 'join'),
+        RoomPerson(id: '@tester:test', name: 'Self', membership: 'join'),
+      ])
+        if (person.name.toLowerCase().contains(query.toLowerCase())) person,
+    ],
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -523,6 +547,105 @@ void main() {
       await tester.runAsync(controller.dispose);
     },
   );
+  Future<(ChatController, _Backend)> showComposer(WidgetTester tester) async {
+    final backend = _Backend(), controller = ChatController(backend)..start();
+    await controller.selectRoom(firstRoom);
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: MessageComposer(controller: controller, room: firstRoom),
+        ),
+      ),
+    );
+    await tester.pump();
+    return (controller, backend);
+  }
+
+  String composerText(WidgetTester tester) =>
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+
+  genericTestWidgets(
+    'slash commands complete from a described list by keyboard',
+    (tester) async {
+      final (controller, backend) = await showComposer(tester);
+      final input = find.byKey(const ValueKey('message-input'));
+      final list = find.byKey(const ValueKey('command-suggestions'));
+      await tester.enterText(input, '/');
+      await tester.pump();
+      expect(list, findsOneWidget);
+      expect(find.text('/me'), findsOneWidget);
+      expect(find.text('<action>'), findsOneWidget);
+      expect(find.text('Say what you are doing: * You wave'), findsOneWidget);
+      expect(
+        find.text('Slap someone around a bit with a large trout'),
+        findsOneWidget,
+      );
+      // Arrows choose a command and Tab completes it without sending.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(composerText(tester), '/slap ');
+      expect(list, findsNothing);
+      // Enter completes a command that needs more, rather than sending it.
+      await tester.enterText(input, '/me');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(composerText(tester), '/me ');
+      expect(backend.calls.where((call) => call.$1 == 'send'), isEmpty);
+      // Escape hides the list until the text changes.
+      await tester.enterText(input, '/to');
+      await tester.pump();
+      expect(find.text('/topic'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(list, findsNothing);
+      expect(composerText(tester), '/to');
+      await tester.enterText(input, '/top');
+      await tester.pump();
+      expect(list, findsOneWidget);
+      // A doubled slash sends a literal one, so nothing completes it.
+      await tester.enterText(input, '//me');
+      await tester.pump();
+      expect(list, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    },
+  );
+
+  genericTestWidgets(
+    '/slap suggests members by name and never everyone in the room',
+    (tester) async {
+      final (controller, backend) = await showComposer(tester);
+      final input = find.byKey(const ValueKey('message-input'));
+      Future<void> settle() async {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump();
+      }
+
+      // An ordinary mention can notify everyone in this room.
+      await tester.enterText(input, '@ro');
+      await settle();
+      expect(find.byKey(const ValueKey('mention-@room')), findsOneWidget);
+      // A slap names one person, typed as on IRC without an @.
+      await tester.enterText(input, '/slap ro');
+      await settle();
+      expect(find.byKey(const ValueKey('mention-@rory:test')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mention-@room')), findsNothing);
+      await tester.enterText(input, '/slap riv');
+      await settle();
+      expect(find.byKey(const ValueKey('mention-@river:test')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(composerText(tester), '/slap @river:test ');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(backend.calls.last, ('send', firstRoom.id, '/slap @river:test '));
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    },
+  );
+
   genericTestWidgets(
     'composer typing has separate send and receive preferences and expires on idle',
     (tester) async {

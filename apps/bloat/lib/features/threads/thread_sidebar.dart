@@ -1054,7 +1054,22 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
                   onMessageLink: (link) => unawaited(
                     followTimelineLink(context, widget.controller, link),
                   ),
-                  style: TextStyle(fontSize: mobile ? 15 : 13, height: 1.4),
+                  leading: widget.message.emote
+                      ? TextSpan(
+                          text: '* ${widget.message.senderName} ',
+                          style: const TextStyle(
+                            fontStyle: FontStyle.normal,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        )
+                      : null,
+                  style: TextStyle(
+                    fontSize: mobile ? 15 : 13,
+                    height: 1.4,
+                    fontStyle: widget.message.emote
+                        ? FontStyle.italic
+                        : FontStyle.normal,
+                  ),
                 ),
               ),
             ],

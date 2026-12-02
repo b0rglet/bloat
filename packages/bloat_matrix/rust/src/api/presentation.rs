@@ -174,6 +174,13 @@ pub(super) async fn sender_name(room: &Room, user: &matrix_sdk::ruma::UserId) ->
     }
 }
 
+/// Whether `content` is an action (`m.emote`), as written with /me.
+pub(super) fn is_emote(content: &TimelineItemContent) -> bool {
+    content
+        .as_message()
+        .is_some_and(|message| matches!(message.msgtype(), MessageType::Emote(_)))
+}
+
 pub(super) fn message_body(content: &TimelineItemContent) -> Option<(String, MessageKind)> {
     if let Some(message) = content.as_message() {
         return Some((message.body().to_owned(), MessageKind::Text));
@@ -308,7 +315,7 @@ pub(super) fn map_window_for_user<'a>(
             let reply = event.content().in_reply_to().map(|reply| {
                 // A live loaded target overrides embedded details, including edits
                 // and redactions. Never keep showing a removed message's old quote.
-                let (sender_id, sender_name, body, unavailable, image) =
+                let (sender_id, sender_name, body, unavailable, image, emote) =
                     if let Some(target) = by_id.get(reply.event_id.as_str()) {
                         (
                             target.sender().to_string(),
@@ -318,6 +325,7 @@ pub(super) fn map_window_for_user<'a>(
                                 .unwrap_or_else(|| "Earlier event".to_owned()),
                             false,
                             super::media::reply_image(target.content()),
+                            is_emote(target.content()),
                         )
                     } else if let TimelineDetails::Ready(target) = reply.event {
                         let name = match target.sender_profile {
@@ -336,6 +344,7 @@ pub(super) fn map_window_for_user<'a>(
                                 .unwrap_or_else(|| "Earlier event".to_owned()),
                             false,
                             super::media::reply_image(&target.content),
+                            is_emote(&target.content),
                         )
                     } else {
                         (
@@ -344,6 +353,7 @@ pub(super) fn map_window_for_user<'a>(
                             "Earlier message — click to load".to_owned(),
                             true,
                             None,
+                            false,
                         )
                     };
                 let authenticity = by_id
@@ -362,6 +372,7 @@ pub(super) fn map_window_for_user<'a>(
                     body: body.chars().take(280).collect(),
                     unavailable,
                     image,
+                    emote,
                 }
             });
             let reactions = event
@@ -460,6 +471,7 @@ pub(super) fn map_window_for_user<'a>(
                 pending_changes: Vec::new(),
                 edit_status: event.edit_send_state().map(send_status),
                 redaction_status: event.redaction_send_state().map(send_status),
+                emote: is_emote(event.content()),
             }
         })
         .collect()

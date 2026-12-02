@@ -506,6 +506,10 @@ void main() {
       ],
       [21, 22, 2, r'$read-marker', null, true],
     );
+    // Actions keep their kind of message on both records.
+    expect(timeline.messages[0].emote, isFalse);
+    expect(timeline.messages[0].reply!.emote, isTrue);
+    expect(timeline.messages[1].emote, isTrue);
     final full = timeline.messages[0],
         reply = full.reply!,
         replyImage = reply.image!,

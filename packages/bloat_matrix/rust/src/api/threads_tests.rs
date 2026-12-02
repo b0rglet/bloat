@@ -877,3 +877,44 @@ async fn the_warm_room_count_is_bounded_and_applies_to_live_rooms() {
     session.set_warm_rooms(20).await.unwrap();
     assert_eq!(session.recent_timelines.lock().await.live_capacity(), 20);
 }
+
+#[tokio::test]
+async fn sent_actions_are_projected_as_emotes_and_text_is_not() {
+    let fixture = Fixture::serve(|target| {
+        if target.contains("/createRoom") {
+            json!({"room_id": ROOM})
+        } else if target.contains("/send/") {
+            json!({"event_id": "$sent"})
+        } else {
+            json!({})
+        }
+    });
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let timeline = session.open_timeline(&room, None, None).await.unwrap();
+    for body in ["/me waves", "/slap River", "Plain words"] {
+        session
+            .send_text(ROOM.to_owned(), body.to_owned())
+            .await
+            .unwrap();
+    }
+    let mut rows = Vec::new();
+    for _ in 0..100 {
+        rows = crate::api::presentation::map_window_for_user(
+            timeline.items().await.iter().map(Arc::as_ref),
+            session.client.user_id(),
+        );
+        if rows.len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let row = |body: &str| {
+        rows.iter()
+            .find(|row| row.body == body)
+            .unwrap_or_else(|| panic!("no row {body}: {rows:?}"))
+    };
+    assert!(row("waves").emote);
+    assert!(row("slaps River around a bit with a large trout").emote);
+    assert!(!row("Plain words").emote);
+}

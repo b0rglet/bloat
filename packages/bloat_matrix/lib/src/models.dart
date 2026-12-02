@@ -255,11 +255,15 @@ class ReplyPreview {
     required this.senderName,
     required this.body,
     required this.unavailable,
+    this.emote = false,
   });
   final MessageAuthenticity authenticity;
   final String eventId, senderId, senderName, body;
   final bool unavailable;
   final Attachment? image;
+
+  /// The quoted message is an action, as written with /me.
+  final bool emote;
 }
 
 class MessageReaction {
@@ -381,8 +385,12 @@ class TimelineMessage {
     this.attachment,
     this.threadRootId,
     this.threadReplyCount = 0,
+    this.emote = false,
   });
   final Poll? poll;
+
+  /// An action, as written with /me or /slap.
+  final bool emote;
   final MessageAuthenticity authenticity;
   final String id;
   final String? threadRootId;

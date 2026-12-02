@@ -1070,7 +1070,15 @@ and drafts exist only in memory.
   `/me`, `/dm`, `/invite`, `/join`, `/topic` and `/poll`. Use `/slap <name>` for
   the IRC large-trout emote. A leading `//` sends a literal
   slash. Code spans, code blocks, block quotes and link labels are excluded
-  when extracting mentions.
+  when extracting mentions. Typing a slash lists the account's commands with
+  their arguments and descriptions; arrows choose one, and Tab or Enter
+  completes it rather than sending, while Escape hides the list. After `/slap`
+  or `/dm`, a name typed without an @ suggests room members, never `@room`.
+- `/me` and `/slap` send Matrix actions (`m.emote`). The timeline shows an
+  action as IRC does: `*` in the name column and the sender's name starting
+  the message, so Alice's `/slap River` reads `* Alice slaps River around a
+  bit with a large trout`. Quoted actions, a thread's action root and action
+  notifications read the same way.
   Incoming messages that match the account's highlight rules carry an @ beside
   the sender. Click a room’s @ badge or choose **Mentions and highlights** in
   its context menu to open a matching message or thread reply. The list covers

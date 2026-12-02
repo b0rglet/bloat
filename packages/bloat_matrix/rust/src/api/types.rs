@@ -234,6 +234,8 @@ pub struct ReplyPreview {
     pub body: String,
     pub unavailable: bool,
     pub authenticity: Authenticity,
+    /// The quoted message is an action (`m.emote`), as written with /me.
+    pub emote: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -300,6 +302,8 @@ pub struct TimelineMessage {
     pub thread_root_id: Option<String>,
     pub thread_reply_count: u32,
     pub authenticity: Authenticity,
+    /// An action (`m.emote`), as written with /me or /slap.
+    pub emote: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

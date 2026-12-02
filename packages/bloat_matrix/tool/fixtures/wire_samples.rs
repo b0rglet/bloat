@@ -378,6 +378,7 @@ fn main() -> io::Result<()> {
                         total: 2048,
                         content_revision: "reply-rev".into(),
                     }),
+                    emote: true,
                 }),
                 reactions: vec![MessageReaction {
                     key: "👍".into(),
@@ -425,6 +426,7 @@ fn main() -> io::Result<()> {
                 }),
                 formatted_body: Some("<b>A cat</b>".into()),
                 sender_avatar: Some("mxc://test/u".into()),
+                emote: false,
             },
             TimelineMessage {
                 id: "item-2".into(),
@@ -458,6 +460,7 @@ fn main() -> io::Result<()> {
                 poll: None,
                 formatted_body: None,
                 sender_avatar: None,
+                emote: true,
             },
         ],
         read_event_id: Some("$read-marker".into()),

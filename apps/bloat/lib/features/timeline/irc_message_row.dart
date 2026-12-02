@@ -91,13 +91,24 @@ class MessageRow extends StatelessWidget {
           members: members,
           roomId: roomId,
           key: ValueKey('message-body-${message.id}'),
+          // An action reads as IRC shows it: the sender, then what they did.
+          leading: message.emote
+              ? TextSpan(
+                  text: '${message.senderName} ',
+                  style: TextStyle(
+                    fontStyle: FontStyle.normal,
+                    fontWeight: FontWeight.w500,
+                    color: _nameColor(theme.colors, theme.chat.senderColor),
+                  ),
+                )
+              : null,
           style: TextStyle(
             fontSize: theme.chat.fontSize,
             height: 1.5,
             color: message.kind == MessageKind.text
                 ? theme.colors.text
                 : theme.colors.secondaryText,
-            fontStyle: message.kind == MessageKind.text
+            fontStyle: message.kind == MessageKind.text && !message.emote
                 ? FontStyle.normal
                 : FontStyle.italic,
           ),
@@ -308,7 +319,8 @@ class MessageRow extends StatelessWidget {
                         child: GlassTooltip(
                           message: '${message.senderName}\n${message.senderId}',
                           child: Text(
-                            message.senderName,
+                            // An action names its sender in the message.
+                            message.emote ? '*' : message.senderName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.right,

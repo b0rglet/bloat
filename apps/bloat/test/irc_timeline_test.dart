@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:bloat/app/native_widgets.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bloat/app/bloat_app.dart';
@@ -140,6 +141,72 @@ void main() {
       tester.getTopRight(nameBox).dx + TimelineLayout.separatorWidth,
     );
     expect(tester.getSize(body).height, greaterThan(30));
+    expect(tester.takeException(), isNull);
+  });
+
+  macTest('actions read as IRC shows them, quoted or not', (tester) async {
+    const action = 'slaps River around a bit with a large trout';
+    final message = ChatMessage(
+      id: 'action',
+      senderId: '@morgan:test',
+      senderName: 'Morgan',
+      body: action,
+      emote: true,
+      timestamp: DateTime(2026, 10, 28, 9, 12),
+      reply: const ReplyPreview(
+        eventId: r'$wave',
+        senderId: '@river:test',
+        senderName: 'River',
+        body: 'waves',
+        unavailable: false,
+        emote: true,
+      ),
+    );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 600,
+              child: MessageRow(message: message, usernameColumnWidth: 100),
+            ),
+          ),
+        ),
+      ),
+    );
+    // The name column marks the action; the message names who did it.
+    final column = find.byKey(const ValueKey('username-column-action'));
+    expect(
+      find.descendant(of: column, matching: find.text('*')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: column, matching: find.text('Morgan')),
+      findsNothing,
+    );
+    final body = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(const ValueKey('message-body-action')),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(body.text.toPlainText(), 'Morgan $action');
+    // The first text the paragraph lays out is the sender's name.
+    TextSpan? first;
+    body.text.visitChildren((span) {
+      if (span is TextSpan && span.text != null) {
+        first = span;
+        return false;
+      }
+      return true;
+    });
+    final name = first!;
+    expect(name.text, 'Morgan ');
+    expect(name.style!.fontWeight, FontWeight.w500);
+    expect(name.style!.fontStyle, FontStyle.normal);
+    expect(body.text.style!.fontStyle, FontStyle.italic);
+    expect(find.text('* River waves'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
