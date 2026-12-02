@@ -39,6 +39,26 @@ impl Fixture {
     }
 
     fn with_names(chunk: Vec<Value>, root: Value, names: Vec<Value>) -> Self {
+        Self::serve(move |target| {
+            if target.contains("/createRoom") {
+                json!({"room_id": ROOM})
+            } else if target.contains("/threads") {
+                json!({"chunk": chunk, "next_batch": "next-threads"})
+            } else if target.contains("/relations/") {
+                assert!(target.contains("moe.crafty.matrix.thread_name"));
+                assert!(!target.contains("/m.room.encrypted"));
+                json!({"chunk": names})
+            } else if target.contains("/event/") {
+                root.clone()
+            } else {
+                json!({})
+            }
+        })
+    }
+
+    /// Answers each request target with [respond]'s body, except the room
+    /// encryption state, which is missing.
+    fn serve(respond: impl Fn(&str) -> Value + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -64,27 +84,14 @@ impl Fixture {
                 let Some(target) = request_target(&mut socket) else {
                     continue;
                 };
-                let body = if target.contains("/createRoom") {
-                    json!({"room_id": ROOM})
-                } else if target.contains("/threads") {
-                    json!({"chunk": chunk, "next_batch": "next-threads"})
-                } else if target.contains("/relations/") {
-                    assert!(target.contains("moe.crafty.matrix.thread_name"));
-                    assert!(!target.contains("/m.room.encrypted"));
-                    json!({"chunk": names})
-                } else if target.contains("/event/") {
-                    root.clone()
-                } else if target.contains("/state/m.room.encryption") {
+                let missing = target.contains("/state/m.room.encryption");
+                let body = if missing {
                     json!({"errcode": "M_NOT_FOUND", "error": "No encryption"})
                 } else {
-                    json!({})
+                    respond(&target)
                 }
                 .to_string();
-                let status = if target.contains("/state/m.room.encryption") {
-                    "404 Not Found"
-                } else {
-                    "200 OK"
-                };
+                let status = if missing { "404 Not Found" } else { "200 OK" };
                 let _ = write!(
                     socket,
                     "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -798,4 +805,61 @@ async fn thread_name_redaction_restores_previous_name_and_bundle_takes_priority(
             .as_deref(),
         Some("Bundled")
     );
+}
+
+#[tokio::test]
+async fn a_thread_without_synced_replies_loads_its_first_page_at_once() {
+    let root = message("$root", "Root");
+    let replies: Vec<Value> = (1..=3)
+        .rev()
+        .map(|n| {
+            let mut reply = message(&format!("$reply{n}"), &format!("Reply {n}"));
+            reply["origin_server_ts"] = json!(11 + n);
+            reply["content"]["m.relates_to"] = json!({
+                "rel_type": "m.thread", "event_id": "$root",
+                "m.in_reply_to": {"event_id": "$root"}, "is_falling_back": true
+            });
+            reply
+        })
+        .collect();
+    let relations = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let requests = relations.clone();
+    let fixture = Fixture::serve(move |target| {
+        if target.contains("/createRoom") {
+            json!({"room_id": ROOM})
+        } else if target.contains("/relations/") {
+            requests.fetch_add(1, Ordering::SeqCst);
+            json!({"chunk": replies})
+        } else if target.contains("/event/") {
+            root.clone()
+        } else {
+            json!({})
+        }
+    });
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    // No sync has delivered this thread, so it has no pagination token.
+    let timeline = session
+        .open_thread_timeline(&room, "$root", None)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let reached_start = timeline.paginate_backwards(50).await.unwrap();
+    let elapsed = started.elapsed();
+    assert!(reached_start);
+    assert_eq!(relations.load(Ordering::SeqCst), 1);
+    // Nothing from sync can supply a thread's token, so the first page must
+    // not wait for one.
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "first thread page took {elapsed:?}"
+    );
+    let bodies: Vec<String> = timeline
+        .items()
+        .await
+        .iter()
+        .filter_map(|item| item.as_event())
+        .filter_map(|event| event.content().as_message().map(|m| m.body().to_owned()))
+        .collect();
+    assert_eq!(bodies, ["Root", "Reply 1", "Reply 2", "Reply 3"]);
 }

@@ -143,9 +143,14 @@ impl PaginatedCache for ThreadEventCacheWrapper {
                 }
 
                 // Otherwise, start back-pagination from the end of the thread.
+                //
+                // Bloat: start at once. Sync gives a thread a pagination token only
+                // with new events in that thread, which arrive with their own gap. A
+                // thread without one would otherwise wait the full timeout for a token
+                // that never comes before `/relations` starts from its latest event.
                 return Ok(LoadMoreEventsBackwardsOutcome::Gap {
                     prev_token: None,
-                    waited_for_initial_prev_token: state.waited_for_initial_prev_token(),
+                    waited_for_initial_prev_token: true,
                 });
             }
 

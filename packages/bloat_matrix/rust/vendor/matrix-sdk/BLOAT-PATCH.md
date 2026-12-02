@@ -154,3 +154,14 @@ thread receipts. With the SQLite store, the signed-in user's own unthreaded
 reply or root at or before the receipt in stored room order, for each thread
 in the sync update or with unread messages, and adds a thread receipt on that
 event. A room-wide read therefore clears the thread replies it covers.
+
+A thread's first back-pagination no longer waits for a sync pagination token.
+The shared pagination waits up to three seconds for one when a cache has none,
+which suits the room cache: its first sync brings one. Sync gives a thread a
+token only together with new events in that thread, and those events arrive
+with their own gap, so a thread without one waited the full timeout before
+`/relations` started from its latest event. Opening any thread without
+replies in the current sync therefore took over three seconds. The thread
+cache now reports that it has waited when it starts from the end of the
+thread. A Bloat regression opens such a thread through the SDK and requires
+its first page, including the root, without waiting.
