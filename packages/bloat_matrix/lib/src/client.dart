@@ -163,6 +163,11 @@ class ChatSession extends NativeHandle {
         readThreadNameState,
       );
 
+  /// Keeps up to [rooms] live room timelines ready, so returning to one shows
+  /// its history at once. Between 1 and 64.
+  Future<void> setWarmRooms(int rooms) =>
+      _call(224, WireWriter()..u32(rooms), (_) {});
+
   Future<void> setThreadName(String roomId, String rootEventId, String name) =>
       _call(
         174,

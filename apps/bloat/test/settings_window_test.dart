@@ -13,6 +13,7 @@ import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/conversation_cache.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/preview_backend.dart';
+import 'package:bloat/core/warm_rooms_backend.dart';
 import 'package:bloat/features/account/account_panel.dart';
 import 'package:bloat/platform/app_preferences.dart';
 import 'package:bloat/platform/quit_presentation.dart';
@@ -23,10 +24,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/fake_app_windows.dart';
 import 'support/generic_platform.dart';
 
-class _Account extends PreviewBackend implements AccountBackend {
+class _Account extends PreviewBackend
+    implements AccountBackend, WarmRoomsBackend {
   _Account(this.userId);
   @override
   final String userId;
+  final warmRooms = <int>[];
+  @override
+  Future<void> setWarmRooms(int rooms) async => warmRooms.add(rooms);
   @override
   final ValueNotifier<String?> accountWarning = ValueNotifier<String?>(null);
   Future<SecurityInfo>? nextSecurity;
@@ -257,7 +262,10 @@ void main() {
     'memory pressure releases cached chats and Settings can disable caching',
     (tester) async {
       final preferences = _Preferences();
-      await _show(tester, [_Account('@alex:test')], preferences: preferences);
+      final account = _Account('@alex:test');
+      await _show(tester, [account], preferences: preferences);
+      // The default 1 GiB keeps ten rooms' live history loaded.
+      expect(account.warmRooms.last, 10);
       final chat = _shell(tester).controller;
       final first = chat.selection.value!;
       final next = chat.rooms.value.firstWhere(
@@ -287,9 +295,57 @@ void main() {
         ConversationCacheLimit.off,
       );
       expect(chat.conversationCache.estimatedBytes, 0);
+      // Without copies, each account still keeps three live rooms.
+      expect(account.warmRooms.last, 3);
       await chat.selectRoom(next);
       await tester.pumpAndSettle();
       expect(chat.conversationCache.estimatedBytes, 0);
+    },
+  );
+
+  genericTestWidgets(
+    'accounts share the live rooms the memory setting keeps, which it explains',
+    (tester) async {
+      final preferences = _Preferences();
+      final alex = _Account('@alex:test'), sam = _Account('@sam:test');
+      await _show(tester, [alex, sam], preferences: preferences);
+      expect(alex.warmRooms.last, 5);
+      expect(sam.warmRooms.last, 5);
+      expect(await _nativeSettings(tester), isTrue);
+      await tester.tap(_insideSettings(find.text('Appearance')));
+      await tester.pumpAndSettle();
+      final help = tester.widget<GlassTooltip>(
+        _insideSettings(find.byKey(const ValueKey('conversation-cache-help'))),
+      );
+      expect(help.message, conversationCacheHelp);
+      expect(help.message, contains('not memory set aside'));
+      expect(help.message, contains('Images and files are cached on disk'));
+      expect(
+        _insideSettings(
+          find.text('Your 10 most recent rooms stay fully loaded.'),
+        ),
+        findsOneWidget,
+      );
+      final limit = _insideSettings(find.text('1 GiB'));
+      await tester.ensureVisible(limit);
+      await tester.tap(limit);
+      await tester.pumpAndSettle();
+      expect(find.text('3 GiB'), findsOneWidget);
+      await tester.tap(find.text('5 GiB').last);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        preferences.saved!.appearance.conversationCacheLimit,
+        ConversationCacheLimit.gib5,
+      );
+      expect(alex.warmRooms.last, 25);
+      expect(sam.warmRooms.last, 25);
+      expect(
+        _insideSettings(
+          find.text('Your 50 most recent rooms stay fully loaded.'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 

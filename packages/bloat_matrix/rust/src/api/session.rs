@@ -24,7 +24,7 @@ use zeroize::Zeroizing;
 use super::client_setup::{build_client, validate_restore_account, validate_restore_store};
 use super::presentation::map_window_for_user;
 use super::runtime_value::RuntimeValue;
-use super::timeline_cache::TimelineCache;
+use super::timeline_cache::{MAX_LIVE_CAPACITY, TimelineCache};
 use super::types::*;
 use crate::ffi::StreamSink;
 
@@ -660,6 +660,22 @@ impl ChatSession {
                 true,
             )
         })
+    }
+
+    /// Keeps up to `rooms` live room timelines ready, most recently used
+    /// first, so returning to one shows the history already paged in at once.
+    /// Each keeps its room's SDK event cache subscribed, so that history also
+    /// stays in memory rather than being trimmed to the latest events.
+    pub async fn set_warm_rooms(&self, rooms: u32) -> Result<(), CoreError> {
+        self.ensure_open()?;
+        let rooms = usize::try_from(rooms).unwrap_or(usize::MAX);
+        if !(1..=MAX_LIVE_CAPACITY).contains(&rooms) {
+            return Err(CoreError::invalid(
+                "Keep between 1 and 64 conversations ready.",
+            ));
+        }
+        self.recent_timelines.lock().await.set_live_capacity(rooms);
+        Ok(())
     }
 
     pub async fn send_text(&self, room_id: String, body: String) -> Result<(), CoreError> {

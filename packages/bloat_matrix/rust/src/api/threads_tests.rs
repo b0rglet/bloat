@@ -863,3 +863,17 @@ async fn a_thread_without_synced_replies_loads_its_first_page_at_once() {
         .collect();
     assert_eq!(bodies, ["Root", "Reply 1", "Reply 2", "Reply 3"]);
 }
+
+#[tokio::test]
+async fn the_warm_room_count_is_bounded_and_applies_to_live_rooms() {
+    let fixture = Fixture::new(vec![]);
+    let session = fixture.session().await;
+    for rooms in [0, 65] {
+        let error = session.set_warm_rooms(rooms).await.unwrap_err();
+        assert_eq!(error.kind, CoreErrorKind::InvalidInput);
+        assert!(!error.retryable);
+    }
+    assert_eq!(session.recent_timelines.lock().await.live_capacity(), 3);
+    session.set_warm_rooms(20).await.unwrap();
+    assert_eq!(session.recent_timelines.lock().await.live_capacity(), 20);
+}

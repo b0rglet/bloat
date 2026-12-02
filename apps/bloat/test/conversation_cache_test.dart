@@ -98,6 +98,32 @@ void main() {
     cache.dispose();
   });
 
+  test('each limit keeps live rooms for its size, shared by accounts', () {
+    expect(
+      {
+        for (final limit in ConversationCacheLimit.values)
+          limit.label: limit.warmRooms,
+      },
+      {
+        'Off': 3,
+        '64 MiB': 3,
+        '256 MiB': 3,
+        '512 MiB': 5,
+        '1 GiB': 10,
+        '2 GiB': 20,
+        '3 GiB': 30,
+        '5 GiB': 50,
+      },
+    );
+    expect(ConversationCacheLimit.gib1.warmRoomsPerAccount(1), 10);
+    expect(ConversationCacheLimit.gib1.warmRoomsPerAccount(2), 5);
+    // Each account keeps three, even when that exceeds an even share.
+    expect(ConversationCacheLimit.gib1.warmRoomsPerAccount(4), 3);
+    expect(ConversationCacheLimit.off.warmRoomsPerAccount(2), 3);
+    expect(ConversationCacheLimit.gib5.warmRoomsPerAccount(3), 16);
+    expect(ConversationCacheLimit.gib5.warmRoomsPerAccount(0), 50);
+  });
+
   test('legacy preferences use 1 GiB and every cache setting round trips', () {
     expect(
       AppearancePreferences.fromJson({}).conversationCacheLimit,

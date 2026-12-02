@@ -1,5 +1,6 @@
 import 'account_navigation_scope.dart';
 import '../core/conversation_cache.dart';
+import '../core/warm_rooms_backend.dart';
 import '../core/appearance.dart';
 import '../core/experimental_preferences.dart';
 import 'glass_widgets.dart';
@@ -892,6 +893,20 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Keeps as many rooms' live history loaded as the memory setting allows,
+  /// shared by the signed-in accounts.
+  void _applyWarmRooms() {
+    final rooms = _appearance.conversationCacheLimit.warmRoomsPerAccount(
+      _accounts.length,
+    );
+    for (final account in _accounts.values) {
+      if (account.controller.backend case final WarmRoomsBackend backend) {
+        // A closing account cannot keep rooms loaded anyway.
+        unawaited(backend.setWarmRooms(rooms).catchError((Object _) {}));
+      }
+    }
+  }
+
   void _syncViews({String? select}) {
     _updatingAccounts = true;
     final ids = {..._savedAccounts.keys, ..._accounts.keys};
@@ -917,6 +932,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _lastNavigation = _navigationState;
     _updatingAccounts = false;
     _activate(_navigation.activeAccountId);
+    _applyWarmRooms();
     if (_notificationRouterAccountIds.isNotEmpty && !_exitPending) {
       unawaited(
         _notificationRouter
@@ -1506,6 +1522,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     if (_exitPending || _appearanceUnavailable != null) return;
     _conversationCache.maxBytes = value.conversationCacheLimit.bytes;
     setState(() => _appearance = value);
+    _applyWarmRooms();
     _settingsAppearance.value = value;
     _preferences = (_preferences ?? const AppPreferences()).copyWith(
       appearance: value,

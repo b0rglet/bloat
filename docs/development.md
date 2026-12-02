@@ -1556,10 +1556,15 @@ scroll-driven prefetch page past a bounded number of pages that add no visible
 message, such as memberships or reactions folded into shown messages, before
 leaving Load history to the reader.
 
-Settings → Appearance → Memory sets the shared conversation cache budget. The
-default is 1 GiB of estimated retained message data across accounts. The cache
-grows on demand, evicts the least recently viewed windows first, and releases
-snapshots on memory pressure. Setting the limit to Off clears it immediately.
+Settings → Appearance → Memory sets the shared conversation cache budget, from
+Off to 5 GiB. The default is 1 GiB of estimated retained message data across
+accounts. The cache grows on demand, evicts the least recently viewed windows
+first, and releases snapshots on memory pressure. Setting the limit to Off
+clears it immediately. The same setting decides how many rooms keep their live
+SDK timeline loaded: one per 100 MiB, at most 50, split across signed-in
+accounts with at least three each. A retained timeline returns at once with its
+paged-in history; a room with 500 encrypted messages measured a few MiB. The
+setting's tooltip explains both to the reader.
 Each signed-in session has its own keys, and room removal and account teardown
 discard their entries. Decoded media and the SDK’s disk store are separate.
 

@@ -391,8 +391,11 @@ class _AppearanceContentState extends State<AppearanceContent> {
         ),
         BloatSettingsGroup(
           title: 'Memory',
-          footer: const Text(
-            'Recently viewed chats and threads share this memory across accounts. Older windows are released as the cache fills.',
+          footer: Text(
+            isMobilePlatform(GlassTheme.platformOf(context))
+                ? '${_cacheSummary(_preferences.conversationCacheLimit)} '
+                      '$conversationCacheHelp'
+                : 'Recently viewed chats and threads share this memory across accounts. Older windows are released as the cache fills.',
           ),
           children: [
             if (isMobilePlatform(GlassTheme.platformOf(context)))
@@ -410,23 +413,41 @@ class _AppearanceContentState extends State<AppearanceContent> {
             else
               BloatSettingsRow(
                 label: 'Conversation cache limit',
-                control: BloatMenuButton<ConversationCacheLimit>(
-                  tooltip: 'Conversation cache limit',
-                  onSelected: (limit) => _change(
-                    _preferences.copyWith(conversationCacheLimit: limit),
-                  ),
-                  itemBuilder: (_) => [
-                    for (final limit in ConversationCacheLimit.values)
-                      BloatMenuItem(value: limit, child: Text(limit.label)),
+                subtitle: Text(
+                  _cacheSummary(_preferences.conversationCacheLimit),
+                ),
+                control: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GlassTooltip(
+                      key: const ValueKey('conversation-cache-help'),
+                      message: conversationCacheHelp,
+                      child: Icon(
+                        CupertinoIcons.info_circle,
+                        size: 15,
+                        color: BloatTheme.of(context).colors.secondaryText,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    BloatMenuButton<ConversationCacheLimit>(
+                      tooltip: 'Conversation cache limit',
+                      onSelected: (limit) => _change(
+                        _preferences.copyWith(conversationCacheLimit: limit),
+                      ),
+                      itemBuilder: (_) => [
+                        for (final limit in ConversationCacheLimit.values)
+                          BloatMenuItem(value: limit, child: Text(limit.label)),
+                      ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_preferences.conversationCacheLimit.label),
+                          const SizedBox(width: 8),
+                          const Icon(CupertinoIcons.chevron_down, size: 12),
+                        ],
+                      ),
+                    ),
                   ],
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_preferences.conversationCacheLimit.label),
-                      const SizedBox(width: 8),
-                      const Icon(CupertinoIcons.chevron_down, size: 12),
-                    ],
-                  ),
                 ),
               ),
           ],
@@ -533,3 +554,19 @@ class _ThemeChoice extends StatelessWidget {
     );
   }
 }
+
+/// What the conversation cache limit keeps and what its amount means.
+const conversationCacheHelp =
+    'Recently viewed conversations stay in memory, so they show at once when '
+    'you return. The most recent rooms keep their full live history, about '
+    'one room for every 100 MiB and at least 3 per account; a room with 500 '
+    'messages takes a few MiB. The rest of the limit holds copies of other '
+    'recent chats and threads, shown while their history reloads. Images and '
+    'files are cached on disk instead.\n\n'
+    'The amount is a ceiling, not memory set aside: it is used only as you '
+    'open conversations, and the least recently viewed are released first. '
+    'Off keeps no copies, and 3 rooms per account stay loaded.';
+
+String _cacheSummary(ConversationCacheLimit limit) =>
+    'Your ${limit.warmRooms} most recent rooms stay fully loaded'
+    '${limit == ConversationCacheLimit.off ? '; no copies of others are kept.' : '.'}';

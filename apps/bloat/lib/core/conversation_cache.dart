@@ -2,18 +2,36 @@ import 'package:flutter/foundation.dart';
 
 import 'models.dart';
 
+/// Memory for keeping recently viewed conversations ready.
 enum ConversationCacheLimit {
   off(0, 'Off'),
   mib64(64, '64 MiB'),
   mib256(256, '256 MiB'),
   mib512(512, '512 MiB'),
   gib1(1024, '1 GiB'),
-  gib2(2048, '2 GiB');
+  gib2(2048, '2 GiB'),
+  gib3(3072, '3 GiB'),
+  gib5(5120, '5 GiB');
 
   const ConversationCacheLimit(this.mebibytes, this.label);
   final int mebibytes;
   final String label;
+
+  /// The limit on message snapshots.
   int get bytes => mebibytes * 1024 * 1024;
+
+  /// Rooms whose live history stays loaded, shared by signed-in accounts: one
+  /// for every 100 MiB, and never fewer than [minimumWarmRooms] per account.
+  /// A live room with 500 encrypted messages measured a few MiB.
+  int get warmRooms => (mebibytes ~/ 100).clamp(minimumWarmRooms, 50);
+
+  /// Live rooms each account keeps however small the limit.
+  static const minimumWarmRooms = 3;
+
+  /// Live rooms for each of [accounts] signed-in accounts.
+  int warmRoomsPerAccount(int accounts) => accounts <= 0
+      ? warmRooms
+      : (warmRooms ~/ accounts).clamp(minimumWarmRooms, warmRooms);
 }
 
 typedef _Key = ({Object account, String room, String? thread});

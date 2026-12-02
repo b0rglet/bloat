@@ -8,6 +8,8 @@ use tokio_util::sync::CancellationToken;
 use super::types::{CoreError, CoreErrorKind};
 
 const LIVE_CAPACITY: usize = 3;
+/// The most live room timelines a session may keep ready.
+pub(super) const MAX_LIVE_CAPACITY: usize = 64;
 const CONTEXT_CAPACITY: usize = 1;
 
 struct Entry<T> {
@@ -84,12 +86,24 @@ impl<T: Clone> TimelineCache<T> {
     }
 
     #[cfg(test)]
+    pub(super) fn live_capacity(&self) -> usize {
+        self.live_capacity
+    }
+
+    #[cfg(test)]
     pub(super) fn with_live_capacity(live_capacity: usize) -> Self {
         assert!(live_capacity > 0);
         Self {
             live_capacity,
             ..Self::default()
         }
+    }
+
+    /// Keeps up to `live_capacity` live room timelines, releasing the least
+    /// recently used ones beyond it.
+    pub(super) fn set_live_capacity(&mut self, live_capacity: usize) {
+        self.live_capacity = live_capacity.clamp(1, MAX_LIVE_CAPACITY);
+        self.trim(false);
     }
 
     pub(super) fn get(&mut self, room: &str, event: Option<&str>) -> Option<T> {
@@ -125,7 +139,7 @@ impl<T: Clone> TimelineCache<T> {
         } else {
             self.live_capacity
         };
-        if self
+        while self
             .entries
             .iter()
             .filter(|entry| entry.event.is_some() == context)
@@ -240,6 +254,35 @@ mod tests {
             .await
             .expect("cache worker did not stop")
             .unwrap();
+    }
+
+    #[test]
+    fn live_capacity_can_grow_and_shrinking_releases_the_oldest_rooms() {
+        let mut cache = TimelineCache::default();
+        cache.set_live_capacity(5);
+        let rooms: Vec<_> = (0..5).map(|_| Arc::new(())).collect();
+        for (index, room) in rooms.iter().enumerate() {
+            cache.insert(&format!("room{index}"), None, room.clone());
+        }
+        cache.insert("context", Some("$event"), Arc::new(()));
+        for index in 0..5 {
+            assert!(cache.get(&format!("room{index}"), None).is_some());
+        }
+        // Shrinking releases the least recently used rooms at once, not one
+        // per later insert, and never an event context.
+        cache.set_live_capacity(2);
+        assert_eq!(Arc::strong_count(&rooms[0]), 1);
+        assert_eq!(Arc::strong_count(&rooms[2]), 1);
+        assert!(cache.get("room2", None).is_none());
+        assert!(cache.get("room3", None).is_some());
+        assert!(cache.get("room4", None).is_some());
+        assert!(cache.get("context", Some("$event")).is_some());
+        // The bounds are kept.
+        cache.set_live_capacity(0);
+        assert!(cache.get("room3", None).is_none());
+        assert!(cache.get("room4", None).is_some());
+        cache.set_live_capacity(usize::MAX);
+        assert_eq!(cache.live_capacity, MAX_LIVE_CAPACITY);
     }
 
     #[test]

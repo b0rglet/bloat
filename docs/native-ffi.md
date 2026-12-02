@@ -243,9 +243,14 @@ never disables the SDK send queue. Reply ownership and four-buffer stream flow
 control are unchanged. A released view slot cannot be decremented twice.
 
 Closing a timeline subscription stops delivery to Flutter. Each presentation
-owner keeps a small LRU of three live SDK timelines and one event context, so
+owner keeps a small LRU of live SDK timelines and one event context, so
 revisiting a room preserves its loaded history without reconstructing/decrypting
-its SDK items.
+its SDK items. An account keeps three live timelines unless the application sets
+between 1 and 64 with `set_warm_rooms`; lowering the count releases the least
+recently used rooms at once. Bloat derives the count from its conversation
+memory setting and splits it across signed-in accounts. A retained timeline
+also keeps its room's SDK event cache subscribed, so that history is not
+trimmed to the latest events while the room is closed.
 These SDK timelines continue processing sync, edits and late decryption while
 inactive; no second plaintext cache or Matrix state owner is added in Flutter.
 The two cache classes have independent eviction limits. Shutdown releases the
@@ -253,7 +258,7 @@ cached owners, and finalizer-driven drops move them onto the owning runtime.
 The 500-row wire limit bounds the active presentation, not the SDK's entire
 event cache or every retained SDK timeline's item count.
 
-Unfinished live-room loads share those same three slots with completed
+Unfinished live-room loads share those same slots with completed
 timelines. The cache owns each initial SDK build, so cancelling its screen
 subscription can leave it finishing for a quick return. Requests for the same
 room share that build. Recency follows valid selections; a late completion

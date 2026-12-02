@@ -20,6 +20,7 @@ import 'account_backend.dart';
 import 'account_lifecycle.dart';
 import 'chat_backend.dart';
 import 'thread_backend.dart';
+import 'warm_rooms_backend.dart';
 import 'thread_names.dart';
 import 'event_navigation_backend.dart';
 import 'models.dart';
@@ -72,6 +73,7 @@ class NativeBackend
         ThreadNamesBackend,
         ThreadOverviewBackend,
         ConcurrentTimelineBackend,
+        WarmRoomsBackend,
         ThreadMediaBackend,
         MediaHistoryBackend,
         IncomingVerificationBackend,
@@ -125,6 +127,16 @@ class NativeBackend
   }) => coreCall(
     () => _session.updateThreadNameSend(roomId, rootEventId, retry: retry),
   );
+
+  int? _warmRooms;
+
+  @override
+  Future<void> setWarmRooms(int rooms) async {
+    // A thread pane's view keeps its own small cache.
+    if (_timelineOnly || rooms == _warmRooms) return;
+    await coreCall(() => _session.setWarmRooms(rooms));
+    _warmRooms = rooms;
+  }
 
   @override
   Future<ChatBackend> createTimelineView() => coreCall(
