@@ -367,7 +367,9 @@ func svgDocument(_ palette: Palette?, pieces which: [String], size: Int = 1024) 
 
 /// Icon Composer document: the system supplies the shape, the glass and the
 /// tinted and clear appearances, and derives the flat icons for releases before
-/// 26 from it; Bloat supplies the light and dark colours.
+/// 26 from it; Bloat supplies the light and dark colours. The layers are opaque,
+/// like Apple's icons: translucent glass washes each piece into a gradient whose
+/// edges fade into the plate, which reads as blur at Quick Look sizes.
 func iconComposerJSON() -> Data {
   func fills(_ l: Colour, _ d: Colour) -> [[String: Any]] {
     [["value": ["solid": l.iconComposer]],
@@ -381,7 +383,7 @@ func iconComposerJSON() -> Data {
     "groups": [[
       "layers": [layer("right", light.ink, dark.ink), layer("left", light.accent, dark.accent)],
       "shadow": ["kind": "neutral", "opacity": 0.5],
-      "translucency": ["enabled": true, "value": 0.5],
+      "translucency": ["enabled": false, "value": 0.5],
     ]],
     "supported-platforms": ["squares": "shared"],
   ]

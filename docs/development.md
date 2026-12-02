@@ -600,7 +600,8 @@ on macOS and commit every output; the script is deterministic.
 on light and dark backgrounds.
 
 - macOS and iOS: Xcode 26 and later build the icon from `AppIcon.icon` in
-  each runner, an Icon Composer document with two glass layers. It uses the
+  each runner, an Icon Composer document with two opaque glass layers, which
+  keep the system's rim and shadow without blurring their edges. It uses the
   light colours by default and the dark colours in dark mode; the system adds
   the tinted and clear appearances and Xcode derives the flat icons for
   releases before 26 from it. Icon Composer's `ictool`, inside Xcode, renders
