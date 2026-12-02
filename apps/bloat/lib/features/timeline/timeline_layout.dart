@@ -16,6 +16,10 @@ class TimelineLayout extends ChangeNotifier {
   static const separatorWidth = 14.0;
   static const messageRightPadding = 24.0;
   static const readerGap = 2.0;
+
+  /// The row actions button at the right of every message. The body keeps it
+  /// clear, and read receipts sit just to its left.
+  static const actionButtonWidth = 20.0;
   static const readerAvatarSize = 16.0;
   static const minMessageWidth = 160.0;
 
@@ -77,6 +81,9 @@ class TimestampLayout {
   final bool stacked, aboveMessage;
   final bool senderAboveBody;
   final TextStyle style;
+
+  /// Narrow layouts show one receipt avatar per message.
+  bool get compactReaders => aboveMessage || stacked;
 
   factory TimestampLayout.forViewport(
     BuildContext context,

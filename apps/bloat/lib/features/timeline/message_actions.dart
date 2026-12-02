@@ -19,6 +19,7 @@ import 'mobile_message_menu.dart';
 import 'mobile_message_selection.dart';
 import 'message_action_icons.dart';
 import 'reaction_picker.dart';
+import 'timeline_layout.dart';
 import '../../platform/mobile_platform.dart';
 
 /// Context actions stay outside the IRC columns. The button occupies the
@@ -32,12 +33,21 @@ class MessageActions extends StatefulWidget {
     required this.roomId,
     required this.message,
     this.draftKey,
+    this.receiptsInset = 0,
     required this.child,
   });
   final ChatController controller;
   final String roomId;
   final String? draftKey;
   final ChatMessage message;
+
+  /// How far the row's read receipts reach from its right edge, from
+  /// `MessageReaders.inset`. Hover buttons float at the top right; on a
+  /// one-line row they would cover the receipts and hide them from the very
+  /// pointer that reveals them. On a row with receipts that offers hover
+  /// buttons, the whole toolbar sits left of the receipts. The actions button
+  /// alone has its own gutter beside them.
+  final double receiptsInset;
   final Widget child;
   @override
   State<MessageActions> createState() => _MessageActionsState();
@@ -500,7 +510,7 @@ class _MessageActionsState extends State<MessageActions> {
               widget.child,
             Positioned(
               top: 0,
-              right: 0,
+              right: _clearsReceipts(context) ? widget.receiptsInset : 0,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -514,6 +524,14 @@ class _MessageActionsState extends State<MessageActions> {
       ),
     );
   }
+
+  /// Whether the toolbar keeps left of the row's read receipts: it does when
+  /// this message offers hover buttons, whether or not they are showing, so
+  /// the toolbar never moves while it or its menu is open.
+  bool _clearsReceipts(BuildContext context) =>
+      widget.receiptsInset > 0 &&
+      MessageHoverAction.supportedOn(defaultTargetPlatform) &&
+      BloatTheme.of(context).preferences.hoverActions.any(_offers);
 
   /// Pointer-only icon buttons; keyboard users reach every action through the
   /// row's single focus stop and its menu.
@@ -637,7 +655,7 @@ class _MessageActionsState extends State<MessageActions> {
               },
               child: SizedBox(
                 key: _buttonKey,
-                width: 20,
+                width: TimelineLayout.actionButtonWidth,
                 height: 23,
                 child: visible
                     ? DecoratedBox(

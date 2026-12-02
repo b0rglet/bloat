@@ -100,6 +100,15 @@ class MessageReaders extends StatelessWidget {
   final ChatController? controller;
   final bool compact;
 
+  /// How far a row's receipts reach from its right edge, past the actions
+  /// button, or zero without receipts. Controls floating over the row stay
+  /// left of it so the receipts remain visible and clickable.
+  static double inset(int count, bool compact) => count == 0
+      ? 0
+      : TimelineLayout.actionButtonWidth +
+            TimelineLayout.readerGap +
+            width(count, compact);
+
   static int visible(int count, bool compact) =>
       count.clamp(0, compact ? 1 : 3);
   static double width(int count, bool compact) {

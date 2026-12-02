@@ -677,6 +677,10 @@ class _ConversationViewState extends State<ConversationView> {
                                     roomId: room.id,
                                     draftKey: state.draftKey,
                                     message: message,
+                                    receiptsInset: MessageReaders.inset(
+                                      message.readers.length,
+                                      timestamps.compactReaders,
+                                    ),
                                     child: MessageRow(
                                       roomId: room.id,
                                       members: members,

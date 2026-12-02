@@ -12,6 +12,7 @@ import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/composer/message_composer.dart';
 import 'package:bloat/features/timeline/irc_message_row.dart';
+import 'package:bloat/features/timeline/member_avatars.dart';
 import 'package:bloat/features/timeline/message_actions.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
@@ -42,12 +43,20 @@ void main() {
             children: [
               Expanded(
                 child: BloatSelectionArea(
-                  child: Align(
+                  // Like the timeline's list, give the row the full width
+                  // and only the height it needs.
+                  child: UnconstrainedBox(
+                    constrainedAxis: Axis.horizontal,
                     alignment: Alignment.topLeft,
                     child: MessageActions(
                       controller: controller,
                       roomId: firstRoom.id,
                       message: message,
+                      // As the conversation view does; this width is not compact.
+                      receiptsInset: MessageReaders.inset(
+                        message.readers.length,
+                        false,
+                      ),
                       child: MessageRow(
                         message: message,
                         usernameColumnWidth: 120,
@@ -526,6 +535,8 @@ void main() {
         final more = tester.getRect(findGlassTooltip('Message actions'));
         expect(tester.getRect(bar).right, more.left);
         expect(tester.getRect(bar).top, more.top);
+        // Without read receipts the actions keep to the row's right edge.
+        expect(more.right, tester.getRect(find.byType(MessageActions)).right);
         for (final a in shown) {
           expect(findGlassTooltip(a.label), findsOneWidget);
         }
@@ -536,6 +547,65 @@ void main() {
         await tester.pump();
         expect(bar, findsNothing);
         expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    // A one-line message with someone's read receipt on it.
+    ChatMessage read() {
+      final plain = actionMessage('read');
+      return ChatMessage(
+        id: plain.id,
+        eventId: plain.eventId,
+        senderId: plain.senderId,
+        senderName: plain.senderName,
+        body: plain.body,
+        timestamp: plain.timestamp,
+        isOwn: true,
+        canReply: true,
+        canEdit: true,
+        canRedact: true,
+        canReact: true,
+        readers: [(userId: '@peer:test', timestamp: DateTime(2026))],
+      );
+    }
+
+    final receipts = find.byKey(const ValueKey(r'read-receipts-$event-read'));
+
+    genericTestWidgets(
+      'stay left of read receipts, which the pointer can still reach',
+      (tester) async {
+        await showMessage(tester, read(), hoverActions: everyAction);
+        final mouse = await hover(tester, 'read');
+        final readers = tester.getRect(receipts);
+        final more = tester.getRect(findGlassTooltip('Message actions'));
+        // One line: the actions and the receipts share its height.
+        expect(more.top, lessThan(readers.bottom));
+        expect(readers.top, lessThan(more.bottom));
+        // The toolbar stays whole and ends just left of the receipts.
+        expect(tester.getRect(bar).right, more.left);
+        expect(more.right, lessThanOrEqualTo(readers.left));
+        expect(tester.getRect(bar).overlaps(readers), isFalse);
+        // Moving onto the receipts keeps the row hovered; they stay on top.
+        await mouse.moveTo(readers.center);
+        await tester.pump();
+        expect(bar, findsOneWidget);
+        expect(receipts.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    genericTestWidgets(
+      'without hover buttons, the actions button keeps its gutter beside receipts',
+      (tester) async {
+        await showMessage(tester, read());
+        await hover(tester, 'read');
+        expect(bar, findsNothing);
+        final more = tester.getRect(findGlassTooltip('Message actions'));
+        expect(more.right, tester.getRect(find.byType(MessageActions)).right);
+        expect(more.overlaps(tester.getRect(receipts)), isFalse);
+        expect(receipts.hitTestable(), findsOneWidget);
       },
       variant: TargetPlatformVariant.desktop(),
     );

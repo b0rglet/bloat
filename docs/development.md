@@ -581,6 +581,10 @@ actions button while the pointer is over a message, in that order, and only
 where the message's menu offers the same action. React opens the menu's
 reaction row. The buttons are pointer-only: each row keeps a single keyboard
 focus stop, and its menu still holds every action. iOS has no hover actions.
+On a message with read receipts, the buttons and the actions button sit just
+left of the receipts, so the pointer that reveals them can still reach the
+receipts on a one-line message. Without hover buttons, the actions button keeps
+its own place beside the receipts.
 
 The quick reaction row in a message's menu starts with the emoji you most
 recently added as reactions, then fills from 👍 ❤️ 😂 🎉 👀 ✅, up to ten. More

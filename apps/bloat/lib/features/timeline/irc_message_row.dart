@@ -208,8 +208,7 @@ class MessageRow extends StatelessWidget {
         : timestampLayout.stacked
         ? '${bloatDate(message.timestamp)}\n${bloatTime(context, message.timestamp)}'
         : bloatTimestamp(context, message.timestamp);
-    final compactReaders =
-        timestampLayout.aboveMessage || timestampLayout.stacked;
+    final compactReaders = timestampLayout.compactReaders;
     final senderReceipt = message.readers
         .where((reader) => reader.userId == message.senderId)
         .firstOrNull;
@@ -341,7 +340,10 @@ class MessageRow extends StatelessWidget {
                 children: [
                   Padding(
                     padding: EdgeInsets.only(
-                      right: 20 + TimelineLayout.readerGap + readerWidth,
+                      right:
+                          TimelineLayout.actionButtonWidth +
+                          TimelineLayout.readerGap +
+                          readerWidth,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -531,11 +533,13 @@ class MessageRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  // Read position sits at the bottom right of the message.
+                  // Read position sits at the bottom right of the message,
+                  // left of the actions button. Hover actions stay left of it
+                  // (see MessageReaders.inset).
                   if (message.readers.isNotEmpty)
                     Positioned(
                       bottom: 0,
-                      right: 20,
+                      right: TimelineLayout.actionButtonWidth,
                       child: IgnoreBaseline(
                         child: MessageReaders(
                           key: ValueKey('read-receipts-${message.eventId}'),
