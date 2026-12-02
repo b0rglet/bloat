@@ -70,9 +70,60 @@ void main() {
     },
   );
 
+  test('spelling checks, corrects, learns and ignores through macOS', () async {
+    Object? ranges = [0, 3, 9, 13];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'spelling.check' => ranges,
+        'spelling.guesses' => ['test', 'set', 7],
+        _ => null,
+      };
+    });
+    const text = 'Ths is a tset';
+    expect(await desktop.spelling.check(text), const [
+      TextRange(start: 0, end: 3),
+      TextRange(start: 9, end: 13),
+    ]);
+    expect(
+      await desktop.spelling.guesses(text, const TextRange(start: 9, end: 13)),
+      ['test', 'set'],
+    );
+    await desktop.spelling.learn('Bloat');
+    await desktop.spelling.ignore('tset');
+    expect(calls.map((call) => call.method), [
+      'spelling.check',
+      'spelling.guesses',
+      'spelling.learn',
+      'spelling.ignore',
+    ]);
+    expect(calls.map((call) => call.arguments), [
+      {'text': text},
+      {'text': text, 'start': 9, 'end': 13},
+      {'word': 'Bloat'},
+      {'word': 'tset'},
+    ]);
+    // Ranges must be ordered, non-empty, paired whole numbers inside the text.
+    for (final invalid in <Object?>[
+      null,
+      [0],
+      [0, 3, 2, 5],
+      [3, 3],
+      [0, 99],
+      [0, 'x'],
+    ]) {
+      ranges = invalid;
+      await expectLater(
+        desktop.spelling.check(text),
+        throwsA(error(DesktopErrorCode.failed)),
+        reason: '$invalid',
+      );
+    }
+  });
+
   for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
     test(
-      '$platform rejects macOS material and preferences without native calls',
+      '$platform rejects macOS material, preferences and spelling without native calls',
       () async {
         debugDefaultTargetPlatformOverride = platform;
         await expectLater(
@@ -83,6 +134,20 @@ void main() {
           desktop.displayPreferences.read(),
           throwsA(error(DesktopErrorCode.unsupported)),
         );
+        for (final spelling in <Future<Object?> Function()>[
+          () => desktop.spelling.check('Ths'),
+          () => desktop.spelling.guesses(
+            'Ths',
+            const TextRange(start: 0, end: 3),
+          ),
+          () => desktop.spelling.learn('Ths'),
+          () => desktop.spelling.ignore('Ths'),
+        ]) {
+          await expectLater(
+            spelling(),
+            throwsA(error(DesktopErrorCode.unsupported)),
+          );
+        }
         expect(calls, isEmpty);
       },
     );

@@ -1,5 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart' show SpellCheckResults, SuggestionSpan;
 
+import 'system_spelling.dart';
 import 'theme.dart';
 
 import 'package:glass/glass.dart';
@@ -138,8 +141,9 @@ class BloatTextField extends StatefulWidget {
       enableSuggestions,
       chrome;
 
-  /// Underlines misspelled words and offers corrections where the platform
-  /// gives Flutter a spell checker: iOS and Android, not the desktop.
+  /// Underlines misspelled words and offers corrections from the system spell
+  /// checker: through Flutter on iOS and Android, and through the desktop
+  /// services on macOS. Windows and Linux fields are not checked.
   final bool spellCheck;
   final int? minLines, maxLines, maxLength;
   final TextStyle? style, placeholderStyle;
@@ -155,6 +159,53 @@ class BloatTextField extends StatefulWidget {
 class _BloatTextFieldState extends State<BloatTextField> {
   final _localFocus = FocusNode();
   FocusNode get _focus => widget.focusNode ?? _localFocus;
+  // One configuration for the field's life: a new one would check it again.
+  SystemSpellCheckService? _systemSpelling;
+  SpellCheckConfiguration? _systemSpellCheck;
+
+  SpellCheckConfiguration? get _spellCheck {
+    if (!widget.spellCheck) return null;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+      return _systemSpellCheck ??= SpellCheckConfiguration(
+        spellCheckService: _systemSpelling = SystemSpellCheckService(),
+      );
+    }
+    return WidgetsBinding
+            .instance
+            .platformDispatcher
+            .nativeSpellCheckServiceDefined
+        ? const SpellCheckConfiguration()
+        : null;
+  }
+
+  /// After a word is learned or ignored, checks the field again so its
+  /// underline goes.
+  Future<void> _recheckSpelling(EditableTextState field) async {
+    final service = _systemSpelling;
+    final text = field.textEditingValue.text;
+    if (service == null || text.isEmpty) return;
+    final List<SuggestionSpan>? spans;
+    try {
+      spans = await service.fetchSpellCheckSuggestions(
+        const Locale('und'),
+        text,
+      );
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stack, library: 'bloat'),
+      );
+      return;
+    }
+    if (spans == null ||
+        !mounted ||
+        !field.mounted ||
+        field.textEditingValue.text != text) {
+      return;
+    }
+    final results = SpellCheckResults(text, spans);
+    setState(() => field.spellCheckResults = results);
+  }
+
   void _changed() {
     if (mounted) setState(() {});
   }
@@ -185,6 +236,7 @@ class _BloatTextFieldState extends State<BloatTextField> {
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context),
         colors = BloatTheme.of(context).colors;
+    final spellCheck = _spellCheck;
     final input = Semantics(
       label: widget.label,
       child: CupertinoTextField(
@@ -197,14 +249,16 @@ class _BloatTextFieldState extends State<BloatTextField> {
         obscureText: widget.obscureText,
         autocorrect: widget.autocorrect,
         enableSuggestions: widget.enableSuggestions,
-        spellCheckConfiguration:
-            widget.spellCheck &&
-                WidgetsBinding
-                    .instance
-                    .platformDispatcher
-                    .nativeSpellCheckServiceDefined
-            ? const SpellCheckConfiguration()
-            : null,
+        spellCheckConfiguration: spellCheck,
+        contextMenuBuilder:
+            spellCheck?.spellCheckService is SystemSpellCheckService
+            ? (context, field) => spellingContextMenu(
+                context,
+                field,
+                service: _systemSpelling!,
+                onDictionaryChanged: () => _recheckSpelling(field),
+              )
+            : fieldContextMenu,
         minLines: widget.minLines,
         maxLines: widget.maxLines,
         maxLength: widget.maxLength,

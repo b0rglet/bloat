@@ -93,6 +93,8 @@ void main() {
         return nativePaste!();
       }
       if (call.method == 'files.pick') return nativePick!();
+      // The composer is spell checked on macOS; nothing here is misspelled.
+      if (call.method == 'spelling.check') return const <int>[];
       return null;
     });
   });

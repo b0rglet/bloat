@@ -27,6 +27,11 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private weak var contentHost: DesktopContentHost?
   private var windowMaterials: [ObjectIdentifier: DesktopWindowMaterial] = [:]
   private let displayPreferences = DesktopDisplayPreferencesNative()
+  private var spellDocument: DesktopSpelling?
+  private var spelling: DesktopSpelling {
+    if let spellDocument { return spellDocument }
+    let document = DesktopSpelling(); spellDocument = document; return document
+  }
   private var callbacks: [UUID: FlutterResult] = [:]
   private var callbackWindows: [UUID: Int64] = [:]
   private var browser: ASWebAuthenticationSession?
@@ -413,6 +418,21 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     case "files.beginSave": files.beginSave(args, in: targetWindow, result: reply)
     case "files.read", "files.closeRead": files.readChunk(args, close: call.method == "files.closeRead", result: reply)
     case "files.writeSave", "files.commitSave", "files.cancelSave": files.updateSave(call.method, args, in: targetWindow, result: reply)
+    case "spelling.check":
+      guard let text = args["text"] as? String else { reply(error("invalidInput", "Invalid text to check.")); return }
+      spelling.check(text) { reply($0) }
+    case "spelling.guesses":
+      guard let text = args["text"] as? String, let start = args["start"] as? Int, let end = args["end"] as? Int,
+        let guesses = spelling.guesses(text, start: start, end: end) else {
+        reply(error("invalidInput", "Invalid word to correct.")); return
+      }
+      reply(guesses)
+    case "spelling.learn", "spelling.ignore":
+      guard let word = args["word"] as? String, DesktopSpelling.isWord(word) else {
+        reply(error("invalidInput", "Invalid word.")); return
+      }
+      if call.method == "spelling.learn" { spelling.learn(word) } else { spelling.ignore(word) }
+      reply(nil)
     case "authentication.start": authenticate(args, in: targetWindow, reply)
     case "authentication.cancel":
       guard browser == nil || browserWindow === targetWindow else { reply(error("notReady", "Another window owns browser authentication.")); return }
@@ -651,6 +671,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     }
     windowMaterials.removeAll()
     storage.dispose()
+    spellDocument?.close(); spellDocument = nil
     #if DEBUG
     heldResponse = nil; holdNextResponse = false
     #endif

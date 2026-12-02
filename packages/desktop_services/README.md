@@ -141,6 +141,16 @@ material behind the window’s Flutter scene and preserves its controller and
 drop host. Passing `false` restores opaque backing. The app chooses which parts
 of its scene are transparent.
 
+On macOS, `spelling` gives Flutter text the system spell checker, which uses
+the user's spelling languages and dictionary. `check(text)` returns misspelled
+UTF-16 ranges; `NSSpellChecker` checks in the background. `guesses(text, word)`
+returns corrections for one word. Each takes several milliseconds, so ask only
+for a word the user is correcting. `ignore(word)` lasts until the engine's
+services are disposed; `learn(word)` adds it to the user's dictionary, which
+every app shares. Other platforms reject these calls as `unsupported`. The app
+chooses what to check and shows the corrections. Never log the text, ranges or
+guesses: they are message content.
+
 `DesktopMediaPlayer` embeds macOS AVPlayer controls for an allowlisted audio or
 video format. Callers fetch and decrypt attachments themselves, then pass at
 most 16 MiB of bytes; the player receives no network URL and writes no plaintext
@@ -354,7 +364,8 @@ Run `flutter test` in this package and `bash tool/test_desktop_native.sh` from t
 workspace root. Package tests cover error/capability semantics, bounded payloads,
 serialization, callback routing and event subscription cleanup. Swift state tests
 exercise cold binding, explicit logout, stale scopes, delayed configuration,
-read/focus races and bounded queues.
+read/focus races and bounded queues. The spelling test uses the system spell
+checker and only per-document ignores, never the user's dictionary.
 
 Use `bash tool/test_desktop_native.sh --headless` without desktop interaction.
 It runs the Foundation state tests and compiles the AppKit host regression,

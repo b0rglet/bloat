@@ -31,7 +31,7 @@ flowchart TB
 | --- | --- |
 | [`apps/bloat`](../apps/bloat/) | Screens, account lifetimes, navigation, drafts, read/notification policy and app-specific native runners. Start at [`BloatApp`](../apps/bloat/lib/app/bloat_app.dart). |
 | [`packages/bloat_matrix`](../packages/bloat_matrix/README.md) | Public Dart models/API, private FFI, Rust SDK integration and native builds. [`NativeBackend`](../apps/bloat/lib/core/native_backend.dart) adapts it to the app. |
-| [`packages/desktop_services`](../packages/desktop_services/README.md) | OS notifications, windows, files and browser authentication, including secure storage on macOS, Windows and Linux. Account and notification policy stays in Bloat. |
+| [`packages/desktop_services`](../packages/desktop_services/README.md) | OS notifications, windows, files, browser authentication and macOS spelling, including secure storage on macOS, Windows and Linux. Account and notification policy stays in Bloat. |
 | [`packages/duo_ui`](../packages/duo_ui/) | Adaptive iOS layout, safe areas and controls. |
 | [`packages/glass`](../packages/glass/README.md) | Matrix-independent controls, themes and materials, with a standalone showcase. Bloat uses Glass/Cupertino chrome around solid message surfaces. |
 

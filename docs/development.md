@@ -1075,6 +1075,17 @@ and drafts exist only in memory.
   their arguments and descriptions; arrows choose one, and Tab or Enter
   completes it rather than sending, while Escape hides the list. After `/slap`
   or `/dm`, a name typed without an @ suggests room members, never `@room`.
+- On macOS, the system spell checker checks the message field through
+  `desktop_services`, with your spelling languages and dictionary. Misspelled
+  words get a red dotted underline, except Markdown code and the word at the
+  cursor, as in AppKit. Right-click one for up to five corrections, **Ignore
+  Spelling** until Bloat quits, or **Learn Spelling**, which adds it to the
+  macOS dictionary. Corrections are found only for the clicked word, because
+  each takes several milliseconds. iOS and Android use Flutter's platform
+  checker; Windows and Linux fields are not checked yet. Runtime check:
+  `FLUTTER_XCODE_BLOAT_MULTI_WINDOW=NO flutter test integration_test/macos_spelling_test.dart -d macos`
+  passed on macOS 27.2.1 on 2 December 2026 in the sandboxed debug build. It
+  ignores words for that run only and never learns one.
 - `/me` and `/slap` send Matrix actions (`m.emote`). The timeline shows an
   action as IRC does: `*` in the name column and the sender's name starting
   the message, so Alice's `/slap River` reads `* Alice slaps River around a

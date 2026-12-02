@@ -43,6 +43,11 @@ xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_se
   packages/desktop_services/test/native_window_material.swift -o .tools/desktop-services/test-window-material
 .tools/desktop-services/test-window-material
 
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopSpelling.swift \
+  packages/desktop_services/test/native_spelling.swift -o .tools/desktop-services/test-spelling
+# The system spell checker; per-document ignores only, never the user's dictionary.
+.tools/desktop-services/test-spelling
+
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopContentHost.swift \
   packages/desktop_services/test/native_content_host.swift -o .tools/desktop-services/test-content-host
 if [[ "$bloat_native_headless" == --headless ]]; then

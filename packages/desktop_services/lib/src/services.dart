@@ -143,6 +143,7 @@ class DesktopServices {
   DesktopStorage get storage => const DesktopStorage._();
   DesktopDisplayPreferences get displayPreferences =>
       const DesktopDisplayPreferences._();
+  DesktopSpelling get spelling => const DesktopSpelling._();
   Stream<DesktopEvent> get events =>
       !_supported && (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)
       ? const Stream.empty()
@@ -404,6 +405,75 @@ class DesktopDisplayPreferences {
     return DisplayPreferences.decode(
       (await _invoke<Map>('display.preferences'))!,
     );
+  }
+}
+
+/// The macOS system spell checker, for text that Flutter draws itself. Ranges
+/// are UTF-16 offsets into the checked text. It uses the user's spelling
+/// languages and dictionary. Other platforms explicitly reject it.
+class DesktopSpelling {
+  const DesktopSpelling._();
+
+  void _requireMacOS() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+      throw const DesktopException(
+        DesktopErrorCode.unsupported,
+        'The system spell checker is only available on macOS.',
+      );
+    }
+  }
+
+  /// Misspelled words in [text], in order. Checking runs in the background.
+  Future<List<TextRange>> check(String text) async {
+    _requireMacOS();
+    final reply = await _invoke<List>('spelling.check', {'text': text});
+    final offsets = reply?.whereType<int>().toList();
+    if (offsets == null ||
+        offsets.length != reply!.length ||
+        offsets.length.isOdd) {
+      throw const DesktopException(
+        DesktopErrorCode.failed,
+        'The spell checker returned invalid ranges.',
+      );
+    }
+    final ranges = <TextRange>[];
+    for (var i = 0; i < offsets.length; i += 2) {
+      final range = TextRange(start: offsets[i], end: offsets[i + 1]);
+      if (range.start >= range.end ||
+          range.end > text.length ||
+          (ranges.isNotEmpty && range.start < ranges.last.end)) {
+        throw const DesktopException(
+          DesktopErrorCode.failed,
+          'The spell checker returned invalid ranges.',
+        );
+      }
+      ranges.add(range);
+    }
+    return ranges;
+  }
+
+  /// Corrections for the misspelled [word] of [text], best first. They take
+  /// a moment each, so ask only for a word the user is correcting.
+  Future<List<String>> guesses(String text, TextRange word) async {
+    _requireMacOS();
+    final reply = await _invoke<List>('spelling.guesses', {
+      'text': text,
+      'start': word.start,
+      'end': word.end,
+    });
+    return [...?reply?.whereType<String>()];
+  }
+
+  /// Adds [word] to the user's dictionary, which every app shares.
+  Future<void> learn(String word) async {
+    _requireMacOS();
+    await _invoke<void>('spelling.learn', {'word': word});
+  }
+
+  /// Stops reporting [word] until this engine's services are disposed.
+  Future<void> ignore(String word) async {
+    _requireMacOS();
+    await _invoke<void>('spelling.ignore', {'word': word});
   }
 }
 
