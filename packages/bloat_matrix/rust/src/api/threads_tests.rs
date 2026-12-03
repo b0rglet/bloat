@@ -918,3 +918,68 @@ async fn sent_actions_are_projected_as_emotes_and_text_is_not() {
     assert!(row("slaps River around a bit with a large trout").emote);
     assert!(!row("Plain words").emote);
 }
+
+#[tokio::test]
+async fn a_thread_name_never_appears_in_the_conversation_while_or_after_sending() {
+    let mut root = message("$root", "Launch");
+    root["sender"] = json!("@reader:localhost");
+    let sent = std::sync::atomic::AtomicUsize::new(0);
+    let fixture = Fixture::serve(move |target| {
+        if target.contains("/createRoom") {
+            json!({"room_id": ROOM})
+        } else if target.contains("/event/") {
+            root.clone()
+        } else if target.contains("/send/") {
+            json!({"event_id": format!("$sent{}", sent.fetch_add(1, Ordering::SeqCst))})
+        } else {
+            json!({})
+        }
+    });
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let timeline = session.open_timeline(&room, None, None).await.unwrap();
+    session
+        .send_text(ROOM.to_owned(), "Before naming".to_owned())
+        .await
+        .unwrap();
+    session
+        .set_thread_name(
+            ROOM.to_owned(),
+            "$root".to_owned(),
+            "Launch plan".to_owned(),
+        )
+        .await
+        .unwrap();
+    // The send queue's copy of the name has no raw JSON. The SDK drops the
+    // server's copy of a custom event type, so the queue's copy is never
+    // replaced and stays after sending. Check it at every stage.
+    let mut saw_name = false;
+    for _ in 0..200 {
+        let items = timeline.items().await;
+        let name = items.iter().filter_map(|item| item.as_event()).find(|event| {
+            event
+                .content()
+                .as_msglike()
+                .is_some_and(|msg| matches!(&msg.kind, matrix_sdk_ui::timeline::MsgLikeKind::Other(other) if other.event_type().to_string() == super::super::thread_names::TYPE))
+        });
+        saw_name |= name.is_some();
+        let rows = crate::api::presentation::map_window_for_user(
+            items.iter().map(Arc::as_ref),
+            session.client.user_id(),
+        );
+        assert!(
+            rows.iter().all(|row| row.body == "Before naming"),
+            "the conversation shows the name event: {rows:?}"
+        );
+        if name.is_some_and(|event| {
+            matches!(
+                event.send_state(),
+                Some(matrix_sdk_ui::timeline::EventSendState::Sent { .. })
+            )
+        }) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(saw_name, "the name was never queued in the timeline");
+}

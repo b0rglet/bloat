@@ -1569,6 +1569,15 @@ when reopening a thread. The thread directory’s **Sort threads** menu offers
 sort choice. Creation-date ordering includes older server pages and uses the
 original message’s timestamp.
 
+**Settings → Experimental → Thread names** lets the thread’s author, or a
+moderator with enough power, name a thread with the pencil button in the thread
+pane. A name is a `moe.crafty.matrix.thread_name` event related to the thread
+root (MSC4558), sent through the SDK’s queue and encrypted in encrypted rooms.
+Name events never appear as messages in the conversation, including your own.
+The queue’s copy of a name you send has no raw event, and the SDK never
+replaces it: its default filter drops the server’s copy of a custom event
+type. Bloat recognises that copy by its type and hides it.
+
 While the SDK opens a room or thread timeline, the chat can display its last
 message window from RAM. The cached view uses the saved reading position and
 does not issue receipts or message actions. Live SDK snapshots replace it.

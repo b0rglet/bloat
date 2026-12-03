@@ -15,6 +15,7 @@ use matrix_sdk::{
     },
     send_queue::{LocalEcho, LocalEchoContent, RoomSendQueueUpdate, SendHandle},
 };
+use matrix_sdk_ui::timeline::{EventTimelineItem, MsgLikeKind};
 use serde_json::{Value, json};
 
 use super::{session::ChatSession, types::*};
@@ -42,6 +43,19 @@ pub(super) fn is_name_event(event: &Value) -> bool {
     event["type"] == TYPE
         || (event["type"] == "m.room.encrypted"
             && event["content"]["m.relates_to"]["rel_type"] == TYPE)
+}
+
+/// Whether a timeline item is a thread name, which titles its thread and is
+/// never a message in the conversation. The send queue's copy has no raw JSON,
+/// but keeps the event type. It is never replaced, because the SDK's default
+/// filter drops the server's copy of a custom type. A name that cannot be
+/// decrypted shows its relation in the clear.
+pub(super) fn is_name_item(event: &EventTimelineItem) -> bool {
+    event.content().as_msglike().is_some_and(|content| {
+        matches!(&content.kind, MsgLikeKind::Other(other) if other.event_type().to_string() == TYPE)
+    }) || event.latest_json().is_some_and(|raw| {
+        serde_json::from_str::<Value>(raw.json().get()).is_ok_and(|value| is_name_event(&value))
+    })
 }
 
 fn targets(content: &Value, root: &str) -> bool {

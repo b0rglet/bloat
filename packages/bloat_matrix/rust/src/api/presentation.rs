@@ -284,10 +284,7 @@ pub(super) fn map_window_for_user<'a>(
         .rev()
         .filter_map(|item| {
             let event = item.as_event()?;
-            if event.latest_json().is_some_and(|raw| {
-                serde_json::from_str::<serde_json::Value>(raw.json().get())
-                    .is_ok_and(|value| super::thread_names::is_name_event(&value))
-            }) {
+            if super::thread_names::is_name_item(event) {
                 return None;
             }
             message_body(event.content())?;
