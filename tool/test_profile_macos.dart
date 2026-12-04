@@ -151,6 +151,7 @@ Future<void> main(List<String> arguments) async {
     'developer': environment['DEVELOPER_DIR'],
     'arm64': environment['FLUTTER_MACOS_ARM64_ONLY'],
     'native_windows': environment['FLUTTER_XCODE_BLOAT_MULTI_WINDOW'],
+    'hardened_runtime': environment['FLUTTER_XCODE_ENABLE_HARDENED_RUNTIME'],
     'output': environment['BLOAT_PROFILE_OUTPUT'],
   })}\n', mode: FileMode.append);
   if (!locked) exit(97);
@@ -293,6 +294,14 @@ void main() {
         );
         final drive = calls[1];
         expect(drive['native_windows'], 'NO');
+        expect(drive['hardened_runtime'], 'NO');
+        expect(
+          [
+            ...calls.take(1),
+            ...calls.skip(2),
+          ].map((call) => call['hardened_runtime']),
+          everyElement(isNull),
+        );
         expect(drive['arguments'], [
           'drive',
           '-d',

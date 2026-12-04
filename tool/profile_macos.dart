@@ -73,7 +73,13 @@ Future<void> profileMacos() async {
           '--dart-define=BLOAT_PROFILE_IDLE_SECONDS=${configured('BLOAT_PROFILE_IDLE_SECONDS', '30')}',
         ],
         cwd: Directory('${tools.root.path}/apps/bloat'),
-        environment: environment,
+        // Keep the local signing identity but build this fixture without the
+        // hardened runtime: its library validation rejects the separately
+        // signed Flutter framework at launch. The restored builds keep it.
+        environment: {
+          ...environment,
+          'FLUTTER_XCODE_ENABLE_HARDENED_RUNTIME': 'NO',
+        },
       );
     } finally {
       await restoreNormalBuilds(environment, 'profile', tools: tools);

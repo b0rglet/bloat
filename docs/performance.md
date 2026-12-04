@@ -578,8 +578,10 @@ profile per phase.
 The fixture build keeps the stable local signing identity, so the Keychain
 recognises it across rebuilds, and turns off the hardened runtime: the profile
 entitlements do not disable library validation, which otherwise rejects the
-separately signed Flutter framework at launch. A locked screen or a covered
-window throttles frames; latencies from such phases are invalid, though
+separately signed Flutter framework at launch. `tool/profile_macos.sh` builds
+its fixture the same way. Both then rebuild the normal Profile and Debug apps,
+which keep the hardened runtime. A locked screen or a covered window throttles
+frames; latencies from such phases are invalid, though
 per-frame build times still compare. Each phase records the median wait for
 an empty frame before and after it (`frame_wait_ms` in `intervals`); a wait
 well above one display refresh means the window was throttled. A keystroke is

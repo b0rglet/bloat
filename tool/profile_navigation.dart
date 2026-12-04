@@ -22,7 +22,7 @@ Future<void> main() => cli(
     // fixture across rebuilds, but build without the hardened runtime: the
     // profile entitlements do not disable library validation, which then
     // rejects the separately signed Flutter framework at launch. This
-    // applies to this fixture build only.
+    // applies to this fixture build only; the restored builds keep it.
     final environment = profileEnvironment({
       'BLOAT_PROFILE_OUTPUT': output,
       'FLUTTER_XCODE_ENABLE_HARDENED_RUNTIME': 'NO',
@@ -256,6 +256,8 @@ Future<void> main() => cli(
           stdout.writeln('Navigation report: $output/report.json');
         } finally {
           await proxy.close();
+          // The drives replaced the shared Profile product with this fixture.
+          await restoreNormalBuilds(desktopEnvironment(), 'profile');
         }
       });
     }
