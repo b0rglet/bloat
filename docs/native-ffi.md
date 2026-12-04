@@ -410,6 +410,15 @@ original first: body, optional HTML and a u64 time in ms each. Operation 226
 takes a boolean: true keeps what messages show when they are removed, from then
 on; false stops that and erases everything kept.
 
+ABI 44 adds profile time zones (`m.tz`, MSC4175). Operation 227 takes a user ID
+and returns the IANA zone name that user shares, or none when they share none,
+their server keeps no such field, or the value is not a zone name. Operation
+228 takes an optional zone name: a name shares it on this account's profile;
+none removes it. The same ABI sends `/time` through the existing message
+operations: the app resolves the typed time and passes
+`/time YYYY-MM-DDTHH:MM[:SS](Z|±HH:MM)[ | message]`, which the native layer
+sends as readable text and a `<time datetime>` element.
+
 ABI 40 adds operation 223, which takes a room, a read-through event and at
 most 100 event IDs, and returns those that the room's event cache places at
 or before that event, leaving out thread replies by their cleartext

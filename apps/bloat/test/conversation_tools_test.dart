@@ -8,6 +8,7 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/core/room_directory_backend.dart';
 import 'package:bloat/core/room_management_backend.dart';
+import 'package:bloat/core/time_command.dart';
 import 'package:bloat/core/typing_activity.dart';
 import 'package:bloat/features/account/notification_rules.dart';
 import 'package:bloat/features/composer/message_composer.dart';
@@ -613,6 +614,50 @@ void main() {
     },
   );
 
+  genericTestWidgets('/time shows what it sends before sending', (
+    tester,
+  ) async {
+    final (controller, backend) = await showComposer(tester);
+    final input = find.byKey(const ValueKey('message-input'));
+    final preview = find.byKey(const ValueKey('time-preview'));
+    await tester.enterText(input, '/time ');
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: preview,
+        matching: find.textContaining('Write a date and a time'),
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(input, '/time 2026-12-05 16:00 | standup');
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: preview,
+        matching: find.textContaining(
+          RegExp(r'^Sends Sat 2026-12-05 16:00 UTC[+-]\d{2}:\d{2} — standup$'),
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: preview, matching: find.textContaining(' UTC')),
+      findsNWidgets(2),
+    );
+    await tester.enterText(input, '/time 16:00');
+    await tester.pump();
+    expect(
+      find.descendant(of: preview, matching: find.textContaining('Add a date')),
+      findsOneWidget,
+    );
+    await tester.enterText(input, 'at 16:00');
+    await tester.pump();
+    expect(preview, findsNothing);
+    expect(backend.calls.where((call) => call.$1 == 'send'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.dispose);
+  });
+
   genericTestWidgets(
     '/slap suggests members by name and never everyone in the room',
     (tester) async {
@@ -707,6 +752,39 @@ void main() {
     await controller.submitMessage(room, '/slap River Song');
     expect(backend.calls.last, ('send', room, '/slap River Song'));
     expect(controller.draftFor(room), isEmpty);
+    await controller.dispose();
+  });
+
+  test('/time sends the resolved time and clears the draft as typed', () async {
+    final backend = _Backend();
+    final controller = ChatController(backend)..start();
+    await controller.selectRoom(firstRoom);
+    final room = firstRoom.id;
+    const typed = '/time 2026-12-05 16:00 | standup';
+    final expected = resolveTimeCommand(
+      ' 2026-12-05 16:00 | standup',
+      now: DateTime.now(),
+    ).command!;
+    expect(expected.command, startsWith('/time 2026-12-05T16:00'));
+    controller.saveComposerText(room, typed);
+    await controller.submitMessage(room, typed);
+    expect(backend.calls.last, ('send', room, expected.command));
+    expect(controller.draftFor(room), isEmpty);
+    // Nothing that could be read two ways reaches the send queue.
+    final sends = backend.calls.length;
+    for (final input in [
+      '/time 16:00',
+      '/time fri 4pm',
+      '/time',
+      '/time 12pm tomorrow',
+    ]) {
+      await expectLater(
+        controller.submitMessage(room, input),
+        throwsA(isA<ChatFailure>()),
+        reason: input,
+      );
+    }
+    expect(backend.calls, hasLength(sends));
     await controller.dispose();
   });
   genericTestWidgets(

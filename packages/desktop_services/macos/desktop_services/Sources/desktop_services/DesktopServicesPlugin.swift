@@ -433,6 +433,14 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       }
       if call.method == "spelling.learn" { spelling.learn(word) } else { spelling.ignore(word) }
       reply(nil)
+    case "timeZones.current": reply(DesktopTimeZones.current())
+    case "timeZones.offset":
+      guard let zone = args["zone"] as? String, DesktopTimeZones.isZoneName(zone),
+        let millis = args["millis"] as? NSNumber, CFGetTypeID(millis) != CFBooleanGetTypeID(),
+        millis.doubleValue == Double(millis.int64Value) else {
+        reply(error("invalidInput", "Invalid time zone request.")); return
+      }
+      reply(DesktopTimeZones.offset(zone: zone, at: Date(timeIntervalSince1970: Double(millis.int64Value) / 1000)))
     case "authentication.start": authenticate(args, in: targetWindow, reply)
     case "authentication.cancel":
       guard browser == nil || browserWindow === targetWindow else { reply(error("notReady", "Another window owns browser authentication.")); return }

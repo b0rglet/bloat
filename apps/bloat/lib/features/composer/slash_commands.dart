@@ -49,6 +49,11 @@ const _conversationCommands = [
     description: 'Join a room by its address or ID',
   ),
   SlashCommand(
+    'time',
+    argument: '<date and time> [| message]',
+    description: 'Send a time everyone sees in their own zone',
+  ),
+  SlashCommand(
     'topic',
     argument: '<topic>',
     description: "Change this room's topic",

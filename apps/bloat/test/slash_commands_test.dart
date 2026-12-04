@@ -14,10 +14,12 @@ void main() {
       'dm',
       'invite',
       'join',
+      'time',
       'topic',
       'poll',
     ]);
     expect(names(completeSlashCommand('/s', all)), ['slap']);
+    expect(names(completeSlashCommand('/t', all)), ['time', 'topic']);
     expect(names(completeSlashCommand('/me', all)), ['me']);
     for (final text in ['/me ', '//', '//me', 'hello', '/x', '']) {
       expect(completeSlashCommand(text, all), isEmpty, reason: text);

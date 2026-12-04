@@ -14,20 +14,64 @@ import 'package:bloat/core/conversation_cache.dart';
 import 'package:bloat/core/message_history_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/preview_backend.dart';
+import 'package:bloat/core/profile_time_zones.dart';
 import 'package:bloat/core/warm_rooms_backend.dart';
 import 'package:bloat/features/account/account_panel.dart';
 import 'package:bloat/platform/app_preferences.dart';
 import 'package:bloat/platform/quit_presentation.dart';
+import 'package:bloat/platform/time_zones.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_app_windows.dart';
 import 'support/generic_platform.dart';
 
+/// Where a pointer reaches a shown sender name [name], not one scrolled
+/// under the window's bars.
+Offset _reachableName(WidgetTester tester, String name) {
+  final names = find.text(name);
+  for (var i = 0; i < names.evaluate().length; i++) {
+    final at = tester.getCenter(names.at(i));
+    final target = tester.renderObject(names.at(i));
+    if (tester.hitTestOnBinding(at).path.any((hit) => hit.target == target)) {
+      return at;
+    }
+  }
+  throw StateError('No reachable $name');
+}
+
+class _Rules implements TimeZoneRules {
+  @override
+  bool supported = true;
+  String zone = 'Europe/Berlin';
+  @override
+  Future<String?> current() async => zone;
+  @override
+  Future<Duration?> offsetAt(String zone, DateTime instant) async =>
+      zone == 'Asia/Tokyo' ? const Duration(hours: 9) : null;
+}
+
 class _Account extends PreviewBackend
-    implements AccountBackend, WarmRoomsBackend, DeletedMessagesBackend {
+    implements
+        AccountBackend,
+        WarmRoomsBackend,
+        DeletedMessagesBackend,
+        ProfileTimeZoneBackend {
   _Account(this.userId);
+
+  /// Each zone shared, null when one was removed.
+  final sharedZones = <String?>[];
+  final zoneLookups = <String>[];
+  @override
+  Future<void> setProfileTimeZone(String? zone) async => sharedZones.add(zone);
+  @override
+  Future<String?> profileTimeZone(String userId) async {
+    zoneLookups.add(userId);
+    return 'Asia/Tokyo';
+  }
+
   @override
   final String userId;
   final warmRooms = <int>[];
@@ -357,6 +401,90 @@ void main() {
       expect(alex.keepDeleted.last.$1, isFalse);
       // Cached rooms could hold kept text, so turning it off drops them.
       expect(chat.conversationCache.estimatedBytes, 0);
+    },
+  );
+
+  genericTestWidgets(
+    'Share my time zone is off, shares this zone with every account, and removes it',
+    (tester) async {
+      final rules = _Rules();
+      timeZoneRules = rules;
+      addTearDown(() {
+        timeZoneRules = const SystemTimeZoneRules();
+        profileTimeZones.clear();
+      });
+      final preferences = _Preferences();
+      final alex = _Account('@alex:test'), sam = _Account('@sam:test');
+      await _show(tester, [alex, sam], preferences: preferences);
+      // Off, it shares nothing and leaves alone any zone another client set.
+      expect(alex.sharedZones, isEmpty);
+      expect(sam.sharedZones, isEmpty);
+
+      // Pointing at a name shows only the name and ID while it is off.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: _reachableName(tester, 'Maya'));
+      addTearDown(mouse.removePointer);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.textContaining('@maya:local.preview'), findsOneWidget);
+      expect(find.textContaining('Local time'), findsNothing);
+      expect(alex.zoneLookups, isEmpty);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+
+      expect(await _nativeSettings(tester), isTrue);
+      await tester.tap(_insideSettings(find.text('Appearance')));
+      await tester.pumpAndSettle();
+      final toggle = _insideSettings(
+        find.byKey(const ValueKey('share-time-zone')),
+      );
+      await tester.ensureVisible(toggle);
+      expect(
+        _insideSettings(find.textContaining('anyone who can see your profile')),
+        findsOneWidget,
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(preferences.saved!.appearance.shareTimeZone, isTrue);
+      expect(alex.sharedZones, ['Europe/Berlin']);
+      expect(sam.sharedZones, ['Europe/Berlin']);
+
+      // A move to another zone is shared when the app comes back.
+      rules.zone = 'America/Chicago';
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(alex.sharedZones.last, 'America/Chicago');
+      // An unchanged zone is not sent again.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(alex.sharedZones, hasLength(2));
+
+      // Now a sender's name shows their local time, read once per hour.
+      await mouse.moveTo(_reachableName(tester, 'Maya'));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        find.textContaining(
+          RegExp(r'Local time (\w{3} )?\d{2}:\d{2} \(Asia/Tokyo, UTC\+09:00\)'),
+        ),
+        findsOneWidget,
+      );
+      expect(alex.zoneLookups, ['@maya:local.preview']);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      await mouse.moveTo(_reachableName(tester, 'Maya'));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(alex.zoneLookups, hasLength(1));
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(preferences.saved!.appearance.shareTimeZone, isFalse);
+      expect(alex.sharedZones.last, isNull);
+      expect(sam.sharedZones.last, isNull);
     },
   );
 

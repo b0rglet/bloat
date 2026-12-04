@@ -29,6 +29,7 @@ import 'message_actions_backend.dart';
 import 'poll_backend.dart';
 import 'picker_recents.dart';
 import 'sticker_backend.dart';
+import 'time_command.dart';
 
 class ChatController {
   ChatController(this.backend, {ConversationCache? cache})
@@ -523,6 +524,8 @@ class ChatController {
     }
   }, isSend: true);
 
+  static final _timeCommand = RegExp(r'^/time(?:\s|$)');
+
   Future<void> _submitMessage(
     String room,
     String body, {
@@ -532,6 +535,21 @@ class ChatController {
     final key = draftKey ?? room;
     final composition = compositionFor(key);
     final generation = _generation;
+    // `/time` is resolved here, in this device's zone and at this moment; the
+    // native layer sends the resolved form. The draft is still acknowledged
+    // by what was typed.
+    var sent = body;
+    if (_timeCommand.hasMatch(body) &&
+        accountBackend is ConversationToolsBackend) {
+      if (composition?.kind == CompositionKind.edit) {
+        throw const ChatFailure(timeCommandInEdit);
+      }
+      final resolved = resolveTimeCommand(
+        body.substring('/time'.length),
+        now: DateTime.now(),
+      );
+      sent = resolved.command?.command ?? (throw ChatFailure(resolved.error!));
+    }
     if (composition == null &&
         body.startsWith('/') &&
         !body.startsWith('//') &&
@@ -543,7 +561,7 @@ class ChatController {
         );
       }
       final command = split.group(1)!, argument = split.group(2)?.trim() ?? '';
-      if (command != 'me' && command != 'slap') {
+      if (command != 'me' && command != 'slap' && command != 'time') {
         final intent = _composer.draftIntentFor(key);
         final account = accountBackend;
         switch (command) {
@@ -583,7 +601,7 @@ class ChatController {
         await _acknowledgeDraft(key, intent, body);
         return;
       }
-      if (argument.isEmpty) {
+      if (argument.isEmpty && command != 'time') {
         throw ChatFailure(
           command == 'slap'
               ? 'Use /slap followed by a name.'
@@ -592,12 +610,12 @@ class ChatController {
       }
     }
     if (composition == null) {
-      if (threadRootId == null) return _sendText(room, body);
+      if (threadRootId == null) return _sendText(room, sent, draft: body);
       if (backend is! ThreadBackend) {
         throw const ChatFailure('Threads require a Matrix account.');
       }
       final draftIntent = _composer.draftIntentFor(key);
-      await (backend as ThreadBackend).sendThreadText(room, threadRootId, body);
+      await (backend as ThreadBackend).sendThreadText(room, threadRootId, sent);
       await _acknowledgeDraft(key, draftIntent, body);
       if (timeline.value.threadRootId == threadRootId) {
         await revealQueuedMessages(
@@ -636,11 +654,11 @@ class ChatController {
       await _messageBackend.replyMessage(
         room,
         composition.target.eventId!,
-        body,
+        sent,
       );
     } else {
       await _actionsFor(composition.target)
-          .replyMessage(room, composition.target.id, body);
+          .replyMessage(room, composition.target.id, sent);
     }
     if (_account.acceptingChanges &&
         _composer.acknowledge(key, composition, body)) {
@@ -2637,7 +2655,8 @@ class ChatController {
   Future<void> sendText(String roomId, String body) =>
       _withSubmission(roomId, () => _sendText(roomId, body));
 
-  Future<void> _sendText(String roomId, String body) async {
+  /// Sends [body]; [draft] is what was typed, when that differs.
+  Future<void> _sendText(String roomId, String body, {String? draft}) async {
     if (roomActions.value[roomId]?.blocksSending == true) {
       throw const ChatFailure(
         'Wait for this room action to finish before sending.',
@@ -2646,7 +2665,7 @@ class ChatController {
     final generation = _generation;
     final draftIntent = _composer.draftIntentFor(roomId);
     await backend.sendText(roomId, body);
-    await _acknowledgeDraft(roomId, draftIntent, body);
+    await _acknowledgeDraft(roomId, draftIntent, draft ?? body);
     await revealQueuedMessages(roomId, generation: generation);
   }
 

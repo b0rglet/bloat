@@ -30,4 +30,14 @@ extension AccountProfileOperations on ChatSession {
   Future<String> rotateRecoveryKey() => _call(115, null, (r) => r.string());
   Future<String?> accountManagementUrl() =>
       _call(116, null, (r) => r.optional(r.string));
+
+  /// The IANA time zone [userId] shares on their profile (`m.tz`), or null
+  /// when they share none or their server keeps no such field.
+  Future<String?> profileTimeZone(String userId) =>
+      _call(227, WireWriter()..string(userId), (r) => r.optional(r.string));
+
+  /// Shares [zone], an IANA name, as this account's time zone; null stops
+  /// sharing one.
+  Future<void> setProfileTimeZone(String? zone) =>
+      _call(228, WireWriter()..optionalString(zone), (_) {});
 }

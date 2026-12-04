@@ -34,7 +34,6 @@ use ruma::{
 };
 use tracing::{error, trace};
 
-use crate::DEFAULT_SANITIZER_MODE;
 
 /// An `m.room.message` event or extensible event, including edits.
 #[derive(Clone)]
@@ -53,7 +52,7 @@ impl Message {
         remove_reply_fallback: RemoveReplyFallback,
     ) -> Self {
         crate::bound_message_html(&mut msgtype);
-        msgtype.sanitize(DEFAULT_SANITIZER_MODE, remove_reply_fallback);
+        crate::sanitize_message_html(&mut msgtype, remove_reply_fallback);
 
         let mut ret = Self { msgtype, edited: false, mentions };
 
@@ -69,7 +68,7 @@ impl Message {
         trace!("applying edit to a Message");
         // Edit's content is never supposed to contain the reply fallback.
         crate::bound_message_html(&mut new_content.msgtype);
-        new_content.msgtype.sanitize(DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
+        crate::sanitize_message_html(&mut new_content.msgtype, RemoveReplyFallback::No);
         self.msgtype = new_content.msgtype;
         self.mentions = new_content.mentions;
         self.edited = true;

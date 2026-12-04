@@ -52,6 +52,16 @@ void main() {
     );
   });
 
+  test('local times show unless the setting was saved off', () {
+    expect(AppearancePreferences.fromJson({}).showLocalTimes, isTrue);
+    final off = const AppearancePreferences().copyWith(showLocalTimes: false);
+    expect(off.toJson()['showLocalTimes'], isFalse);
+    expect(
+      AppearancePreferences.fromJson(off.toJson()).showLocalTimes,
+      isFalse,
+    );
+  });
+
   test('old workspaces default to full dates, seconds and 24-hour time', () {
     final value = AppearancePreferences.fromJson({});
     expect(value.showMessageDates, isTrue);

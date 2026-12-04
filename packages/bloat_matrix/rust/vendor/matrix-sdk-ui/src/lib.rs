@@ -28,6 +28,47 @@ pub mod spaces;
 pub mod sync_service;
 pub mod timeline;
 
+// Modified by Bloat: timeline messages are sanitized as in the compat mode,
+// and also keep the HTML `<time>` element with only its `datetime` attribute
+// (MSC3160), which the specification's list lacks, so a reader's client can
+// convert a time a message states into its own zone.
+fn sanitize_message_html(
+    message: &mut ruma::events::room::message::MessageType,
+    remove_reply_fallback: ruma::html::RemoveReplyFallback,
+) {
+    use ruma::{
+        events::room::message::{
+            MessageFormat, MessageType, sanitize::remove_plain_reply_fallback,
+        },
+        html::{Html, ListBehavior, PropertiesNames, RemoveReplyFallback, SanitizerConfig},
+    };
+    let (body, formatted) = match message {
+        MessageType::Text(text) => (&mut text.body, &mut text.formatted),
+        MessageType::Notice(notice) => (&mut notice.body, &mut notice.formatted),
+        MessageType::Emote(emote) => (&mut emote.body, &mut emote.formatted),
+        _ => return,
+    };
+    if let Some(rich) = formatted.as_mut()
+        && rich.format == MessageFormat::Html
+    {
+        let mut config = SanitizerConfig::compat()
+            .allow_elements(["time"], ListBehavior::Add)
+            .allow_attributes(
+                [PropertiesNames { parent: "time", properties: &["datetime"] }],
+                ListBehavior::Add,
+            );
+        if remove_reply_fallback == RemoveReplyFallback::Yes {
+            config = config.remove_reply_fallback();
+        }
+        let html = Html::parse(&rich.body);
+        html.sanitize_with(&config);
+        rich.body = html.to_string();
+    }
+    if remove_reply_fallback == RemoveReplyFallback::Yes {
+        *body = remove_plain_reply_fallback(body).to_owned();
+    }
+}
+
 // Modified by Bloat: bound sanitization before parsing and keep concealed text
 // out of plaintext-only previews when excessive markup has to be discarded.
 fn bound_message_html(message: &mut ruma::events::room::message::MessageType) {
@@ -561,11 +602,47 @@ mod bloat_markup_tests {
     fn timeline_html(markup: String) -> Option<String> {
         let mut message = MessageType::Text(TextMessageEventContent::html("plain", markup));
         super::bound_message_html(&mut message);
-        message.sanitize(super::DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
+        super::sanitize_message_html(&mut message, RemoveReplyFallback::No);
         let MessageType::Text(text) = message else {
             unreachable!()
         };
         text.formatted.map(|formatted| formatted.body)
+    }
+
+    #[test]
+    fn time_elements_keep_their_value_and_nothing_else() {
+        assert_eq!(
+            timeline_html(
+                "Call at <time datetime=\"2026-12-05T16:00-06:00\" class=\"x\" \
+                 onclick=\"alert(1)\" title=\"t\">four</time>?"
+                    .to_owned()
+            )
+            .unwrap(),
+            "Call at <time datetime=\"2026-12-05T16:00-06:00\">four</time>?"
+        );
+        // Other elements are sanitized as before.
+        assert_eq!(
+            timeline_html(
+                "<time datetime=\"x\"><marquee onclick=\"y\">m</marquee><b>b</b></time>\
+                 <blink datetime=\"y\">z</blink>"
+                    .to_owned()
+            )
+            .unwrap(),
+            "<time datetime=\"x\">m<b>b</b></time>z"
+        );
+        // The reply fallback is still removed when asked.
+        let mut reply = MessageType::Text(TextMessageEventContent::html(
+            "> <@a:x> quoted\n\nAt 16:00 UTC",
+            "<mx-reply><blockquote>quoted</blockquote></mx-reply>At \
+             <time datetime=\"2026-12-05T16:00Z\">16:00 UTC</time>",
+        ));
+        super::sanitize_message_html(&mut reply, RemoveReplyFallback::Yes);
+        let MessageType::Text(text) = reply else { unreachable!() };
+        assert_eq!(text.body, "At 16:00 UTC");
+        assert_eq!(
+            text.formatted.unwrap().body,
+            "At <time datetime=\"2026-12-05T16:00Z\">16:00 UTC</time>"
+        );
     }
 
     #[test]

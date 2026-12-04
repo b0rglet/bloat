@@ -151,6 +151,20 @@ every app shares. Other platforms reject these calls as `unsupported`. The app
 chooses what to check and shows the corrections. Never log the text, ranges or
 guesses: they are message content.
 
+`timeZones` answers for IANA zones such as `Europe/Berlin`. `current()` names
+the device's zone, or null when the system names none; `offsetAt(zone,
+instant)` gives a zone's UTC offset, or null for a zone the system does not
+know. macOS asks Foundation, re-reading the system zone each time, and rejects
+`GMT+5`-style names, which Foundation would invent as fixed offsets east of
+UTC. Linux reads TZif files from `$TZDIR` when absolute, otherwise
+`/usr/share/zoneinfo`, including their POSIX footer rules, and finds its own
+zone from `$TZ`, `/etc/localtime` or `/etc/timezone`; a rule in `$TZ` names no
+zone. Zone names cannot leave the zone directory, files over 256 KiB or with
+leap seconds are unknown zones, and parsed zones are cached. Windows, Android
+and iOS report `supported == false` and reject these calls as `unsupported`.
+Check names from elsewhere with `DesktopTimeZones.isZoneName`; `offsetAt`
+rejects malformed names as `invalidInput`.
+
 `DesktopMediaPlayer` embeds macOS AVPlayer controls for an allowlisted audio or
 video format. Callers fetch and decrypt attachments themselves, then pass at
 most 16 MiB of bytes; the player receives no network URL and writes no plaintext
@@ -365,7 +379,9 @@ workspace root. Package tests cover error/capability semantics, bounded payloads
 serialization, callback routing and event subscription cleanup. Swift state tests
 exercise cold binding, explicit logout, stale scopes, delayed configuration,
 read/focus races and bounded queues. The spelling test uses the system spell
-checker and only per-document ignores, never the user's dictionary.
+checker and only per-document ignores, never the user's dictionary. The time
+zone test reads Foundation's rules and changes no settings; the Dart tests read
+this machine's zone directory when it exists, alongside synthetic TZif files.
 
 Use `bash tool/test_desktop_native.sh --headless` without desktop interaction.
 It runs the Foundation state tests and compiles the AppKit host regression,

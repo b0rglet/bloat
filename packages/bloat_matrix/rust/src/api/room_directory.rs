@@ -12,7 +12,7 @@ use matrix_sdk::{
 use super::{session::ChatSession, types::*};
 
 /// Only prose can notify someone. Quoted text, code and link targets are inert.
-fn message_mentions(body: &str) -> Result<Mentions, CoreError> {
+pub(super) fn message_mentions(body: &str) -> Result<Mentions, CoreError> {
     use pulldown_cmark::{Event, Parser, Tag, TagEnd};
     let mut mentions = Mentions::new();
     let mut ignored = 0usize;
@@ -71,6 +71,8 @@ fn command_content(body: String, commands: bool) -> Result<RoomMessageEventConte
             ));
         }
         format!("slaps {target} around a bit with a large trout")
+    } else if body == "/time" || body.starts_with("/time ") {
+        return super::time_command::time_content(&body["/time".len()..]);
     } else if body.starts_with("//") {
         return message_content(body[1..].to_owned());
     } else {

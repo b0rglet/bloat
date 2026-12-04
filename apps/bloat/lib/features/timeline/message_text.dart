@@ -25,10 +25,12 @@ import '../../core/conversation_tools_backend.dart';
 import '../../core/matrix_links.dart';
 import '../../core/member_directory.dart';
 import '../../core/models.dart' show concealedPreview;
+import '../../core/time_mentions.dart';
 import '../../platform/external_links.dart';
 import 'inline_code.dart';
 import 'markup_budget.dart';
 import 'message_code_block.dart';
+import 'time_note.dart';
 
 /// Native selectable spans, never a web view. HTML contributes only formatting;
 /// no CSS, remote images, scripts or embedded media are loaded or executed.
@@ -135,6 +137,11 @@ class _MessageTextState extends State<MessageText> {
   List<InlineSpan>? _spans;
   int _nodes = 0, _linkCount = 0, _codeBlocks = 0, _inlineCode = 0;
   bool _truncated = false;
+
+  /// Whether stated times get a note in the reader's zone; inside a `<time>`
+  /// element, its own value gives the note instead of the text.
+  bool _localTimes = false;
+  int _timeDepth = 0, _timeNotes = 0;
   Uri? _previewTarget;
   late final _selection = _MessageSelectionDelegate(
     () => mounted ? context.findRenderObject() : null,
@@ -274,14 +281,49 @@ class _MessageTextState extends State<MessageText> {
         }
         link = link.substring(0, end);
       }
-      result.add(
-        TextSpan(text: value.substring(offset, match.start), style: style),
-      );
+      result.addAll(_timed(value.substring(offset, match.start), style));
       result.add(_link(link, link, style: style));
       offset = match.start + link.length;
     }
-    result.add(TextSpan(text: value.substring(offset), style: style));
+    result.addAll(_timed(value.substring(offset), style));
     return result;
+  }
+
+  /// [text] with a note after each time it states with a zone.
+  List<InlineSpan> _timed(String text, TextStyle? style) {
+    final found = !_localTimes || _timeDepth > 0 || _timeNotes >= 16
+        ? const <StatedTime>[]
+        : statedTimes(text, limit: 16 - _timeNotes);
+    if (found.isEmpty) return [TextSpan(text: text, style: style)];
+    final result = <InlineSpan>[];
+    var offset = 0;
+    for (final time in found) {
+      result
+        ..add(TextSpan(text: text.substring(offset, time.end), style: style))
+        ..add(_timeNote(time, style));
+      offset = time.end;
+    }
+    if (offset < text.length) {
+      result.add(TextSpan(text: text.substring(offset), style: style));
+    }
+    return result;
+  }
+
+  InlineSpan _timeNote(StatedTime time, TextStyle? style) {
+    _timeNotes++;
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: TimeNote(
+        time: time,
+        style: widget.style
+            .merge(style)
+            .copyWith(
+              color: BloatTheme.of(context).colors.secondaryText,
+              decoration: TextDecoration.none,
+            ),
+      ),
+    );
   }
 
   List<InlineSpan> _node(
@@ -504,6 +546,12 @@ class _MessageTextState extends State<MessageText> {
           ? lastMarker
           : firstMarker;
     }
+    // A `<time>` gives its note from its value, which has a date, a time and
+    // a zone; one without them gets none, and its text is read as usual.
+    final stated = tag == 'time' && !isCode && _localTimes && _timeNotes < 16
+        ? statedTimeAttribute(node.attributes['datetime'] ?? '')
+        : null;
+    if (stated != null) _timeDepth++;
     for (final (index, child) in node.nodes.indexed) {
       final element = child is html.Element ? child.localName : null;
       if (element == 'li') listOrdinal++;
@@ -523,6 +571,10 @@ class _MessageTextState extends State<MessageText> {
               : inner,
         ),
       );
+    }
+    if (stated != null) {
+      _timeDepth--;
+      result.add(_timeNote(stated, next));
     }
     if (block) {
       // Items and rows end a line. A list nested in an item continues it.
@@ -630,8 +682,14 @@ class _MessageTextState extends State<MessageText> {
   }
 
   List<InlineSpan> _body() {
+    final localTimes = BloatTheme.of(context).preferences.showLocalTimes;
+    if (localTimes != _localTimes) {
+      _clear();
+      _localTimes = localTimes;
+    }
     if (_spans != null) return _spans!;
     _nodes = _linkCount = _codeBlocks = _inlineCode = 0;
+    _timeDepth = _timeNotes = 0;
     _truncated = false;
     _appended = {};
     final markup = widget.formattedBody;

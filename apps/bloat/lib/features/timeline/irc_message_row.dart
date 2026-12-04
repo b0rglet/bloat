@@ -17,6 +17,8 @@ import 'message_text.dart';
 import 'mobile_message_selection.dart';
 import 'member_avatars.dart';
 import '../../core/member_directory.dart';
+import '../../core/profile_time_zones.dart';
+import 'sender_tooltip.dart';
 import 'reaction_details_dialog.dart';
 
 class MessageRow extends StatelessWidget {
@@ -345,8 +347,13 @@ class MessageRow extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       Flexible(
-                        child: GlassTooltip(
-                          message: '${message.senderName}\n${message.senderId}',
+                        child: SenderTooltip(
+                          name: message.senderName,
+                          userId: message.senderId,
+                          backend: switch (controller?.accountBackend) {
+                            final ProfileTimeZoneBackend backend => backend,
+                            _ => null,
+                          },
                           child: Text(
                             // An action names its sender in the message.
                             message.emote ? '*' : message.senderName,

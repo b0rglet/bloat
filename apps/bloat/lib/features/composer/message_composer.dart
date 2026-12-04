@@ -19,6 +19,7 @@ import '../../core/models.dart';
 import '../../core/message_actions_backend.dart';
 import '../../core/media_backend.dart';
 import '../../core/room_directory_backend.dart';
+import '../../core/time_command.dart';
 import '../media/attachment_view.dart';
 import 'mention_query.dart';
 import 'poll_dialog.dart';
@@ -132,6 +133,61 @@ class _MessageComposerState extends State<MessageComposer> {
           _text.text == _commandsDismissedFor
       ? const []
       : completeSlashCommand(_text.text, _commands);
+
+  static final _timeDraft = RegExp(r'^/time\s');
+
+  /// What a `/time` draft sends, or why it cannot, shown before sending.
+  Widget? _timePreview(BloatThemeData theme) {
+    final draft = _text.text;
+    if (_hasFiles ||
+        !_timeDraft.hasMatch(draft) ||
+        widget.controller.accountBackend is! ConversationToolsBackend) {
+      return null;
+    }
+    final String line;
+    String? detail;
+    var failed = false;
+    if (_composition?.kind == CompositionKind.edit) {
+      line = timeCommandInEdit;
+      failed = true;
+    } else {
+      final result = resolveTimeCommand(
+        draft.substring('/time'.length),
+        now: DateTime.now(),
+      );
+      if (result.command case final command?) {
+        line =
+            'Sends ${command.text}'
+            '${command.message == null ? '' : ' — ${command.message}'}';
+        detail = command.utcText;
+      } else {
+        line = result.error!;
+        failed = draft.substring('/time'.length).trim().isNotEmpty;
+      }
+    }
+    return Container(
+      key: const ValueKey('time-preview'),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: theme.colors.mutedSurface,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            line,
+            style: failed
+                ? theme.text.small.copyWith(color: theme.colors.error)
+                : theme.text.body,
+          ),
+          if (detail != null) Text(detail, style: theme.text.small),
+        ],
+      ),
+    );
+  }
 
   void _completeCommand(SlashCommand command) {
     final takesArgument = command.argument != null;
@@ -1025,6 +1081,7 @@ class _MessageComposerState extends State<MessageComposer> {
                 style: theme.text.small,
               ),
             ),
+          ?_timePreview(theme),
           if (_commandSuggestions case final commands when commands.isNotEmpty)
             TextFieldTapRegion(
               child: Container(

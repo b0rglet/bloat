@@ -19,6 +19,7 @@ pub mod session;
 mod stickers;
 mod thread_names;
 pub mod threads;
+mod time_command;
 mod timeline_cache;
 pub mod types;
 mod widget_stickers;

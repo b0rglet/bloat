@@ -48,6 +48,11 @@ xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_se
 # The system spell checker; per-document ignores only, never the user's dictionary.
 .tools/desktop-services/test-spelling
 
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopTimeZones.swift \
+  packages/desktop_services/test/native_time_zones.swift -o .tools/desktop-services/test-time-zones
+# The system's time-zone rules; no settings change.
+.tools/desktop-services/test-time-zones
+
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopContentHost.swift \
   packages/desktop_services/test/native_content_host.swift -o .tools/desktop-services/test-content-host
 if [[ "$bloat_native_headless" == --headless ]]; then

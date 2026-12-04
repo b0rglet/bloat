@@ -89,3 +89,11 @@ input sanitizes in under 25 ms in a release build. The Flutter app applies the
 identical rule before its own parser. If formatting exceeds the budget and
 contains a spoiler, the replacement keeps concealment in both plain previews
 and the timeline.
+
+Timeline messages and their edits are sanitized as in the compat mode, and also
+keep the HTML `<time>` element with only its `datetime` attribute (MSC3160),
+which the specification's list lacks. A reader's client can then convert a time
+a message states into its own zone, whichever client sent it. Every other
+attribute on `<time>` is removed, other elements are sanitized as before, and
+the reply fallback is still removed when asked. A regression checks each of
+these. Notification bodies keep the compat mode.

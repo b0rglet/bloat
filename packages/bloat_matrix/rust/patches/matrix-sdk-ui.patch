@@ -12,7 +12,7 @@ diff -ruN a/.cargo_vcs_info.json b/.cargo_vcs_info.json
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,99 @@
 +# Private timeline coherence patches
 +
 +Published matrix-sdk-ui 0.19.1 source snapshot, Cargo registry package SHA-256:
@@ -104,6 +104,14 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +identical rule before its own parser. If formatting exceeds the budget and
 +contains a spoiler, the replacement keeps concealment in both plain previews
 +and the timeline.
++
++Timeline messages and their edits are sanitized as in the compat mode, and also
++keep the HTML `<time>` element with only its `datetime` attribute (MSC3160),
++which the specification's list lacks. A reader's client can then convert a time
++a message states into its own zone, whichever client sent it. Every other
++attribute on `<time>` is removed, other elements are sanitized as before, and
++the reply fallback is still removed when asked. A regression checks each of
++these. Notification bodies keep the compat mode.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -928,10 +936,51 @@ diff -ruN a/LICENSE b/LICENSE
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -27,6 +27,429 @@
+@@ -27,6 +27,470 @@
  pub mod spaces;
  pub mod sync_service;
  pub mod timeline;
++
++// Modified by Bloat: timeline messages are sanitized as in the compat mode,
++// and also keep the HTML `<time>` element with only its `datetime` attribute
++// (MSC3160), which the specification's list lacks, so a reader's client can
++// convert a time a message states into its own zone.
++fn sanitize_message_html(
++    message: &mut ruma::events::room::message::MessageType,
++    remove_reply_fallback: ruma::html::RemoveReplyFallback,
++) {
++    use ruma::{
++        events::room::message::{
++            MessageFormat, MessageType, sanitize::remove_plain_reply_fallback,
++        },
++        html::{Html, ListBehavior, PropertiesNames, RemoveReplyFallback, SanitizerConfig},
++    };
++    let (body, formatted) = match message {
++        MessageType::Text(text) => (&mut text.body, &mut text.formatted),
++        MessageType::Notice(notice) => (&mut notice.body, &mut notice.formatted),
++        MessageType::Emote(emote) => (&mut emote.body, &mut emote.formatted),
++        _ => return,
++    };
++    if let Some(rich) = formatted.as_mut()
++        && rich.format == MessageFormat::Html
++    {
++        let mut config = SanitizerConfig::compat()
++            .allow_elements(["time"], ListBehavior::Add)
++            .allow_attributes(
++                [PropertiesNames { parent: "time", properties: &["datetime"] }],
++                ListBehavior::Add,
++            );
++        if remove_reply_fallback == RemoveReplyFallback::Yes {
++            config = config.remove_reply_fallback();
++        }
++        let html = Html::parse(&rich.body);
++        html.sanitize_with(&config);
++        rich.body = html.to_string();
++    }
++    if remove_reply_fallback == RemoveReplyFallback::Yes {
++        *body = remove_plain_reply_fallback(body).to_owned();
++    }
++}
 +
 +// Modified by Bloat: bound sanitization before parsing and keep concealed text
 +// out of plaintext-only previews when excessive markup has to be discarded.
@@ -1358,7 +1407,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  pub mod unable_to_decrypt_hook;
  
  pub use self::{room_list_service::RoomListService, timeline::Timeline};
-@@ -39,3 +462,301 @@
+@@ -39,3 +503,337 @@
  
  #[cfg(feature = "uniffi")]
  uniffi::setup_scaffolding!();
@@ -1461,11 +1510,47 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +    fn timeline_html(markup: String) -> Option<String> {
 +        let mut message = MessageType::Text(TextMessageEventContent::html("plain", markup));
 +        super::bound_message_html(&mut message);
-+        message.sanitize(super::DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
++        super::sanitize_message_html(&mut message, RemoveReplyFallback::No);
 +        let MessageType::Text(text) = message else {
 +            unreachable!()
 +        };
 +        text.formatted.map(|formatted| formatted.body)
++    }
++
++    #[test]
++    fn time_elements_keep_their_value_and_nothing_else() {
++        assert_eq!(
++            timeline_html(
++                "Call at <time datetime=\"2026-12-05T16:00-06:00\" class=\"x\" \
++                 onclick=\"alert(1)\" title=\"t\">four</time>?"
++                    .to_owned()
++            )
++            .unwrap(),
++            "Call at <time datetime=\"2026-12-05T16:00-06:00\">four</time>?"
++        );
++        // Other elements are sanitized as before.
++        assert_eq!(
++            timeline_html(
++                "<time datetime=\"x\"><marquee onclick=\"y\">m</marquee><b>b</b></time>\
++                 <blink datetime=\"y\">z</blink>"
++                    .to_owned()
++            )
++            .unwrap(),
++            "<time datetime=\"x\">m<b>b</b></time>z"
++        );
++        // The reply fallback is still removed when asked.
++        let mut reply = MessageType::Text(TextMessageEventContent::html(
++            "> <@a:x> quoted\n\nAt 16:00 UTC",
++            "<mx-reply><blockquote>quoted</blockquote></mx-reply>At \
++             <time datetime=\"2026-12-05T16:00Z\">16:00 UTC</time>",
++        ));
++        super::sanitize_message_html(&mut reply, RemoveReplyFallback::Yes);
++        let MessageType::Text(text) = reply else { unreachable!() };
++        assert_eq!(text.body, "At 16:00 UTC");
++        assert_eq!(
++            text.formatted.unwrap().body,
++            "At <time datetime=\"2026-12-05T16:00Z\">16:00 UTC</time>"
++        );
 +    }
 +
 +    #[test]
@@ -2063,22 +2148,34 @@ diff -ruN a/src/timeline/event_item/content/message.rs b/src/timeline/event_item
  // Copyright 2023 The Matrix.org Foundation C.I.C.
  //
  // Licensed under the Apache License, Version 2.0 (the "License");
-@@ -51,6 +52,7 @@
+@@ -33,7 +34,6 @@
+ };
+ use tracing::{error, trace};
+ 
+-use crate::DEFAULT_SANITIZER_MODE;
+ 
+ /// An `m.room.message` event or extensible event, including edits.
+ #[derive(Clone)]
+@@ -51,7 +51,8 @@
          edit: Option<RoomMessageEventContentWithoutRelation>,
          remove_reply_fallback: RemoveReplyFallback,
      ) -> Self {
+-        msgtype.sanitize(DEFAULT_SANITIZER_MODE, remove_reply_fallback);
 +        crate::bound_message_html(&mut msgtype);
-         msgtype.sanitize(DEFAULT_SANITIZER_MODE, remove_reply_fallback);
++        crate::sanitize_message_html(&mut msgtype, remove_reply_fallback);
  
          let mut ret = Self { msgtype, edited: false, mentions };
-@@ -66,6 +68,7 @@
+ 
+@@ -66,7 +67,8 @@
      pub(crate) fn apply_edit(&mut self, mut new_content: RoomMessageEventContentWithoutRelation) {
          trace!("applying edit to a Message");
          // Edit's content is never supposed to contain the reply fallback.
+-        new_content.msgtype.sanitize(DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
 +        crate::bound_message_html(&mut new_content.msgtype);
-         new_content.msgtype.sanitize(DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
++        crate::sanitize_message_html(&mut new_content.msgtype, RemoveReplyFallback::No);
          self.msgtype = new_content.msgtype;
          self.mentions = new_content.mentions;
+         self.edited = true;
 diff -ruN a/src/timeline/event_item/content/mod.rs b/src/timeline/event_item/content/mod.rs
 --- a/src/timeline/event_item/content/mod.rs
 +++ b/src/timeline/event_item/content/mod.rs

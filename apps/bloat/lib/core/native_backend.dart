@@ -39,6 +39,7 @@ import 'sticker_backend.dart';
 import 'native_account_profile.dart';
 import 'native_room_features.dart';
 import 'native_history.dart';
+import 'profile_time_zones.dart';
 
 class NativeBackend
     with NativeAccountProfile, NativeRoomFeatures, NativeHistory
@@ -77,6 +78,7 @@ class NativeBackend
         WarmRoomsBackend,
         EditHistoryBackend,
         DeletedMessagesBackend,
+        ProfileTimeZoneBackend,
         ThreadMediaBackend,
         MediaHistoryBackend,
         IncomingVerificationBackend,
@@ -158,6 +160,14 @@ class NativeBackend
       });
 
   bool? _keepDeleted;
+
+  @override
+  Future<String?> profileTimeZone(String userId) =>
+      coreCall(() => _session.profileTimeZone(userId));
+
+  @override
+  Future<void> setProfileTimeZone(String? zone) =>
+      coreCall(() => _session.setProfileTimeZone(zone));
 
   @override
   Future<void> setKeepDeletedMessages(bool keep) async {

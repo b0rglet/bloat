@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'time_zones.dart';
 
 const _channel = MethodChannel('dev.slopbot.desktop_services/methods');
 const _eventChannel = EventChannel('dev.slopbot.desktop_services/events');
@@ -144,6 +145,7 @@ class DesktopServices {
   DesktopDisplayPreferences get displayPreferences =>
       const DesktopDisplayPreferences._();
   DesktopSpelling get spelling => const DesktopSpelling._();
+  DesktopTimeZones get timeZones => const DesktopTimeZones._();
   Stream<DesktopEvent> get events =>
       !_supported && (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)
       ? const Stream.empty()
@@ -474,6 +476,74 @@ class DesktopSpelling {
   Future<void> ignore(String word) async {
     _requireMacOS();
     await _invoke<void>('spelling.ignore', {'word': word});
+  }
+}
+
+final _linuxTimeZones = LinuxTimeZones();
+
+/// The system's time-zone rules. Zones are IANA identifiers such as
+/// `Europe/Berlin`. macOS asks Foundation; Linux reads the system's TZif
+/// files. Other platforms reject these calls as `unsupported`.
+class DesktopTimeZones {
+  const DesktopTimeZones._();
+
+  /// Whether this platform's implementation exists and has passed tests.
+  bool get supported => !kIsWeb && (_macOS || _linux);
+
+  static bool get _macOS => defaultTargetPlatform == TargetPlatform.macOS;
+  static bool get _linux => defaultTargetPlatform == TargetPlatform.linux;
+
+  /// Whether [name] has the form of a zone identifier. Use it before
+  /// [offsetAt] for names from elsewhere, such as other people's profiles.
+  static bool isZoneName(String name) => isTimeZoneName(name);
+
+  void _require() {
+    if (!supported) {
+      throw const DesktopException(
+        DesktopErrorCode.unsupported,
+        'System time zones are available on macOS and Linux.',
+      );
+    }
+  }
+
+  /// The device's current zone, or null when the system does not name an
+  /// IANA zone.
+  Future<String?> current() async {
+    _require();
+    if (_linux) return _linuxTimeZones.current();
+    final zone = await _invoke<String>('timeZones.current');
+    if (zone != null && !isTimeZoneName(zone)) {
+      throw const DesktopException(
+        DesktopErrorCode.failed,
+        'The system returned an invalid time zone.',
+      );
+    }
+    return zone;
+  }
+
+  /// [zone]'s UTC offset at [instant], or null when the system does not know
+  /// [zone]. Malformed names are rejected as `invalidInput`.
+  Future<Duration?> offsetAt(String zone, DateTime instant) async {
+    _require();
+    if (!isTimeZoneName(zone)) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'Invalid time zone name.',
+      );
+    }
+    if (_linux) return (await _linuxTimeZones.zone(zone))?.offsetAt(instant);
+    final seconds = await _invoke<int>('timeZones.offset', {
+      'zone': zone,
+      'millis': instant.millisecondsSinceEpoch,
+    });
+    if (seconds == null) return null;
+    if (seconds.abs() >= 26 * 3600) {
+      throw const DesktopException(
+        DesktopErrorCode.failed,
+        'The system returned an invalid time zone offset.',
+      );
+    }
+    return Duration(seconds: seconds);
   }
 }
 

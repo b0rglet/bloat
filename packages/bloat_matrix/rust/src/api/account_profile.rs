@@ -347,3 +347,114 @@ mod tests {
         assert!(password_flow(&challenge));
     }
 }
+
+/// An IANA zone name such as `Europe/Berlin`, as `m.tz` holds. Other people's
+/// profiles are untrusted, so anything else reads as no zone.
+fn zone_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'+' | b'-'))
+}
+
+/// Not set, or a server that keeps no extended profile fields.
+fn no_profile_field(error: &matrix_sdk::Error) -> bool {
+    use matrix_sdk::ruma::api::error::ErrorKind;
+    matches!(
+        error.client_api_error_kind(),
+        Some(ErrorKind::NotFound | ErrorKind::Unrecognized)
+    )
+}
+
+impl ChatSession {
+    /// The time zone [user_id] shares on their profile (`m.tz`, MSC4175), or
+    /// none when they share none or their server keeps no such field.
+    pub async fn profile_time_zone(&self, user_id: String) -> Result<Option<String>, CoreError> {
+        use matrix_sdk::ruma::{
+            UserId,
+            profile::{ProfileFieldName, ProfileFieldValue},
+        };
+        self.ensure_open()?;
+        let user = UserId::parse(user_id.as_str())
+            .map_err(|_| CoreError::invalid("Choose a valid Matrix user."))?;
+        match self
+            .client
+            .account()
+            .fetch_profile_field_of(user, ProfileFieldName::TimeZone)
+            .await
+        {
+            Ok(Some(ProfileFieldValue::TimeZone(zone))) if zone_name(&zone) => Ok(Some(zone)),
+            Ok(_) => Ok(None),
+            Err(error) if no_profile_field(&error) => Ok(None),
+            Err(error) => Err(account_error("read this person's time zone", &error)),
+        }
+    }
+
+    /// Shares [zone] as this account's time zone, or with none, stops sharing
+    /// one.
+    pub async fn set_profile_time_zone(&self, zone: Option<String>) -> Result<(), CoreError> {
+        use matrix_sdk::ruma::{
+            api::error::ErrorKind,
+            profile::{ProfileFieldName, ProfileFieldValue},
+        };
+        self.ensure_open()?;
+        let account = self.client.account();
+        let result = match zone {
+            Some(zone) => {
+                if !zone_name(&zone) {
+                    return Err(CoreError::invalid(
+                        "This device's time zone has no name to share.",
+                    ));
+                }
+                account
+                    .set_profile_field(ProfileFieldValue::TimeZone(zone))
+                    .await
+            }
+            None => match account
+                .delete_profile_field(ProfileFieldName::TimeZone)
+                .await
+            {
+                Err(error) if no_profile_field(&error) => Ok(()),
+                other => other,
+            },
+        };
+        result.map_err(|error| match error.client_api_error_kind() {
+            Some(ErrorKind::Unrecognized) => CoreError::new(
+                CoreErrorKind::InvalidInput,
+                "This account's server does not keep time zones on profiles.",
+                false,
+            ),
+            _ => account_error("update your shared time zone", &error),
+        })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn zone_names_are_iana_names_only() {
+    for name in [
+        "Europe/Berlin",
+        "America/Argentina/Buenos_Aires",
+        "UTC",
+        "Etc/GMT+5",
+        "America/Port-au-Prince",
+    ] {
+        assert!(zone_name(name), "{name}");
+    }
+    for name in [
+        "",
+        "/etc/passwd",
+        "Europe/../Berlin",
+        "Europe//Berlin",
+        "Europe/Berlin/",
+        "Zone Name",
+        "Europe/Berlin\n",
+        &"A".repeat(65),
+    ] {
+        assert!(!zone_name(name), "{name:?}");
+    }
+}

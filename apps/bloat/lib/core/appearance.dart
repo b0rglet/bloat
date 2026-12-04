@@ -67,6 +67,8 @@ class AppearancePreferences {
     this.clockFormat = ClockFormat.twentyFourHour,
     this.hoverActions = const {},
     this.showDeletedMessages = false,
+    this.showLocalTimes = true,
+    this.shareTimeZone = false,
   }) : assert(messageTextSize >= 11 && messageTextSize <= 22);
 
   final BloatPalette palette;
@@ -82,6 +84,15 @@ class AppearancePreferences {
   /// Keep what messages said when they are removed, on this device, and show
   /// it with them. Off, as Matrix expects clients to discard removed content.
   final bool showDeletedMessages;
+
+  /// After a time a message states with a zone, such as `16:00 UTC`, show it
+  /// in this device's zone.
+  final bool showLocalTimes;
+
+  /// Put this device's time zone on each account's profile and show the
+  /// local time of people who share theirs. Off, as it tells others roughly
+  /// where the user is.
+  final bool shareTimeZone;
   double get rowPadding => density == MessageDensity.compact ? 3 : 6;
 
   AppearancePreferences copyWith({
@@ -98,6 +109,8 @@ class AppearancePreferences {
     ClockFormat? clockFormat,
     Set<MessageHoverAction>? hoverActions,
     bool? showDeletedMessages,
+    bool? showLocalTimes,
+    bool? shareTimeZone,
   }) => AppearancePreferences(
     palette: palette ?? this.palette,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
@@ -113,6 +126,8 @@ class AppearancePreferences {
     clockFormat: clockFormat ?? this.clockFormat,
     hoverActions: hoverActions ?? this.hoverActions,
     showDeletedMessages: showDeletedMessages ?? this.showDeletedMessages,
+    showLocalTimes: showLocalTimes ?? this.showLocalTimes,
+    shareTimeZone: shareTimeZone ?? this.shareTimeZone,
   );
 
   Map<String, Object> toJson() => {
@@ -132,6 +147,8 @@ class AppearancePreferences {
         if (hoverActions.contains(action)) action.name,
     ],
     'showDeletedMessages': showDeletedMessages,
+    'showLocalTimes': showLocalTimes,
+    'shareTimeZone': shareTimeZone,
   };
 
   factory AppearancePreferences.fromJson(Map<String, dynamic> value) {
@@ -177,6 +194,8 @@ class AppearancePreferences {
             action,
       }),
       showDeletedMessages: value['showDeletedMessages'] as bool? ?? false,
+      showLocalTimes: value['showLocalTimes'] as bool? ?? true,
+      shareTimeZone: value['shareTimeZone'] as bool? ?? false,
     );
   }
 }

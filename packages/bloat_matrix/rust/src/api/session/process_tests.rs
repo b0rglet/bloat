@@ -533,6 +533,7 @@ impl Worker {
                     "redaction_status": message.redaction_status.as_ref().map(|status| format!("{status:?}")),
                     "edited": message.edited, "deleted_body": message.deleted_body,
                     "deleted_formatted_body": message.deleted_formatted_body,
+                    "formatted": message.formatted_body,
                     "changes": message.pending_changes.iter().map(|change| json!({"transaction":change.transaction_id,
                         "kind":change.kind,"failed":change.failed,"retry":change.can_retry})).collect::<Vec<_>>()
                 })).collect::<Vec<_>>()))
@@ -572,6 +573,16 @@ impl Worker {
                         "formatted": version.formatted_body, "ts": version.timestamp_ms}))
                         .collect::<Vec<_>>())
                 })
+                .map_err(core),
+            "profile_time_zone" => session
+                .profile_time_zone(text(args, "user")?.to_owned())
+                .await
+                .map(|zone| json!(zone))
+                .map_err(core),
+            "set_profile_time_zone" => session
+                .set_profile_time_zone(args["zone"].as_str().map(str::to_owned))
+                .await
+                .map(|_| Value::Null)
                 .map_err(core),
             "keep_deleted" => session
                 .set_keep_deleted_messages(args["keep"].as_bool().ok_or("Missing keep")?)

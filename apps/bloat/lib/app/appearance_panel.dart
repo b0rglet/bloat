@@ -10,6 +10,7 @@ import 'mobile_sheet.dart';
 import 'settings_form.dart';
 import '../platform/desktop_shortcuts.dart';
 import '../platform/mobile_platform.dart';
+import '../platform/time_zones.dart';
 
 class AppearancePanel extends StatelessWidget {
   const AppearancePanel({
@@ -228,6 +229,42 @@ class _AppearanceContentState extends State<AppearanceContent> {
               ),
             ],
           ),
+        BloatSettingsGroup(
+          title: 'Time zones',
+          children: [
+            BloatSwitchTile(
+              key: const ValueKey('show-local-times'),
+              dense: true,
+              title: const Text('Show times in your time zone'),
+              subtitle: const Text(
+                'After a time written with UTC, GMT or a UTC offset, such as '
+                '16:00 UTC, show it in your time zone. Point at it for UTC.',
+              ),
+              value: _preferences.showLocalTimes,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(showLocalTimes: value)),
+            ),
+            BloatSwitchTile(
+              key: const ValueKey('share-time-zone'),
+              dense: true,
+              title: const Text('Share my time zone'),
+              subtitle: Text(
+                timeZoneRules.supported
+                    ? "Put this device's time zone on each signed-in "
+                          "account's profile, where anyone who can see your "
+                          'profile can read it, and show the local time of '
+                          'people who share theirs when you point at their '
+                          'name. Turning this off removes it.'
+                    : 'Not available on this platform yet.',
+              ),
+              value: _preferences.shareTimeZone && timeZoneRules.supported,
+              onChanged: timeZoneRules.supported
+                  ? (value) =>
+                        _change(_preferences.copyWith(shareTimeZone: value))
+                  : null,
+            ),
+          ],
+        ),
         BloatSettingsGroup(
           title: 'Messages',
           children: [
