@@ -61,18 +61,26 @@ class _PreviewAttachment extends Attachment {
 
 /// Deterministic development fixture. No account or network access is involved.
 class PreviewBackend implements ChatBackend, MessageActionsBackend {
-  PreviewBackend({this.roomCount = 8, this.historySize = 24})
+  PreviewBackend({this.roomCount = 8, this.historySize = 24, this.historyText})
     : _data = _PreviewData(),
       _ownsData = true;
 
   PreviewBackend._view(PreviewBackend owner)
     : roomCount = owner.roomCount,
       historySize = owner.historySize,
+      historyText = owner.historyText,
       _data = owner._data,
       _ownsData = false;
 
   final int roomCount;
   final int historySize;
+
+  /// Replaces the text of the history message at `index` in every room, or
+  /// keeps the generated text when it returns null. A workload such as a
+  /// profile uses it to vary what the conversations contain.
+  final ({String body, String? formattedBody})? Function(int index)?
+  historyText;
+
   final _PreviewData _data;
   final bool _ownsData;
   final _subscriptions = <int, ({String room, String? root})>{};
@@ -148,16 +156,20 @@ class PreviewBackend implements ChatBackend, MessageActionsBackend {
     );
   });
 
-  ChatMessage _historyMessage(String roomId, int i) => ChatMessage(
-    id: '$roomId-$i',
-    eventId: '\$preview-$roomId-$i',
-    canReply: true,
-    canReact: true,
-    senderId: i % 3 == 0 ? '@maya:local.preview' : '@leo:local.preview',
-    senderName: i % 3 == 0 ? 'Maya' : 'Leo',
-    body: _bodies[i % _bodies.length],
-    timestamp: _startTime.add(Duration(minutes: i)),
-  );
+  ChatMessage _historyMessage(String roomId, int i) {
+    final text = historyText?.call(i);
+    return ChatMessage(
+      id: '$roomId-$i',
+      eventId: '\$preview-$roomId-$i',
+      canReply: true,
+      canReact: true,
+      senderId: i % 3 == 0 ? '@maya:local.preview' : '@leo:local.preview',
+      senderName: i % 3 == 0 ? 'Maya' : 'Leo',
+      body: text?.body ?? _bodies[i % _bodies.length],
+      formattedBody: text?.formattedBody,
+      timestamp: _startTime.add(Duration(minutes: i)),
+    );
+  }
 
   List<ChatMessage> _messages(String roomId, [String? root]) {
     final loaded = _loaded[roomId] ?? 30;

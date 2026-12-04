@@ -410,6 +410,11 @@ It switches rooms, loads history, types and scrolls during a 30-second fixture
 send burst, repeats room switching/scrolling for 60 seconds, then idles for
 30 seconds. The burst requests 100 sends/second; the report records the achieved
 count. Fixture acknowledgements produce a second update for each send.
+`BLOAT_PROFILE_FORMATTED=true` gives every other generated message Matrix HTML
+(inline code, lists, a code block, links and emphasis) to measure formatted
+rendering; the report's workload description says when it was on. The sample
+messages live in the performance test, which passes them to the preview
+fixture's `historyText` hook.
 
 Reports stay in ignored `.tools/performance/<UTC timestamp>/`. `report.json`
 contains per-stage build/raster frame distributions, counts over both 60 Hz and

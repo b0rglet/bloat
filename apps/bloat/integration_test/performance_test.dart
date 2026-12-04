@@ -61,7 +61,12 @@ void main() {
     }
 
     binding.addTimingsCallback(collect);
-    final backend = PreviewBackend(roomCount: 1000, historySize: 100000);
+    const formatted = bool.fromEnvironment('BLOAT_PROFILE_FORMATTED');
+    final backend = PreviewBackend(
+      roomCount: 1000,
+      historySize: 100000,
+      historyText: formatted ? _formattedText : null,
+    );
     final started = DateTime.now().toUtc();
     final startup = Stopwatch()..start();
     await tester.pumpWidget(BloatApp(initialBackend: backend));
@@ -180,7 +185,10 @@ void main() {
             tester.view.physicalSize.height / tester.view.devicePixelRatio,
         'started': started.toIso8601String(),
         'finished': DateTime.now().toUtc().toIso8601String(),
-        'workload': 'Flutter PreviewBackend; 1000 rooms, 100000 generated history, max 500 displayed; no Matrix sync/decryption',
+        'workload':
+            'Flutter PreviewBackend; 1000 rooms, 100000 generated history, '
+            'max 500 displayed; no Matrix sync/decryption'
+            '${formatted ? '; every other message formatted' : ''}',
         'soak_seconds': soakSeconds,
         'idle_seconds': idleSeconds,
         'startup_to_fixture_room_list_ms': startupMs,
@@ -210,3 +218,43 @@ Map<String, num> _summary(List<double> values) {
     'max': sorted.last,
   };
 }
+
+/// With BLOAT_PROFILE_FORMATTED, every other message carries Matrix HTML:
+/// inline code, lists, a code block, links and emphasis, as in a technical
+/// conversation.
+({String body, String? formattedBody})? _formattedText(int index) {
+  if (index.isEven) return null;
+  final (body, html) = _formattedBodies[index ~/ 2 % _formattedBodies.length];
+  return (body: body, formattedBody: html);
+}
+
+const _formattedBodies = [
+  (
+    'Run `flutter test` and `cargo clippy` before you push.',
+    'Run <code>flutter test</code> and <code>cargo clippy</code> before you '
+        'push.',
+  ),
+  (
+    'Steps: 1. Pull master 2. Run tool/check.sh 3. Push',
+    '<p>Steps:</p><ol><li>Pull <code>master</code></li><li>Run '
+        '<code>tool/check.sh</code> and read the output</li><li>Push the '
+        'branch</li></ol>',
+  ),
+  (
+    'final items = await load();',
+    '<pre><code class="language-dart">final items = await load();\n'
+        'for (final item in items) {\n  print(item.name);\n}\n'
+        '</code></pre>',
+  ),
+  (
+    'Notes: timeline, threads, search',
+    '<ul><li>Timeline uses <code>WindowedTimeline</code></li><li>Threads'
+        '<ul><li>Overview refreshes after <code>1 s</code></li><li>Panes '
+        'keep drafts</li></ul></li><li>Search is local</li></ul>',
+  ),
+  (
+    'Bold, italic and a link to the docs.',
+    '<strong>Bold</strong>, <em>italic</em> and a <a '
+        'href="https://example.org/docs">link to the docs</a>.',
+  ),
+];

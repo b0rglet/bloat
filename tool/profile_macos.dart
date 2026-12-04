@@ -71,6 +71,7 @@ Future<void> profileMacos() async {
           '--target=integration_test/performance_test.dart',
           '--dart-define=BLOAT_PROFILE_SOAK_SECONDS=${configured('BLOAT_PROFILE_SOAK_SECONDS', '60')}',
           '--dart-define=BLOAT_PROFILE_IDLE_SECONDS=${configured('BLOAT_PROFILE_IDLE_SECONDS', '30')}',
+          '--dart-define=BLOAT_PROFILE_FORMATTED=${configured('BLOAT_PROFILE_FORMATTED', 'false')}',
         ],
         cwd: Directory('${tools.root.path}/apps/bloat'),
         // Keep the local signing identity but build this fixture without the

@@ -203,6 +203,7 @@ Future<void> main(List<String> arguments) async {
           'BLOAT_PROFILE_OUTPUT': '/unused/parent/output',
           'BLOAT_PROFILE_SOAK_SECONDS': '',
           'BLOAT_PROFILE_IDLE_SECONDS': '',
+          'BLOAT_PROFILE_FORMATTED': '',
           'BLOAT_PROFILE_CASE_ROOT': root.path,
           'BLOAT_PROFILE_REAL_DART': Platform.resolvedExecutable,
           'BLOAT_PROFILE_PACKAGES':
@@ -275,6 +276,7 @@ void main() {
                   'DEVELOPER_DIR': '/fixture/Xcode.app/Contents/Developer',
                   'BLOAT_PROFILE_SOAK_SECONDS': '123',
                   'BLOAT_PROFILE_IDLE_SECONDS': '17',
+                  'BLOAT_PROFILE_FORMATTED': 'true',
                 }
               : {},
         );
@@ -311,6 +313,7 @@ void main() {
           '--target=integration_test/performance_test.dart',
           '--dart-define=BLOAT_PROFILE_SOAK_SECONDS=${custom ? '123' : '60'}',
           '--dart-define=BLOAT_PROFILE_IDLE_SECONDS=${custom ? '17' : '30'}',
+          '--dart-define=BLOAT_PROFILE_FORMATTED=${custom ? 'true' : 'false'}',
         ]);
         final checkout = fixture.root.resolveSymbolicLinksSync();
         expect(drive['directory'], '$checkout/apps/bloat');
