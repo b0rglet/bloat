@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,189 @@
 +# Private room-cache publication ordering patch
 +
 +The local echo snapshot also omits requests with a persisted cancellation
@@ -180,6 +180,17 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +The thread cache now applies the room cache's rule. A patched SDK test syncs a
 +thread's replies in separate batches and requires a stored gap only before the
 +first batch and before a limited sync.
++
++The client can keep what a redacted message showed, for a user who asks to see
++deleted messages. `Client::set_keep_redacted_content` is off by default, as the
++Matrix specification expects clients to discard redacted content. While it is
++on, the room and thread caches, just before they replace a stored room message
++with its redacted form, keep its readable content, or the new content of its
++latest edit by the same sender, in the local SQLite store. Ciphertext that was
++never decrypted, other event types and edits by other members are not kept. A
++failure to keep loses only the copy; the redaction applies regardless. Changes
++of the setting are observable, so presentations can show or hide kept content.
++A patched SDK test covers the choice of content.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -1757,7 +1768,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  }
  
-@@ -321,6 +327,12 @@
+@@ -321,6 +327,15 @@
  
      /// User session data.
      pub(super) base_client: BaseClient,
@@ -1767,10 +1778,13 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +    pub(crate) local_media_store: Option<matrix_sdk_sqlite::SqliteMediaStore>,
 +    #[cfg(feature = "sqlite")]
 +    pub(crate) local_state_store: Option<matrix_sdk_sqlite::SqliteStateStore>,
++    /// Bloat: whether the event cache keeps what a message showed when it is
++    /// redacted. See [`Client::set_keep_redacted_content`].
++    pub(crate) keep_redacted_content: SharedObservable<bool>,
  
      /// Collection of in-memory caches for the [`Client`].
      pub(crate) caches: ClientCaches,
-@@ -454,6 +466,11 @@
+@@ -454,6 +469,11 @@
          sync_presence: Arc<StdRwLock<PresenceState>>,
          http_client: HttpClient,
          base_client: BaseClient,
@@ -1782,7 +1796,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          supported_versions: CachedValue<TtlValue<SupportedVersions>>,
          well_known: CachedValue<TtlValue<Option<WellKnownResponse>>>,
          respect_login_well_known: bool,
-@@ -485,6 +502,12 @@
+@@ -485,6 +505,13 @@
              sync_presence,
              http_client,
              base_client,
@@ -1792,10 +1806,11 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +            local_media_store,
 +            #[cfg(feature = "sqlite")]
 +            local_state_store,
++            keep_redacted_content: SharedObservable::new(false),
              caches,
              locks: Default::default(),
              cross_process_lock_config,
-@@ -533,9 +556,12 @@
+@@ -533,9 +560,12 @@
              )
          });
  
@@ -1811,7 +1826,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _ = join!(init_event_cache, init_thread_subscription_catchup);
  
-@@ -563,7 +589,9 @@
+@@ -563,7 +593,9 @@
      /// Returns a subscriber that publishes an event every time the ignore user
      /// list changes.
      pub fn subscribe_to_ignore_user_list_changes(&self) -> Subscriber<Vec<String>> {
@@ -1822,7 +1837,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Create a new [`ClientBuilder`].
-@@ -663,7 +691,11 @@
+@@ -663,7 +695,11 @@
          use ruma::api::federation::discovery::get_server_version;
  
          let res = self
@@ -1835,7 +1850,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .await?;
  
          // Extract server info, using defaults if fields are missing.
-@@ -671,7 +703,10 @@
+@@ -671,7 +707,10 @@
          let server_name_str = server.name.unwrap_or_else(|| "unknown".to_owned());
          let version = server.version.unwrap_or_else(|| "unknown".to_owned());
  
@@ -1847,7 +1862,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get a copy of the default request config.
-@@ -767,7 +802,10 @@
+@@ -767,7 +806,10 @@
      pub fn subscribe_to_own_profile(
          &self,
      ) -> Result<impl Stream<Item = ruma::profile::UserProfile> + use<>> {
@@ -1859,7 +1874,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          let mut updates = self.subscribe_to_global_profile_updates();
          let client = self.clone();
  
-@@ -850,7 +888,10 @@
+@@ -850,7 +892,10 @@
              return Ok(());
          }
  
@@ -1871,7 +1886,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          let mut request = set_presence_status::v3::Request::new(user_id, presence);
          request.status_msg = status_msg;
  
-@@ -903,6 +944,36 @@
+@@ -903,6 +948,56 @@
          self.base_client().event_cache_store()
      }
  
@@ -1879,6 +1894,26 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +    #[cfg(feature = "sqlite")]
 +    pub fn local_thread_store(&self) -> Option<&matrix_sdk_sqlite::SqliteEventCacheStore> {
 +        self.inner.local_search_store.as_ref()
++    }
++
++    /// Bloat: keeps, from now on, what each message in the persistent event
++    /// cache showed when a redaction of it arrives: its content, or that of its
++    /// latest edit by the same sender. The local SQLite store holds it encrypted
++    /// until the event leaves the store. Off by default, as the Matrix
++    /// specification expects clients to discard redacted content; turning it
++    /// off does not erase what was kept.
++    pub fn set_keep_redacted_content(&self, keep: bool) {
++        self.inner.keep_redacted_content.set_if_not_eq(keep);
++    }
++
++    /// Bloat: whether redacted content is being kept.
++    pub fn keeps_redacted_content(&self) -> bool {
++        self.inner.keep_redacted_content.get()
++    }
++
++    /// Bloat: changes of [`Client::keeps_redacted_content`].
++    pub fn subscribe_keep_redacted_content(&self) -> Subscriber<bool> {
++        self.inner.keep_redacted_content.subscribe()
 +    }
 +
 +    /// Durable encrypted local search over every persisted room and thread event.
@@ -1908,7 +1943,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      /// Get a reference to the media store.
      pub fn media_store(&self) -> &MediaStoreLock {
          self.base_client().media_store()
-@@ -1239,7 +1310,10 @@
+@@ -1239,7 +1334,10 @@
      ) -> Result<impl Stream<Item = BeaconInfoUpdate> + use<>> {
          let observer = self.observe_events::<OriginalSyncBeaconInfoEvent, Room>();
          let mut stream = observer.subscribe();
@@ -1920,7 +1955,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          Ok(async_stream::stream! {
              let _observer = observer;
  
-@@ -1382,9 +1456,13 @@
+@@ -1382,9 +1480,13 @@
          H: Fn(Notification, Room, Client) -> Fut + SendOutsideWasm + SyncOutsideWasm + 'static,
          Fut: Future<Output = ()> + SendOutsideWasm + 'static,
      {
@@ -1937,7 +1972,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          self
      }
-@@ -1394,7 +1472,13 @@
+@@ -1394,7 +1496,13 @@
      /// The returned receiver will receive a new message for each sync response
      /// that contains updates for that room.
      pub fn subscribe_to_room_updates(&self, room_id: &RoomId) -> broadcast::Receiver<RoomUpdate> {
@@ -1952,7 +1987,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              btree_map::Entry::Vacant(entry) => {
                  let (tx, rx) = broadcast::channel(8);
                  entry.insert(tx);
-@@ -1420,7 +1504,11 @@
+@@ -1420,7 +1528,11 @@
      ///
      /// This will return the list of joined, invited, and left rooms.
      pub fn rooms(&self) -> Vec<Room> {
@@ -1965,7 +2000,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get all the rooms the client knows about, filtered by room state.
-@@ -1475,7 +1563,10 @@
+@@ -1475,7 +1587,10 @@
          self.base_client()
              .rooms_filtered(RoomStateFilter::JOINED)
              .iter()
@@ -1977,7 +2012,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .sum()
      }
  
-@@ -1485,7 +1576,9 @@
+@@ -1485,7 +1600,9 @@
      ///
      /// `room_id` - The unique id of the room that should be fetched.
      pub fn get_room(&self, room_id: &RoomId) -> Option<Room> {
@@ -1988,7 +2023,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Gets the preview of a room, whether the current user has joined it or
-@@ -1589,7 +1682,8 @@
+@@ -1589,7 +1706,8 @@
      /// Panics if a session was already restored or logged in.
      #[instrument(skip_all)]
      pub async fn restore_session(&self, session: impl Into<AuthSession>) -> Result<()> {
@@ -1998,7 +2033,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Restore a session previously logged-in using one of the available
-@@ -1611,7 +1705,11 @@
+@@ -1611,7 +1729,11 @@
          let session = session.into();
          match session {
              AuthSession::Matrix(session) => {
@@ -2011,7 +2046,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              }
              AuthSession::OAuth(session) => {
                  Box::pin(self.oauth().restore_session(*session, room_load_settings)).await
-@@ -1720,7 +1818,10 @@
+@@ -1720,7 +1842,10 @@
              let request = FilterUploadRequest::new(user_id.to_owned(), definition);
              let response = self.send(request).await?;
  
@@ -2023,7 +2058,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
              Ok(response.filter_id)
          }
-@@ -1794,8 +1895,9 @@
+@@ -1794,8 +1919,9 @@
          // race.
          #[cfg(feature = "e2e-encryption")]
          if self.inner.enable_share_history_on_invite
@@ -2035,7 +2070,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          {
              crate::room::shared_room_history::maybe_accept_key_bundle(&room, inviter.user_id())
                  .await?;
-@@ -1823,7 +1925,8 @@
+@@ -1823,7 +1949,8 @@
  
          let request = join_room_by_id::v3::Request::new(room_id.to_owned());
          let response = self.send(request).await?;
@@ -2045,7 +2080,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Join a room by `RoomOrAliasId`.
-@@ -1851,7 +1954,8 @@
+@@ -1851,7 +1978,8 @@
              via: server_names.to_owned(),
          });
          let response = self.send(request).await?;
@@ -2055,7 +2090,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Search the homeserver's directory of public rooms.
-@@ -1933,14 +2037,18 @@
+@@ -1933,14 +2061,18 @@
          let is_direct_room = request.is_direct;
          let response = self.send(request).await?;
  
@@ -2077,7 +2112,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          {
              // FIXME: Retry in the background
              error!("Failed to mark room as DM: {error}");
-@@ -2004,8 +2112,9 @@
+@@ -2004,8 +2136,9 @@
                  DmRoomDefinition::TwoMembers => {
                      let service_members_count =
                          r.service_members().map(|s| s.len()).unwrap_or_default() as u64;
@@ -2089,7 +2124,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                      targets_match && active_non_service_members <= 2
                  }
              }
-@@ -2122,7 +2231,9 @@
+@@ -2122,7 +2255,9 @@
      {
          let homeserver = self.homeserver().to_string();
          let access_token = self.access_token();
@@ -2100,7 +2135,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let path_builder_input =
              Request::PathBuilder::get_path_builder_input(self, skip_auth).await?;
-@@ -2166,7 +2277,8 @@
+@@ -2166,7 +2301,8 @@
      ) -> HttpResult<get_supported_versions::Response> {
          // Since this was called by the user, try to refresh the access token if
          // necessary.
@@ -2110,7 +2145,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Fetches server versions from network; no caching.
-@@ -2190,7 +2302,9 @@
+@@ -2190,7 +2326,9 @@
          let homeserver = self.homeserver().to_string();
  
          // If we have a fresh access token, try with it first.
@@ -2121,7 +2156,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              && self.auth_ctx().has_valid_access_token()
              && let Some(access_token) = self.access_token()
          {
-@@ -2262,7 +2376,10 @@
+@@ -2262,7 +2400,10 @@
              // If the server name wasn't available, extract it from the user id and build a URL:
              // Reuse the same scheme as the homeserver url does, assuming if it's `http` there it
              // will be the same for the public server url, lacking a better candidate.
@@ -2133,7 +2168,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // If the server name is available, first try using it
          let response = if let Some(server_url) = server_url {
-@@ -2279,7 +2396,8 @@
+@@ -2279,7 +2420,8 @@
              warn!(
                  "Fetching the well-known from the server name didn't work, using the homeserver url instead"
              );
@@ -2143,7 +2178,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          } else {
              response
          }
-@@ -2433,7 +2551,9 @@
+@@ -2433,7 +2575,9 @@
              }
          };
  
@@ -2154,7 +2189,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Only cache the result if the request was authenticated.
          if self.auth_ctx().has_valid_access_token() {
-@@ -2524,11 +2644,12 @@
+@@ -2524,11 +2668,12 @@
              debug!("spawning task to refresh supported versions cache");
  
              let client = self.clone();
@@ -2172,7 +2207,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          Ok(Some(value.into_data()))
-@@ -2589,7 +2710,10 @@
+@@ -2589,7 +2734,10 @@
          self.inner.caches.supported_versions.reset();
  
          // Empty the store cache.
@@ -2184,7 +2219,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get the well-known file of the homeserver from the cache.
-@@ -2622,9 +2746,10 @@
+@@ -2622,9 +2770,10 @@
              debug!("spawning task to refresh well-known cache");
  
              let client = self.clone();
@@ -2198,7 +2233,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          Ok(CachedValue::Cached(value.into_data()))
-@@ -2752,7 +2877,9 @@
+@@ -2752,7 +2901,9 @@
      pub async fn well_known_rtc_transports(&self) -> HttpResult<Vec<RtcTransport>> {
          let well_known = self.well_known().await;
  
@@ -2209,7 +2244,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get the RTC transports advertised by the homeserver by fetching them
-@@ -2787,11 +2914,12 @@
+@@ -2787,11 +2938,12 @@
              debug!("spawning task to refresh RTC transports cache");
  
              let client = self.clone();
@@ -2227,7 +2262,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          CachedValue::Cached(value.into_data())
-@@ -2904,7 +3032,10 @@
+@@ -2904,7 +3056,10 @@
          // any transports, fall back to the well-known foci.
          // `well_known` returns `None` when well-known discovery is
          // disabled, which correctly collapses into "nothing was discovered".
@@ -2239,7 +2274,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get information about the homeserver's advertised map tile server, if
-@@ -2915,7 +3046,10 @@
+@@ -2915,7 +3070,10 @@
      /// when well-known discovery was disabled with
      /// [`ClientBuilder::disable_well_known_lookup`].
      pub async fn tile_server(&self) -> Option<TileServerInfo> {
@@ -2251,7 +2286,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Empty the well-known cache.
-@@ -2927,7 +3061,10 @@
+@@ -2927,7 +3085,10 @@
          self.inner.caches.well_known.reset();
  
          // Empty the store cache.
@@ -2263,7 +2298,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Check whether MSC 4028 is enabled on the homeserver.
-@@ -2945,7 +3082,10 @@
+@@ -2945,7 +3106,10 @@
      /// # anyhow::Ok(()) };
      /// ```
      pub async fn can_homeserver_push_encrypted_event_to_device(&self) -> HttpResult<bool> {
@@ -2275,7 +2310,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get information of all our own devices.
-@@ -2984,7 +3124,8 @@
+@@ -2984,7 +3148,8 @@
      pub async fn get_retention_configuration(
          &self,
      ) -> HttpResult<get_retention_configuration::unstable::Response> {
@@ -2285,7 +2320,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Delete the given devices from the server.
-@@ -3214,7 +3355,10 @@
+@@ -3214,7 +3379,10 @@
              request_config.timeout = Some(base_timeout + timeout);
          }
  
@@ -2297,7 +2332,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          let next_batch = response.next_batch.clone();
          let response = self.process_sync(response).await?;
  
-@@ -3287,7 +3431,8 @@
+@@ -3287,7 +3455,8 @@
      /// [argument docs]: #method.sync_once
      /// [`sync_with_callback`]: #method.sync_with_callback
      pub async fn sync(&self, sync_settings: crate::config::SyncSettings) -> Result<(), Error> {
@@ -2307,7 +2342,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Repeatedly call sync to synchronize the client state with the server.
-@@ -3570,10 +3715,34 @@
+@@ -3570,10 +3739,34 @@
  
      /// Get the notification settings of the current owner of the client.
      pub async fn notification_settings(&self) -> NotificationSettings {
@@ -2343,7 +2378,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      /// Create a new specialized `Client` that can process notifications.
      ///
      /// See [`CrossProcessLock::new`] to learn more about
-@@ -3596,6 +3765,12 @@
+@@ -3596,6 +3789,12 @@
                      .base_client
                      .clone_with_in_memory_state_store(cross_process_lock_config.clone(), false)
                      .await?,
@@ -2356,7 +2391,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                  self.inner.caches.supported_versions.value(),
                  self.inner.caches.well_known.value(),
                  self.inner.respect_login_well_known,
-@@ -3672,7 +3847,11 @@
+@@ -3672,7 +3871,11 @@
          let request =
              assign!(knock_room::v3::Request::new(room_id_or_alias), { reason, via: server_names });
          let response = self.send(request).await?;
@@ -2369,7 +2404,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          Ok(Room::new(self.clone(), base_room))
      }
  
-@@ -3704,14 +3883,16 @@
+@@ -3704,14 +3907,16 @@
                  .upload_size
          } else {
              #[allow(deprecated)]
@@ -2390,7 +2425,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
      }
  
-@@ -3740,9 +3921,13 @@
+@@ -3740,9 +3945,13 @@
      pub async fn enabled_thread_subscriptions(&self) -> Result<bool> {
          // Check if the client is configured to support thread subscriptions first.
          match self.base_client().threading_support {
@@ -2406,7 +2441,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          // Now, let's check that the server supports it.
-@@ -3888,7 +4073,14 @@
+@@ -3888,7 +4097,14 @@
              None
          };
  
@@ -2422,7 +2457,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          Ok(StoreSizes {
              crypto_store: crypto_store_size,
-@@ -3922,7 +4114,10 @@
+@@ -3922,7 +4138,10 @@
          &self,
          room_id: &RoomId,
      ) -> Result<Option<RoomPendingKeyBundleDetails>> {
@@ -2434,7 +2469,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Returns the [`DmRoomDefinition`] this client uses to check if a room is
-@@ -3982,7 +4177,9 @@
+@@ -3982,7 +4201,9 @@
  impl WeakClient {
      /// Construct a [`WeakClient`] from a `Arc<ClientInner>`.
      pub(crate) fn from_inner(client: &Arc<ClientInner>) -> Self {
@@ -2445,7 +2480,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Construct a [`WeakClient`] from a [`Client`].
-@@ -4070,8 +4267,10 @@
+@@ -4070,8 +4291,10 @@
      async fn test_sync_presence_is_shared_by_client_clones_and_notification_child() {
          let client = MockClientBuilder::new(None).build().await;
          let clone = client.clone();
@@ -2458,7 +2493,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          assert_eq!(client.sync_presence(), PresenceState::Online);
          assert_eq!(clone.sync_presence(), PresenceState::Online);
-@@ -4084,7 +4283,10 @@
+@@ -4084,7 +4307,10 @@
  
          assert_eq!(client.sync_presence(), PresenceState::Unavailable);
          assert_eq!(clone.sync_presence(), PresenceState::Unavailable);
@@ -2470,7 +2505,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          notification_client
              .set_presence(PresenceState::Offline, None, false)
-@@ -4110,7 +4312,10 @@
+@@ -4110,7 +4336,10 @@
                  .mount_as_scoped()
                  .await;
  
@@ -2482,7 +2517,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          client
-@@ -4127,7 +4332,10 @@
+@@ -4127,7 +4356,10 @@
                  .mount_as_scoped()
                  .await;
  
@@ -2494,7 +2529,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          {
-@@ -4180,7 +4388,9 @@
+@@ -4180,7 +4412,9 @@
          let client = MockClientBuilder::new(None).unlogged().build().await;
  
          assert_matches!(
@@ -2505,7 +2540,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              Err(Error::AuthenticationRequired)
          );
      }
-@@ -4248,7 +4458,13 @@
+@@ -4248,7 +4482,13 @@
              .await;
  
          // The `/versions` is on the homeserver (e.g. `matrix-client.matrix.org`).
@@ -2520,7 +2555,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let client = Client::builder()
              .insecure_server_name_no_tls(alice.server_name())
-@@ -4269,7 +4485,13 @@
+@@ -4269,7 +4509,13 @@
          let domain = homeserver_url.strip_prefix("http://").unwrap();
          let alice = UserId::parse("@alice:".to_owned() + domain).unwrap();
  
@@ -2535,7 +2570,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let client = Client::builder()
              .insecure_server_name_no_tls(alice.server_name())
-@@ -4277,7 +4499,10 @@
+@@ -4277,7 +4523,10 @@
              .await
              .unwrap();
  
@@ -2547,7 +2582,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(client.homeserver(), Url::parse(&homeserver_url).unwrap());
  
          let new_server = Url::parse("http://example.org").unwrap();
-@@ -4299,7 +4524,13 @@
+@@ -4299,7 +4548,13 @@
          let domain = server_url.strip_prefix("http://").unwrap();
          let alice = UserId::parse("@alice:".to_owned() + domain).unwrap();
  
@@ -2562,7 +2597,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          assert!(
              Client::builder()
-@@ -4323,7 +4554,8 @@
+@@ -4323,7 +4578,8 @@
                  builder.add_joined_room(
                      JoinedRoomBuilder::default()
                          .add_state_event(
@@ -2572,7 +2607,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                          )
                          .add_state_event(f.default_power_levels()),
                  );
-@@ -4367,7 +4599,12 @@
+@@ -4367,7 +4623,12 @@
  
          server.mock_login().error500().expect(2..).mount().await;
  
@@ -2586,7 +2621,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -4381,7 +4618,12 @@
+@@ -4381,7 +4642,12 @@
  
          server.mock_login().error500().expect(3..).mount().await;
  
@@ -2600,7 +2635,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -4416,7 +4658,10 @@
+@@ -4416,7 +4682,10 @@
          let result = &response.results[0];
          assert_eq!(result.user_id.to_string(), "@test:example.me");
          assert_eq!(result.display_name.clone().unwrap(), "Test");
@@ -2612,7 +2647,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert!(!response.limited);
      }
  
-@@ -4443,9 +4688,18 @@
+@@ -4443,9 +4712,18 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().no_server_versions().build().await;
  
@@ -2633,7 +2668,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert!(msc4028_enabled);
      }
  
-@@ -4454,7 +4708,10 @@
+@@ -4454,7 +4732,10 @@
          // Tracking recently visited rooms requires authentication
          let client = MockClientBuilder::new(None).unlogged().build().await;
          assert_matches!(
@@ -2645,7 +2680,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              Err(Error::AuthenticationRequired)
          );
  
-@@ -4465,21 +4722,39 @@
+@@ -4465,21 +4746,39 @@
          assert_eq!(account.get_recently_visited_rooms().await.unwrap().len(), 0);
  
          // Tracking a valid room id should add it to the list
@@ -2691,7 +2726,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(account.get_recently_visited_rooms().await.unwrap().len(), 2);
          assert_eq!(
              account.get_recently_visited_rooms().await.unwrap(),
-@@ -4487,7 +4762,10 @@
+@@ -4487,7 +4786,10 @@
          );
  
          // Tracking the first room yet again should move it to the front of the list
@@ -2703,7 +2738,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(account.get_recently_visited_rooms().await.unwrap().len(), 2);
          assert_eq!(
              account.get_recently_visited_rooms().await.unwrap(),
-@@ -4502,7 +4780,10 @@
+@@ -4502,7 +4804,10 @@
                  .unwrap();
          }
  
@@ -2715,7 +2750,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And the initial rooms should've been pushed out
          let rooms = account.get_recently_visited_rooms().await.unwrap();
-@@ -4515,7 +4796,8 @@
+@@ -4515,7 +4820,8 @@
  
      #[async_test]
      async fn test_client_no_cycle_with_event_cache() {
@@ -2725,7 +2760,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Wait for the init tasks to die.
          sleep(Duration::from_secs(1)).await;
-@@ -4530,12 +4812,21 @@
+@@ -4530,12 +4836,21 @@
              let response = SyncResponseBuilder::default()
                  .add_joined_room(JoinedRoomBuilder::new(room_id))
                  .build_sync_response();
@@ -2750,7 +2785,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          drop(client);
-@@ -4580,12 +4871,24 @@
+@@ -4580,12 +4895,24 @@
              .build()
              .await;
  
@@ -2777,7 +2812,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          drop(client);
  
-@@ -4612,24 +4915,50 @@
+@@ -4612,24 +4939,50 @@
  
          let supported = client.supported_versions().await.unwrap();
          assert!(supported.versions.contains(&MatrixVersion::V1_0));
@@ -2833,7 +2868,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(client.inner.caches.supported_versions.value(), CachedValue::Cached(value) if !value.has_expired());
  
          // Force an expiry of the data.
-@@ -4652,7 +4981,9 @@
+@@ -4652,7 +5005,9 @@
          let server_url = server.uri();
          let domain = server_url.strip_prefix("http://").unwrap();
          let server_name = <&ServerName>::try_from(domain).unwrap();
@@ -2844,7 +2879,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let well_known_mock = server
              .mock_well_known()
-@@ -4703,7 +5034,13 @@
+@@ -4703,7 +5058,13 @@
          // Now, reset the cache, and observe the endpoints being called again once.
          client.reset_well_known().await.unwrap();
  
@@ -2859,7 +2894,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Hits network again.
          assert_eq!(client.well_known_rtc_transports().await.unwrap(), rtc_foci);
-@@ -4734,10 +5071,14 @@
+@@ -4734,10 +5095,14 @@
          };
  
          let server = MatrixMockServer::new().await;
@@ -2876,7 +2911,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                  "rtc_transports": [
                      { "type": "livekit", "livekit_service_url": "https://livekit.example.com" }
-@@ -4751,9 +5092,15 @@
+@@ -4751,9 +5116,15 @@
          let client = server.client_builder().build().await;
  
          // First call hits the network.
@@ -2894,7 +2929,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(client.inner.caches.rtc_transports.value(), CachedValue::Cached(value) if !value.has_expired());
  
          drop(transports_mock);
-@@ -4762,7 +5109,9 @@
+@@ -4762,7 +5133,9 @@
          client.reset_rtc_transports();
  
          Mock::given(method("GET"))
@@ -2905,7 +2940,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                  "rtc_transports": [
                      { "type": "livekit", "livekit_service_url": "https://livekit.example.com" }
-@@ -4774,9 +5123,15 @@
+@@ -4774,9 +5147,15 @@
              .await;
  
          // Hits network again.
@@ -2923,7 +2958,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Force an expiry of the data.
          let mut ttl_value = TtlValue::new(Some(transports.clone()));
-@@ -4805,7 +5160,9 @@
+@@ -4805,7 +5184,9 @@
          // We expect it to be hit only once, despite several calls, thanks to the
          // negative caching.
          Mock::given(method("GET"))
@@ -2934,7 +2969,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                  "errcode": "M_UNRECOGNIZED",
                  "error": "Unrecognized request",
-@@ -4851,7 +5208,9 @@
+@@ -4851,7 +5232,9 @@
          };
  
          Mock::given(method("GET"))
@@ -2945,7 +2980,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(response)
              .named("transports mock")
              .expect(1)
-@@ -4862,7 +5221,9 @@
+@@ -4862,7 +5245,9 @@
      #[async_test]
      async fn test_discover_rtc_transports_prefers_the_endpoint() {
          let server = MatrixMockServer::new().await;
@@ -2956,7 +2991,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _transports_mock = mock_rtc_transports_endpoint(&server, true).await;
  
-@@ -4878,14 +5239,19 @@
+@@ -4878,14 +5263,19 @@
  
          let client = server.client_builder().build().await;
  
@@ -2978,7 +3013,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _transports_mock = mock_rtc_transports_endpoint(&server, false).await;
  
-@@ -4901,12 +5267,21 @@
+@@ -4901,12 +5291,21 @@
  
          // The homeserver doesn't implement the discovery endpoint, so the well-known
          // foci are used instead.
@@ -3002,7 +3037,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5051,7 +5426,10 @@
+@@ -5051,7 +5450,10 @@
              })
              .await;
  
@@ -3014,7 +3049,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(room.room_id(), room_id);
      }
  
-@@ -5080,8 +5458,12 @@
+@@ -5080,8 +5482,12 @@
              }
          });
  
@@ -3029,7 +3064,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(room.room_id(), room_id);
      }
  
-@@ -5092,7 +5474,12 @@
+@@ -5092,7 +5498,12 @@
          let room_id = room_id!("!room:example.org");
          // Room is not present so the client won't be able to find it. The call will
          // timeout.
@@ -3043,7 +3078,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5112,9 +5499,12 @@
+@@ -5112,9 +5523,12 @@
              .unwrap();
  
          // Room is locally present, but not synced, the call will timeout
@@ -3059,7 +3094,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5122,9 +5512,16 @@
+@@ -5122,9 +5536,16 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3078,7 +3113,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Ok(true));
      }
  
-@@ -5140,7 +5537,9 @@
+@@ -5140,7 +5561,9 @@
              .mount()
              .await;
  
@@ -3089,7 +3124,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Ok(false));
      }
  
-@@ -5149,9 +5548,16 @@
+@@ -5149,9 +5572,16 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3108,7 +3143,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Err(_));
      }
  
-@@ -5160,7 +5566,12 @@
+@@ -5160,7 +5590,12 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3122,7 +3157,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let ret = client
              .create_room_alias(
-@@ -5199,10 +5610,14 @@
+@@ -5199,10 +5634,14 @@
  
          server.mock_room_join(target_room_id).ok().mount().await;
  
@@ -3139,7 +3174,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert!(ret.is_ok());
      }
  
-@@ -5214,10 +5629,18 @@
+@@ -5214,10 +5653,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -3160,7 +3195,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5236,10 +5659,18 @@
+@@ -5236,10 +5683,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -3181,7 +3216,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5258,10 +5689,18 @@
+@@ -5258,10 +5713,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -3202,7 +3237,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5283,7 +5722,10 @@
+@@ -5283,7 +5746,10 @@
          server.mock_room_summary().ok(room_id).never().mount().await;
  
          // We create a locally cached joined room
@@ -3214,7 +3249,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, no server endpoint was reached
          let preview = client
-@@ -5312,8 +5754,11 @@
+@@ -5312,8 +5778,11 @@
              })
              .await;
  
@@ -3228,7 +3263,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let initial_value: MediaPreviewConfigEventContent = initial_value.unwrap();
          assert_eq!(initial_value.invite_avatars, Some(InviteAvatars::Off));
-@@ -5363,8 +5808,11 @@
+@@ -5363,8 +5832,11 @@
              })
              .await;
  
@@ -3242,7 +3277,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let initial_value: MediaPreviewConfigEventContent = initial_value.unwrap();
          assert_eq!(initial_value.invite_avatars, Some(InviteAvatars::Off));
-@@ -5401,7 +5849,11 @@
+@@ -5401,7 +5873,11 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3255,7 +3290,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          assert!(initial_value.is_none());
      }
-@@ -5413,12 +5865,33 @@
+@@ -5413,12 +5889,33 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3292,7 +3327,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5438,12 +5911,33 @@
+@@ -5438,12 +5935,33 @@
              .mount()
              .await;
  
@@ -3329,7 +3364,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5462,12 +5956,33 @@
+@@ -5462,12 +5980,33 @@
              .mount()
              .await;
  
@@ -3366,7 +3401,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5475,9 +5990,23 @@
+@@ -5475,9 +6014,23 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3392,7 +3427,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let data = vec![1, 2];
          let upload_request =
-@@ -5491,7 +6020,12 @@
+@@ -5491,7 +6044,12 @@
          let media_request = SendMediaUploadRequest::new(request);
  
          let error = media_request.await.err();
@@ -3406,7 +3441,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(max, uint!(1));
          assert_eq!(current, UInt::new_wrapping(data.len() as u64));
      }
-@@ -5544,7 +6078,9 @@
+@@ -5544,7 +6102,9 @@
  
          // Call each version of the endpoint once to check the timeouts.
          let mut stream = Box::pin(
@@ -3417,7 +3452,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          );
  
          timeout(Duration::from_secs(1), async {
-@@ -5569,14 +6105,25 @@
+@@ -5569,14 +6129,25 @@
          let response = SyncResponseBuilder::default()
              .add_joined_room(JoinedRoomBuilder::default().add_state_event(f.member(user_id)))
              .add_global_account_data(
@@ -3446,7 +3481,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5594,14 +6141,25 @@
+@@ -5594,14 +6165,25 @@
                      .add_state_event(f.member(user_id).invited(user_id).display_name("example")),
              )
              .add_global_account_data(
@@ -3475,7 +3510,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5623,14 +6181,25 @@
+@@ -5623,14 +6205,25 @@
                  JoinedRoomBuilder::default().add_state_event(f.member(user_id).leave()),
              )
              .add_global_account_data(
@@ -3504,7 +3539,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5640,7 +6209,10 @@
+@@ -5640,7 +6233,10 @@
  
          server.mock_get_device().ok().expect(1).mount().await;
  
@@ -3516,7 +3551,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5648,7 +6220,10 @@
+@@ -5648,7 +6244,10 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3528,7 +3563,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5658,7 +6233,10 @@
+@@ -5658,7 +6257,10 @@
  
          server.mock_get_device().error500().expect(1).mount().await;
  
@@ -3540,7 +3575,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5708,8 +6286,12 @@
+@@ -5708,8 +6310,12 @@
          macro_rules! assert_key_count {
              ($client: ident, $count:literal) => {{
                  let machine = $client.olm_machine().await;
@@ -3555,7 +3590,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                  assert_eq!(uploaded_key_counts, $count)
              }};
          }
-@@ -5762,7 +6344,12 @@
+@@ -5762,7 +6368,12 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3569,7 +3604,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // In the beginning there were no uploaded keys.
          assert_key_count!(client, 0);
-@@ -5793,7 +6380,9 @@
+@@ -5793,7 +6404,9 @@
          let client = server.client_builder().build().await;
  
          Mock::given(method("GET"))
@@ -5047,6 +5082,37 @@ diff -ruN a/src/event_cache/caches/room/pagination.rs b/src/event_cache/caches/r
          BackPaginationOutcome {
              reached_start,
              // This is a backwards pagination. `BackPaginationOutcome` expects events to
+diff -ruN a/src/event_cache/caches/room/state.rs b/src/event_cache/caches/room/state.rs
+--- a/src/event_cache/caches/room/state.rs
++++ b/src/event_cache/caches/room/state.rs
+@@ -755,6 +755,27 @@
+             return Ok(());
+         }
+ 
++        // Bloat: keep what the message showed, while the user asks for it.
++        if let Some(room) = self.state.weak_room.get()
++            && super::super::super::kept_redactions::keeping(&room)
++        {
++            let edits = find_event_relations(
++                &target_event_id,
++                &self.room_id,
++                Some(vec![RelationType::Replacement]),
++                &self.room_linked_chunk,
++                &self.store,
++            )
++            .await
++            .unwrap_or_default();
++            if let Some(content) =
++                super::super::super::kept_redactions::shown_content(&target_event, &edits)
++            {
++                super::super::super::kept_redactions::keep(&room, &target_event_id, &content)
++                    .await;
++            }
++        }
++
+         if let Some(redacted_event) = apply_redaction(
+             target_event_raw,
+             event.raw().cast_ref_unchecked::<SyncRoomRedactionEvent>(),
 diff -ruN a/src/event_cache/caches/thread/mod.rs b/src/event_cache/caches/thread/mod.rs
 --- a/src/event_cache/caches/thread/mod.rs
 +++ b/src/event_cache/caches/thread/mod.rs
@@ -5200,6 +5266,17 @@ diff -ruN a/src/event_cache/caches/thread/pagination.rs b/src/event_cache/caches
 diff -ruN a/src/event_cache/caches/thread/state.rs b/src/event_cache/caches/thread/state.rs
 --- a/src/event_cache/caches/thread/state.rs
 +++ b/src/event_cache/caches/thread/state.rs
+@@ -46,8 +46,8 @@
+             EventCacheError, Result,
+             deduplicator::{DeduplicationOutcome, filter_duplicate_events},
+             persistence::{
+-                find_event, find_event_with_relations, load_linked_chunk_metadata,
+-                send_updates_to_store,
++                find_event, find_event_relations, find_event_with_relations,
++                load_linked_chunk_metadata, send_updates_to_store,
+             },
+             states::{ReloadPreprocessing, StateLockReadGuard, StateLockWriteGuard},
+         },
 @@ -490,6 +490,19 @@
              return Ok((false, Vec::new()));
          }
@@ -5220,6 +5297,141 @@ diff -ruN a/src/event_cache/caches/thread/state.rs b/src/event_cache/caches/thre
          let has_new_gap = prev_batch_token.is_some();
  
          // If we've never waited for an initial previous-batch token, and we've now
+@@ -626,6 +639,27 @@
+             && deserialized.is_redacted()
+         {
+             return Ok(());
++        }
++
++        // Bloat: keep what the message showed, while the user asks for it.
++        if let Some(room) = self.state.weak_room.get()
++            && super::super::super::kept_redactions::keeping(&room)
++        {
++            let edits = find_event_relations(
++                &event_id,
++                &self.room_id,
++                Some(vec![RelationType::Replacement]),
++                &self.thread_linked_chunk,
++                &self.store,
++            )
++            .await
++            .unwrap_or_default();
++            if let Some(content) =
++                super::super::super::kept_redactions::shown_content(&target_event, &edits)
++            {
++                super::super::super::kept_redactions::keep(&room, &event_id, &content)
++                    .await;
++            }
+         }
+ 
+         if let Some(redacted_event) = apply_redaction(
+diff -ruN a/src/event_cache/kept_redactions.rs b/src/event_cache/kept_redactions.rs
+--- a/src/event_cache/kept_redactions.rs
++++ b/src/event_cache/kept_redactions.rs
+@@ -0,0 +1,103 @@
++// Bloat: keep what a message showed when a redaction of it arrives, while the
++// user asks for it. See `Client::set_keep_redacted_content`.
++// SPDX-License-Identifier: Apache-2.0
++
++use matrix_sdk_base::event_cache::Event;
++use ruma::{EventId, MilliSecondsSinceUnixEpoch, OwnedUserId};
++use serde::Deserialize;
++use serde_json::value::RawValue;
++
++use crate::Room;
++
++/// The content `target` showed: the new content of its latest edit by the
++/// same sender, or its own. Only for a room message whose content was
++/// readable, so never for ciphertext that could not be decrypted.
++pub(super) fn shown_content(target: &Event, edits: &[Event]) -> Option<Box<RawValue>> {
++    #[derive(Deserialize)]
++    struct Edit {
++        #[serde(rename = "m.new_content")]
++        new_content: Box<RawValue>,
++    }
++    let message = |event: &Event| {
++        event.raw().get_field::<String>("type").ok().flatten().as_deref() == Some("m.room.message")
++    };
++    if !message(target) {
++        return None;
++    }
++    let raw = target.raw();
++    let sender = raw.get_field::<OwnedUserId>("sender").ok().flatten()?;
++    let content = raw.get_field::<Box<RawValue>>("content").ok().flatten()?;
++    let latest = edits
++        .iter()
++        .filter(|edit| {
++            message(edit)
++                && edit.raw().get_field::<OwnedUserId>("sender").ok().flatten().as_ref()
++                    == Some(&sender)
++        })
++        .filter_map(|edit| {
++            let raw = edit.raw();
++            // A redacted edit no longer has new content.
++            let edit = raw.get_field::<Edit>("content").ok().flatten()?;
++            let at = raw.get_field::<MilliSecondsSinceUnixEpoch>("origin_server_ts").ok().flatten()?;
++            Some((at, edit.new_content))
++        })
++        .max_by_key(|(at, _)| *at);
++    Some(latest.map_or(content, |(_, content)| content))
++}
++
++/// Whether `room`'s client keeps redacted content.
++pub(super) fn keeping(room: &Room) -> bool {
++    room.client().keeps_redacted_content()
++}
++
++/// Keeps `content` for the redacted `event`. A failure only loses the copy.
++pub(super) async fn keep(room: &Room, event: &EventId, content: &RawValue) {
++    #[cfg(feature = "sqlite")]
++    if let Some(store) = room.client().inner.local_search_store.as_ref()
++        && let Err(error) = store.keep_redacted_content(room.room_id(), event, content).await
++    {
++        tracing::warn!("could not keep a redacted message: {error}");
++    }
++    #[cfg(not(feature = "sqlite"))]
++    let _ = (room, event, content);
++}
++
++#[cfg(test)]
++mod tests {
++    use matrix_sdk_test::event_factory::EventFactory;
++    use ruma::{event_id, room_id, user_id};
++
++    use super::shown_content;
++
++    #[test]
++    fn test_shown_content_is_the_latest_edit_by_the_sender() {
++        let f = EventFactory::new().room(room_id!("!r:e.org")).sender(user_id!("@a:e.org"));
++        let original = f.text_msg("first").event_id(event_id!("$m")).into_event();
++        let body = |content: Option<Box<serde_json::value::RawValue>>| {
++            serde_json::from_str::<serde_json::Value>(content.unwrap().get()).unwrap()["body"]
++                .as_str()
++                .unwrap()
++                .to_owned()
++        };
++        assert_eq!(body(shown_content(&original, &[])), "first");
++
++        let edit = |text: &str, ts: u64, sender| {
++            f.text_msg(format!("* {text}"))
++                .sender(sender)
++                .edit(event_id!("$m"), ruma::events::room::message::RoomMessageEventContent::text_plain(text).into())
++                .server_ts(ts)
++                .into_event()
++        };
++        let edits = [
++            edit("second", 2, user_id!("@a:e.org")),
++            edit("third", 3, user_id!("@a:e.org")),
++            // Another sender cannot edit the message.
++            edit("forged", 4, user_id!("@b:e.org")),
++        ];
++        assert_eq!(body(shown_content(&original, &edits)), "third");
++
++        // Nothing is kept for events that are not readable messages.
++        let reaction = f.reaction(event_id!("$m"), "👍").into_event();
++        assert!(shown_content(&reaction, &[]).is_none());
++    }
++}
 diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
 --- a/src/event_cache/mod.rs
 +++ b/src/event_cache/mod.rs
@@ -5228,7 +5440,15 @@ diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
  // Copyright 2024 The Matrix.org Foundation C.I.C.
  //
  // Licensed under the Apache License, Version 2.0 (the "License");
-@@ -789,7 +790,7 @@
+@@ -59,6 +60,7 @@
+ pub(crate) mod back_pagination_queue;
+ mod caches;
+ mod deduplicator;
++mod kept_redactions;
+ mod persistence;
+ #[cfg(feature = "e2e-encryption")]
+ mod redecryptor;
+@@ -789,7 +791,7 @@
  
  #[cfg(test)]
  mod tests {
@@ -5237,7 +5457,7 @@ diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
  
      use assert_matches::assert_matches;
      use futures_util::FutureExt as _;
-@@ -798,16 +799,11 @@
+@@ -798,16 +800,11 @@
          linked_chunk::{ChunkIdentifier, LinkedChunkId, Position, Update},
          sync::{JoinedRoomUpdate, RoomUpdates, Timeline},
      };
@@ -5256,7 +5476,7 @@ diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
  
      #[async_test]
      async fn test_must_explicitly_subscribe() {
-@@ -1096,7 +1092,16 @@
+@@ -1096,7 +1093,16 @@
      #[cfg(not(target_family = "wasm"))]
      #[async_test]
      async fn test_no_refcycle_event_cache_tasks() {

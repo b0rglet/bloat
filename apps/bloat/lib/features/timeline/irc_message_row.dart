@@ -12,6 +12,7 @@ import '../../core/reaction_details_backend.dart';
 import '../account/user_verification.dart';
 import '../threads/thread_name_widgets.dart';
 import 'timeline_layout.dart';
+import 'edit_history_dialog.dart';
 import 'message_text.dart';
 import 'mobile_message_selection.dart';
 import 'member_avatars.dart';
@@ -77,6 +78,13 @@ class MessageRow extends StatelessWidget {
       message.kind == MessageKind.sticker && attachmentView != null;
 
   Widget _messageContent(BuildContext context, BloatThemeData theme) {
+    // What a removed message said, kept while Show deleted messages is on.
+    final deleted = message.kind == MessageKind.redacted
+        ? message.deletedBody
+        : null;
+    final history = controller != null && roomId != null && deleted == null
+        ? controller!
+        : null;
     final content =
         pollView ??
         (_stickerBody ? IgnoreBaseline(child: attachmentView!) : null) ??
@@ -84,15 +92,35 @@ class MessageRow extends StatelessWidget {
           previewBackend: controller?.accountBackend is ConversationToolsBackend
               ? controller!.accountBackend as ConversationToolsBackend
               : null,
-          body: message.body,
-          formattedBody: message.formattedBody,
-          edited: message.edited,
+          body: deleted ?? message.body,
+          formattedBody: deleted != null
+              ? message.deletedFormattedBody
+              : message.formattedBody,
+          edited: message.edited && deleted == null,
+          onEditedTap: history != null && canShowEditHistory(history, message)
+              ? () => showEditHistory(
+                  context,
+                  controller: history,
+                  roomId: roomId!,
+                  message: message,
+                )
+              : null,
           onMessageLink: onMessageLink,
           members: members,
           roomId: roomId,
           key: ValueKey('message-body-${message.id}'),
           // An action reads as IRC shows it: the sender, then what they did.
-          leading: message.emote
+          // A kept deleted message says it was removed before its text.
+          leading: deleted != null
+              ? TextSpan(
+                  text: 'Deleted: ',
+                  style: TextStyle(
+                    fontStyle: FontStyle.italic,
+                    fontWeight: FontWeight.w500,
+                    color: theme.colors.secondaryText,
+                  ),
+                )
+              : message.emote
               ? TextSpan(
                   text: '${message.senderName} ',
                   style: TextStyle(
@@ -108,7 +136,9 @@ class MessageRow extends StatelessWidget {
             color: message.kind == MessageKind.text
                 ? theme.colors.text
                 : theme.colors.secondaryText,
-            fontStyle: message.kind == MessageKind.text && !message.emote
+            fontStyle:
+                message.kind == MessageKind.text && !message.emote ||
+                    deleted != null
                 ? FontStyle.normal
                 : FontStyle.italic,
           ),

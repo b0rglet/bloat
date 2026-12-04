@@ -67,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 42;
+const ABI_VERSION: u32 = 43;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -477,6 +477,15 @@ async fn dispatch(
         224 => {
             let rooms = r.u32()?;
             reply!(session(handle)?.set_warm_rooms(rooms).await?);
+        }
+        225 => {
+            let room = r.string()?;
+            let event = r.string()?;
+            reply!(session(handle)?.edit_history(room, event).await?);
+        }
+        226 => {
+            let keep = r.boolean()?;
+            reply!(session(handle)?.set_keep_deleted_messages(keep).await?);
         }
         175 => {
             let room = r.string()?;
@@ -1562,7 +1571,7 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 42);
+        assert_eq!(bloat_abi_version(), 43);
         assert!(
             include_str!("../include/bloat_matrix.h")
                 .contains(&format!("Desktop ABI v{};", bloat_abi_version()))

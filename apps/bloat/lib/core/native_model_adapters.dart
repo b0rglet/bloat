@@ -375,6 +375,8 @@ ChatMessage _timelineMessage(
     status: _sendStatus(message.status)!,
     kind: _messageKind(message.kind),
     emote: message.emote,
+    deletedBody: message.deletedBody,
+    deletedFormattedBody: message.deletedFormattedBody,
   );
 }
 

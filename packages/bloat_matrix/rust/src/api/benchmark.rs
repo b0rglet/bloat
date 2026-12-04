@@ -58,6 +58,8 @@ pub(crate) fn timeline(rows: u32, body_bytes: u32, sequence: u32) -> TimelineUpd
                 redaction_status: None,
                 attachment: None,
                 emote: false,
+                deleted_body: None,
+                deleted_formatted_body: None,
             })
             .collect(),
     }

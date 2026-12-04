@@ -168,6 +168,22 @@ class ChatSession extends NativeHandle {
   Future<void> setWarmRooms(int rooms) =>
       _call(224, WireWriter()..u32(rooms), (_) {});
 
+  /// Every version of the message [eventId] in [roomId], oldest first: the
+  /// original, then each edit by its sender.
+  Future<List<MessageVersion>> editHistory(String roomId, String eventId) =>
+      _call(
+        225,
+        WireWriter()
+          ..string(roomId)
+          ..string(eventId),
+        (r) => r.list(() => readMessageVersion(r)),
+      );
+
+  /// Keeps, from now on, what messages showed when they are removed, and
+  /// returns it with them. Turning it off erases everything kept.
+  Future<void> setKeepDeletedMessages(bool keep) =>
+      _call(226, WireWriter()..boolean(keep), (_) {});
+
   Future<void> setThreadName(String roomId, String rootEventId, String name) =>
       _call(
         174,

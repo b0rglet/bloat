@@ -333,6 +333,9 @@ pub(crate) struct ClientInner {
     pub(crate) local_media_store: Option<matrix_sdk_sqlite::SqliteMediaStore>,
     #[cfg(feature = "sqlite")]
     pub(crate) local_state_store: Option<matrix_sdk_sqlite::SqliteStateStore>,
+    /// Bloat: whether the event cache keeps what a message showed when it is
+    /// redacted. See [`Client::set_keep_redacted_content`].
+    pub(crate) keep_redacted_content: SharedObservable<bool>,
 
     /// Collection of in-memory caches for the [`Client`].
     pub(crate) caches: ClientCaches,
@@ -508,6 +511,7 @@ impl ClientInner {
             local_media_store,
             #[cfg(feature = "sqlite")]
             local_state_store,
+            keep_redacted_content: SharedObservable::new(false),
             caches,
             locks: Default::default(),
             cross_process_lock_config,
@@ -948,6 +952,26 @@ impl Client {
     #[cfg(feature = "sqlite")]
     pub fn local_thread_store(&self) -> Option<&matrix_sdk_sqlite::SqliteEventCacheStore> {
         self.inner.local_search_store.as_ref()
+    }
+
+    /// Bloat: keeps, from now on, what each message in the persistent event
+    /// cache showed when a redaction of it arrives: its content, or that of its
+    /// latest edit by the same sender. The local SQLite store holds it encrypted
+    /// until the event leaves the store. Off by default, as the Matrix
+    /// specification expects clients to discard redacted content; turning it
+    /// off does not erase what was kept.
+    pub fn set_keep_redacted_content(&self, keep: bool) {
+        self.inner.keep_redacted_content.set_if_not_eq(keep);
+    }
+
+    /// Bloat: whether redacted content is being kept.
+    pub fn keeps_redacted_content(&self) -> bool {
+        self.inner.keep_redacted_content.get()
+    }
+
+    /// Bloat: changes of [`Client::keeps_redacted_content`].
+    pub fn subscribe_keep_redacted_content(&self) -> Subscriber<bool> {
+        self.inner.keep_redacted_content.subscribe()
     }
 
     /// Durable encrypted local search over every persisted room and thread event.

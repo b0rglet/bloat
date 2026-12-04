@@ -1,6 +1,7 @@
 import 'account_navigation_scope.dart';
 import '../core/conversation_cache.dart';
 import '../core/warm_rooms_backend.dart';
+import '../core/message_history_backend.dart';
 import '../core/appearance.dart';
 import '../core/experimental_preferences.dart';
 import 'glass_widgets.dart';
@@ -905,6 +906,22 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         unawaited(backend.setWarmRooms(rooms).catchError((Object _) {}));
       }
     }
+    _applyDeletedMessages();
+  }
+
+  /// Keeps what removed messages said in every account while Show deleted
+  /// messages is on; turning it off erases what was kept. Applied with the
+  /// warm rooms, before an account's first sync.
+  void _applyDeletedMessages() {
+    final keep = _appearance.showDeletedMessages;
+    for (final account in _accounts.values) {
+      if (account.controller.backend
+          case final DeletedMessagesBackend backend) {
+        unawaited(
+          backend.setKeepDeletedMessages(keep).catchError((Object _) {}),
+        );
+      }
+    }
   }
 
   void _syncViews({String? select}) {
@@ -1520,6 +1537,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
 
   void _setAppearance(AppearancePreferences value) {
     if (_exitPending || _appearanceUnavailable != null) return;
+    // Cached rooms may hold deleted messages' text, which turning the setting
+    // off erases.
+    if (_appearance.showDeletedMessages && !value.showDeletedMessages) {
+      _conversationCache.clear();
+    }
     _conversationCache.maxBytes = value.conversationCacheLimit.bytes;
     setState(() => _appearance = value);
     _applyWarmRooms();

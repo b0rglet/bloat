@@ -6640,7 +6640,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite",
         "upstream_archive_sha256": "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-sqlite/matrix-sdk-sqlite-0.19.1.crate",
-        "source_tree_sha256": "748762f5d44f3deac1976ec3c65ddd9d125f59d864c0f3d2599b60add47de65c"
+        "source_tree_sha256": "9a5985f4fd4dbc37dd4fdc7e73443b6a7e33b373c0cb4ca9746695b381b51025"
       },
       "notices": [
         {
@@ -6738,7 +6738,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "9dace3e6f267ef39c477245c26dfeb820ec2a39a2f833e1aa99c2f09d664061d"
+        "source_tree_sha256": "1a1576c60f813843e612f4980d4cb1da00044009c43804abb08fdf4b1fe02b3b"
       },
       "notices": [
         {

@@ -60,6 +60,7 @@ use crate::{
 pub(crate) mod back_pagination_queue;
 mod caches;
 mod deduplicator;
+mod kept_redactions;
 mod persistence;
 #[cfg(feature = "e2e-encryption")]
 mod redecryptor;

@@ -66,6 +66,7 @@ class AppearancePreferences {
     this.showMessageSeconds = true,
     this.clockFormat = ClockFormat.twentyFourHour,
     this.hoverActions = const {},
+    this.showDeletedMessages = false,
   }) : assert(messageTextSize >= 11 && messageTextSize <= 22);
 
   final BloatPalette palette;
@@ -77,6 +78,10 @@ class AppearancePreferences {
   final bool showInlineImages, showMessageDates, showMessageSeconds;
   final ClockFormat clockFormat;
   final Set<MessageHoverAction> hoverActions;
+
+  /// Keep what messages said when they are removed, on this device, and show
+  /// it with them. Off, as Matrix expects clients to discard removed content.
+  final bool showDeletedMessages;
   double get rowPadding => density == MessageDensity.compact ? 3 : 6;
 
   AppearancePreferences copyWith({
@@ -92,6 +97,7 @@ class AppearancePreferences {
     bool? showMessageSeconds,
     ClockFormat? clockFormat,
     Set<MessageHoverAction>? hoverActions,
+    bool? showDeletedMessages,
   }) => AppearancePreferences(
     palette: palette ?? this.palette,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
@@ -106,6 +112,7 @@ class AppearancePreferences {
     showMessageSeconds: showMessageSeconds ?? this.showMessageSeconds,
     clockFormat: clockFormat ?? this.clockFormat,
     hoverActions: hoverActions ?? this.hoverActions,
+    showDeletedMessages: showDeletedMessages ?? this.showDeletedMessages,
   );
 
   Map<String, Object> toJson() => {
@@ -124,6 +131,7 @@ class AppearancePreferences {
       for (final action in MessageHoverAction.values)
         if (hoverActions.contains(action)) action.name,
     ],
+    'showDeletedMessages': showDeletedMessages,
   };
 
   factory AppearancePreferences.fromJson(Map<String, dynamic> value) {
@@ -168,6 +176,7 @@ class AppearancePreferences {
               when names.contains(action.name))
             action,
       }),
+      showDeletedMessages: value['showDeletedMessages'] as bool? ?? false,
     );
   }
 }

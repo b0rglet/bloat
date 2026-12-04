@@ -521,6 +521,8 @@ impl Worker {
                 )
                 .await
                 .map_err(core)?;
+                super::super::message_history::attach_kept(&session.client, timeline.room(), &mut messages)
+                    .await;
                 Ok(json!(messages.iter().map(|message| json!({"id": message.id, "event": message.event_id,
                     "transaction": message.transaction_id, "body": message.body, "own": message.is_own,
                     "thread_root":message.thread_root_id,"replies":message.thread_reply_count,
@@ -529,6 +531,8 @@ impl Worker {
                         "mime": a.mime, "size": a.size, "image": a.image, "transferred": a.transferred, "total": a.total})),
                     "edit_status": message.edit_status.as_ref().map(|status| format!("{status:?}")),
                     "redaction_status": message.redaction_status.as_ref().map(|status| format!("{status:?}")),
+                    "edited": message.edited, "deleted_body": message.deleted_body,
+                    "deleted_formatted_body": message.deleted_formatted_body,
                     "changes": message.pending_changes.iter().map(|change| json!({"transaction":change.transaction_id,
                         "kind":change.kind,"failed":change.failed,"retry":change.can_retry})).collect::<Vec<_>>()
                 })).collect::<Vec<_>>()))
@@ -557,6 +561,20 @@ impl Worker {
                     text(args, "row")?.to_owned(),
                     text(args, "key")?.to_owned(),
                 )
+                .await
+                .map(|_| Value::Null)
+                .map_err(core),
+            "edit_history" => session
+                .edit_history(text(args, "room")?.to_owned(), text(args, "event")?.to_owned())
+                .await
+                .map(|versions| {
+                    json!(versions.iter().map(|version| json!({"body": version.body,
+                        "formatted": version.formatted_body, "ts": version.timestamp_ms}))
+                        .collect::<Vec<_>>())
+                })
+                .map_err(core),
+            "keep_deleted" => session
+                .set_keep_deleted_messages(args["keep"].as_bool().ok_or("Missing keep")?)
                 .await
                 .map(|_| Value::Null)
                 .map_err(core),

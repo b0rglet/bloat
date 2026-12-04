@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v42; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v43; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Replies end with optional image attachment metadata. 216 takes room, target event,
  * and image revision and returns optional thumbnail bytes.
  * Room summaries end with an optional activity timestamp (u64 ms), optional room avatar key,
@@ -15,9 +15,11 @@ extern "C" {
  * notifications, mentions). Spaces list at most 4,096 children, joined rooms first.
  * Timeline read receipts contain a user ID and optional u64 timestamp in ms; a message lists
  * at most 64, keeping its author's, followed by a u32 count of all its readers.
- * Messages end with an optional sender avatar key. 214 reads local member profiles
- * (room, user) -> name, optional avatar key. 215 fetches a thumbnail
- * (room, user, expected key) -> optional bytes.
+ * Messages end with an optional sender avatar key, the action flag and the optional
+ * plain and HTML text kept for a removed message. 225 lists a message's versions
+ * (room, event) -> body, optional HTML, u64 ms; 226 keeps removed messages' text (bool).
+ * 214 reads local member profiles (room, user) -> name, optional avatar key. 215 fetches a
+ * thumbnail (room, user, expected key) -> optional bytes.
  * 212 fetches the current room avatar thumbnail (room, expected key) -> optional bytes.
  * 213 lists highlighted events (room, cached, optional cursor) -> events and optional next cursor.
  * 208 opens a local archive (path, key, user, device) -> archive handle.

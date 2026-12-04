@@ -176,3 +176,14 @@ returned events already known, so opening it took one request per sync batch.
 The thread cache now applies the room cache's rule. A patched SDK test syncs a
 thread's replies in separate batches and requires a stored gap only before the
 first batch and before a limited sync.
+
+The client can keep what a redacted message showed, for a user who asks to see
+deleted messages. `Client::set_keep_redacted_content` is off by default, as the
+Matrix specification expects clients to discard redacted content. While it is
+on, the room and thread caches, just before they replace a stored room message
+with its redacted form, keep its readable content, or the new content of its
+latest edit by the same sender, in the local SQLite store. Ciphertext that was
+never decrypted, other event types and edits by other members are not kept. A
+failure to keep loses only the copy; the redaction applies regardless. Changes
+of the setting are observable, so presentations can show or hide kept content.
+A patched SDK test covers the choice of content.

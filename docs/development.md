@@ -777,6 +777,38 @@ kick/ban/unban and role editing according to current SDK/server permissions;
 message actions expose reporting and permitted moderator removal. Mutations
 retain their originating account and recheck permissions at the native boundary.
 
+An edited message offers **Edit history…** in its menu, and its "(edited)"
+marker opens the same list: the original, then each edit by its sender, oldest
+first, with times and formatting. Edits come from the server's `m.replace`
+relations, joined by those this device stored, so the history still shows
+offline; in encrypted rooms each edit decrypts with the room keys. Edits by
+other members, which cannot replace a message, are left out.
+
+**Settings → Appearance → Show deleted messages** is off by default, as the
+Matrix specification expects clients to discard removed content. While it is
+on, the patched SDK keeps what a message showed when its removal arrives (its
+text, or that of its latest edit) in the encrypted local event store, and the
+timeline shows it after "Deleted:". Only messages this device had received
+before they were removed can show; one sent and removed while Bloat was closed,
+or seen first on another device, arrives already empty. The kept text never
+reaches search, exports, notifications or other devices. It is removed with its
+event, and turning the setting off erases all of it. The setting reaches each
+account before its first sync.
+
+`dart tool/test_message_history.dart` (after `bash tool/setup_matrix.sh`)
+checks both against a disposable Tuwunel server with real SDK sessions in an
+encrypted room: a message edited twice lists three versions, and a removed
+edited message shows its latest text to a reader who keeps deleted messages,
+not to one who does not, until the setting is turned off. It also records what
+the server returns under MSC2815, the unfinished proposal that lets a room
+moderator fetch a removed event's original content with
+`fi.mau.msc2815.include_unredacted_content=true`. Tuwunel 1.9.4 advertises and
+enables it by default (originals kept 60 days): a moderator receives the
+original event, which in an encrypted room is still ciphertext, and a member
+below the redaction power level receives `M_FORBIDDEN`. Synapse implements it
+only with `experimental_features.msc2815_enabled` and otherwise ignores the
+parameter. Bloat does not use it.
+
 ## Room polls
 
 Enter `/poll` in a room or thread to open the poll editor. Confirming the form sends an

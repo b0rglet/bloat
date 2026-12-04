@@ -148,3 +148,12 @@ Snapshot shutdown releases pinned readers before the store is reopened.
 
 Each SQLite media send persists its runnable upload and its dependent send in
 one state-store transaction. A failed insert rolls back both records.
+
+Event-cache schema v23 adds `bloat_kept_redactions`, the content a redacted
+message showed while the user asks Bloat to show deleted messages. Its event
+and room keys are hashed like the `events` table's and its content is encrypted
+with the store cipher, with no plaintext fallback. The first content kept for an
+event stays. A trigger removes the copy with its event, so removing a room or
+clearing the cache removes it too, and the store can erase every copy at once.
+Search, exports and notifications never read this table. A regression keeps,
+reads, scopes and erases content and checks the stored bytes are not readable.

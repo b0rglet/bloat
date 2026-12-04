@@ -180,8 +180,11 @@ record!(
     poll,
     formatted_body,
     sender_avatar,
-    emote
+    emote,
+    deleted_body,
+    deleted_formatted_body
 );
+record!(MessageVersion, body, formatted_body, timestamp_ms);
 record!(
     TimelineUpdate,
     subscription_id,

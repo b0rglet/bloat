@@ -510,6 +510,11 @@ void main() {
     expect(timeline.messages[0].emote, isFalse);
     expect(timeline.messages[0].reply!.emote, isTrue);
     expect(timeline.messages[1].emote, isTrue);
+    // What a deleted message showed, kept on this device.
+    expect(timeline.messages[0].deletedBody, isNull);
+    expect(timeline.messages[0].deletedFormattedBody, isNull);
+    expect(timeline.messages[1].deletedBody, 'Deleted words');
+    expect(timeline.messages[1].deletedFormattedBody, '<i>Deleted</i> words');
     final full = timeline.messages[0],
         reply = full.reply!,
         replyImage = reply.image!,
@@ -939,6 +944,17 @@ void main() {
         name2.error,
       ],
       [null, false, 'Renamed', false, null],
+    );
+    final versions = reader.list(() => readMessageVersion(reader));
+    expect(
+      [
+        for (final version in versions)
+          [version.body, version.formattedBody, version.timestampMs],
+      ],
+      [
+        ['Frist', null, 9000000001],
+        ['First', '<b>First</b>', 9000000002],
+      ],
     );
     reader.finish();
   });

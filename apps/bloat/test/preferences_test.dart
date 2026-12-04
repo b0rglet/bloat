@@ -40,6 +40,18 @@ void main() {
     expect(value['clockFormat'], 'twelveHour');
   });
 
+  test('deleted messages stay hidden unless the setting was saved on', () {
+    expect(AppearancePreferences.fromJson({}).showDeletedMessages, isFalse);
+    final on = const AppearancePreferences().copyWith(
+      showDeletedMessages: true,
+    );
+    expect(on.toJson()['showDeletedMessages'], isTrue);
+    expect(
+      AppearancePreferences.fromJson(on.toJson()).showDeletedMessages,
+      isTrue,
+    );
+  });
+
   test('old workspaces default to full dates, seconds and 24-hour time', () {
     final value = AppearancePreferences.fromJson({});
     expect(value.showMessageDates, isTrue);

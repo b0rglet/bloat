@@ -64,6 +64,7 @@ use crate::{
 };
 
 /// Bounded context and navigation over the SDK's persisted linked chunks.
+mod kept_redactions;
 pub mod local_context;
 mod receipt_projection;
 /// Encrypted, resumable local message search owned by this event store.
@@ -957,6 +958,12 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
         conn.with_transaction(|txn| {
             txn.execute_batch(include_str!("../migrations/event_cache_store/022_search_generation.sql"))?;
             txn.set_db_version(22)
+        }).await?;
+    }
+    if version < 23 {
+        conn.with_transaction(|txn| {
+            txn.execute_batch(include_str!("../migrations/event_cache_store/023_kept_redactions.sql"))?;
+            txn.set_db_version(23)
         }).await?;
     }
     Ok(())

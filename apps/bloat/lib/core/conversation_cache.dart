@@ -166,6 +166,8 @@ class ConversationCache extends ChangeNotifier {
         _string(m.senderAvatar) +
         _string(m.body) +
         _string(m.formattedBody) +
+        _string(m.deletedBody) +
+        _string(m.deletedFormattedBody) +
         _string(m.transactionId) +
         _attachment(m.attachment);
     if (m.reply case final r?) {

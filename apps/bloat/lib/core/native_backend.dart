@@ -21,6 +21,7 @@ import 'account_lifecycle.dart';
 import 'chat_backend.dart';
 import 'thread_backend.dart';
 import 'warm_rooms_backend.dart';
+import 'message_history_backend.dart';
 import 'thread_names.dart';
 import 'event_navigation_backend.dart';
 import 'models.dart';
@@ -74,6 +75,8 @@ class NativeBackend
         ThreadOverviewBackend,
         ConcurrentTimelineBackend,
         WarmRoomsBackend,
+        EditHistoryBackend,
+        DeletedMessagesBackend,
         ThreadMediaBackend,
         MediaHistoryBackend,
         IncomingVerificationBackend,
@@ -136,6 +139,32 @@ class NativeBackend
     if (_timelineOnly || rooms == _warmRooms) return;
     await coreCall(() => _session.setWarmRooms(rooms));
     _warmRooms = rooms;
+  }
+
+  @override
+  Future<List<MessageVersion>> editHistory(String roomId, String eventId) =>
+      coreCall(() async {
+        final versions = await _session.editHistory(roomId, eventId);
+        return [
+          for (final version in versions)
+            MessageVersion(
+              body: version.body,
+              formattedBody: version.formattedBody,
+              timestamp: DateTime.fromMillisecondsSinceEpoch(
+                version.timestampMs,
+              ),
+            ),
+        ];
+      });
+
+  bool? _keepDeleted;
+
+  @override
+  Future<void> setKeepDeletedMessages(bool keep) async {
+    // The account's thread pane views share its setting.
+    if (_timelineOnly || keep == _keepDeleted) return;
+    await coreCall(() => _session.setKeepDeletedMessages(keep));
+    _keepDeleted = keep;
   }
 
   @override

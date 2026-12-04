@@ -403,6 +403,13 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 43 ends each timeline message with the optional plain and HTML text kept
+for a removed message, present only while the user shows deleted messages.
+Operation 225 takes a room and an event and returns the message's versions,
+original first: body, optional HTML and a u64 time in ms each. Operation 226
+takes a boolean: true keeps what messages show when they are removed, from then
+on; false stops that and erases everything kept.
+
 ABI 40 adds operation 223, which takes a room, a read-through event and at
 most 100 event IDs, and returns those that the room's event cache places at
 or before that event, leaving out thread replies by their cleartext

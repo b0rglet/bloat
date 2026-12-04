@@ -46,8 +46,8 @@ use super::{
             EventCacheError, Result,
             deduplicator::{DeduplicationOutcome, filter_duplicate_events},
             persistence::{
-                find_event, find_event_with_relations, load_linked_chunk_metadata,
-                send_updates_to_store,
+                find_event, find_event_relations, find_event_with_relations,
+                load_linked_chunk_metadata, send_updates_to_store,
             },
             states::{ReloadPreprocessing, StateLockReadGuard, StateLockWriteGuard},
         },
@@ -639,6 +639,27 @@ impl<'a> StateLockWriteGuard<'a, ThreadEventCacheState> {
             && deserialized.is_redacted()
         {
             return Ok(());
+        }
+
+        // Bloat: keep what the message showed, while the user asks for it.
+        if let Some(room) = self.state.weak_room.get()
+            && super::super::super::kept_redactions::keeping(&room)
+        {
+            let edits = find_event_relations(
+                &event_id,
+                &self.room_id,
+                Some(vec![RelationType::Replacement]),
+                &self.thread_linked_chunk,
+                &self.store,
+            )
+            .await
+            .unwrap_or_default();
+            if let Some(content) =
+                super::super::super::kept_redactions::shown_content(&target_event, &edits)
+            {
+                super::super::super::kept_redactions::keep(&room, &event_id, &content)
+                    .await;
+            }
         }
 
         if let Some(redacted_event) = apply_redaction(

@@ -5,6 +5,7 @@ mod client_setup;
 mod errors;
 pub mod history;
 pub mod message_actions;
+mod message_history;
 pub mod notifications;
 mod polls;
 pub mod read_state;

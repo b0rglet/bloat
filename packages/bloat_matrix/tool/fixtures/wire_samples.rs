@@ -427,6 +427,8 @@ fn main() -> io::Result<()> {
                 formatted_body: Some("<b>A cat</b>".into()),
                 sender_avatar: Some("mxc://test/u".into()),
                 emote: false,
+                deleted_body: None,
+                deleted_formatted_body: None,
             },
             TimelineMessage {
                 id: "item-2".into(),
@@ -461,6 +463,8 @@ fn main() -> io::Result<()> {
                 formatted_body: None,
                 sender_avatar: None,
                 emote: true,
+                deleted_body: Some("Deleted words".into()),
+                deleted_formatted_body: Some("<i>Deleted</i> words".into()),
             },
         ],
         read_event_id: Some("$read-marker".into()),
@@ -642,6 +646,19 @@ fn main() -> io::Result<()> {
         send_failed: false,
         error: None,
     }
+    .write(&mut bytes);
+    vec![
+        MessageVersion {
+            body: "Frist".into(),
+            formatted_body: None,
+            timestamp_ms: 9_000_000_001,
+        },
+        MessageVersion {
+            body: "First".into(),
+            formatted_body: Some("<b>First</b>".into()),
+            timestamp_ms: 9_000_000_002,
+        },
+    ]
     .write(&mut bytes);
     io::stdout().lock().write_all(&bytes)
 }

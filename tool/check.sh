@@ -68,6 +68,7 @@ cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqli
 # search::generation_tests and search::merge_policy::tests.
 cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib event_cache_store::search
 cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib event_cache_store::receipt_projection
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib event_cache_store::kept_redactions
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib -- -D warnings
 cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib event_cache
 cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib send_queue::tests::test_bloat_

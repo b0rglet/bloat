@@ -318,12 +318,18 @@ class ChatMessage {
     this.threadRootId,
     this.threadReplyCount = 0,
     this.emote = false,
+    this.deletedBody,
+    this.deletedFormattedBody,
   });
 
   final ChatPoll? poll;
 
   /// An action, as written with /me or /slap: shown as the sender doing it.
   final bool emote;
+
+  /// What a removed message said, kept on this device while Show deleted
+  /// messages is on: plain text and optional HTML.
+  final String? deletedBody, deletedFormattedBody;
   final MessageAuthenticity authenticity;
   final String id;
   final String? threadRootId;
@@ -414,6 +420,8 @@ class ChatMessage {
     threadReplyCount: threadReplyCount ?? this.threadReplyCount,
     // A removed or replaced action is no longer one.
     emote: emote && (kind == null || kind == MessageKind.text),
+    deletedBody: kind == null ? deletedBody : null,
+    deletedFormattedBody: kind == null ? deletedFormattedBody : null,
   );
 }
 

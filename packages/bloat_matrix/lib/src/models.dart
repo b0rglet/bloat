@@ -386,11 +386,17 @@ class TimelineMessage {
     this.threadRootId,
     this.threadReplyCount = 0,
     this.emote = false,
+    this.deletedBody,
+    this.deletedFormattedBody,
   });
   final Poll? poll;
 
   /// An action, as written with /me or /slap.
   final bool emote;
+
+  /// What a removed message showed, kept on this device while the user asks
+  /// to see deleted messages: plain text and optional HTML.
+  final String? deletedBody, deletedFormattedBody;
   final MessageAuthenticity authenticity;
   final String id;
   final String? threadRootId;
@@ -651,4 +657,17 @@ class ThreadNameState {
   });
   final String? name, pendingName, error;
   final bool canRename, sendFailed;
+}
+
+/// One version of an edited message, oldest first: the original, then each
+/// edit by its sender.
+class MessageVersion {
+  const MessageVersion({
+    required this.body,
+    this.formattedBody,
+    required this.timestampMs,
+  });
+  final String body;
+  final String? formattedBody;
+  final int timestampMs;
 }

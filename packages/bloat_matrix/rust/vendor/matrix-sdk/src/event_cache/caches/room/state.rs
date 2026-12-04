@@ -755,6 +755,27 @@ impl<'a> StateLockWriteGuard<'a, RoomEventCacheState> {
             return Ok(());
         }
 
+        // Bloat: keep what the message showed, while the user asks for it.
+        if let Some(room) = self.state.weak_room.get()
+            && super::super::super::kept_redactions::keeping(&room)
+        {
+            let edits = find_event_relations(
+                &target_event_id,
+                &self.room_id,
+                Some(vec![RelationType::Replacement]),
+                &self.room_linked_chunk,
+                &self.store,
+            )
+            .await
+            .unwrap_or_default();
+            if let Some(content) =
+                super::super::super::kept_redactions::shown_content(&target_event, &edits)
+            {
+                super::super::super::kept_redactions::keep(&room, &target_event_id, &content)
+                    .await;
+            }
+        }
+
         if let Some(redacted_event) = apply_redaction(
             target_event_raw,
             event.raw().cast_ref_unchecked::<SyncRoomRedactionEvent>(),

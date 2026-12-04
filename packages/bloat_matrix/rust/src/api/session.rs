@@ -454,6 +454,7 @@ impl ChatSession {
         let initial_anchor = super::read_state::initial_anchor(&room).await?;
         let anchor_us = trace.map(|start| start.elapsed().as_micros());
         let mut sequence = 0;
+        let mut keep_deleted = self.client.subscribe_keep_redacted_content();
         loop {
             let mut messages =
                 map_window_for_user(items.iter().map(Arc::as_ref), self.client.user_id());
@@ -465,6 +466,7 @@ impl ChatSession {
             {
                 allow_moderator_removal(&mut messages);
             }
+            super::message_history::attach_kept(&self.client, &room, &mut messages).await;
             // Reuse one SDK push context for this bounded window. Counts and
             // read projections must respect mute/push rules for encrypted text.
             if let Ok(Some(context)) = room.push_context().await {
@@ -550,6 +552,8 @@ impl ChatSession {
             tokio::select! {
                 _ = cancel.cancelled() => break,
                 _ = own_receipts.next() => {},
+                // Show or hide what removed messages showed.
+                _ = keep_deleted.next() => {},
                 changes = updates.next() => {
                     let Some(changes) = changes else { break };
                     for change in changes { change.apply(&mut items); }

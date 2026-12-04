@@ -39,6 +39,7 @@ class MessageText extends StatefulWidget {
     required this.style,
     this.formattedBody,
     this.edited = false,
+    this.onEditedTap,
     this.leading,
     this.onMessageLink,
     this.onWebLink,
@@ -53,6 +54,9 @@ class MessageText extends StatefulWidget {
   final String? formattedBody;
   final TextStyle style;
   final bool edited;
+
+  /// Opens the message's edit history from its "(edited)" marker.
+  final VoidCallback? onEditedTap;
 
   /// Text before the message on its first line, such as the sender of an
   /// action. It wraps, selects and copies with the message.
@@ -126,6 +130,7 @@ class _MessageTextState extends State<MessageText> {
     'tr',
   };
   final _recognizers = <TapGestureRecognizer>[];
+  TapGestureRecognizer? _editedTap;
   final _revealed = <String>{};
   List<InlineSpan>? _spans;
   int _nodes = 0, _linkCount = 0, _codeBlocks = 0, _inlineCode = 0;
@@ -710,6 +715,10 @@ class _MessageTextState extends State<MessageText> {
             fontSize: 10,
             color: BloatTheme.of(context).colors.secondaryText,
           ),
+          recognizer: _editedRecognizer(),
+          mouseCursor: widget.onEditedTap == null
+              ? null
+              : SystemMouseCursors.click,
         ),
     ];
     // Text groups a paragraph with its inline mentions into one selectable,
@@ -999,9 +1008,16 @@ class _MessageTextState extends State<MessageText> {
     );
   }
 
+  TapGestureRecognizer? _editedRecognizer() {
+    final open = widget.onEditedTap;
+    if (open == null) return null;
+    return (_editedTap ??= TapGestureRecognizer())..onTap = open;
+  }
+
   @override
   void dispose() {
     _clear();
+    _editedTap?.dispose();
     _selection.dispose();
     super.dispose();
   }

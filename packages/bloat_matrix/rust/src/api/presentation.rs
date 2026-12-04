@@ -469,6 +469,8 @@ pub(super) fn map_window_for_user<'a>(
                 edit_status: event.edit_send_state().map(send_status),
                 redaction_status: event.redaction_send_state().map(send_status),
                 emote: is_emote(event.content()),
+                deleted_body: None,
+                deleted_formatted_body: None,
             }
         })
         .collect()

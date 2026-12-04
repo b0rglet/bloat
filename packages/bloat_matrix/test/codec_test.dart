@@ -172,7 +172,7 @@ void main() {
     expect(MessageKind.sticker.index, 5);
   });
   test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 42);
+    expect(nativeAbiVersion, 43);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
     for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
@@ -502,11 +502,15 @@ void main() {
       ..boolean(false)
       ..optionalString('<strong>Updated text</strong>')
       ..optionalString('mxc://test/alice')
-      ..boolean(true); // an action
+      ..boolean(true) // an action
+      ..optionalString('Kept words') // what it said when it was removed
+      ..optionalString('<i>Kept</i> words');
     final r = WireReader(w.finish());
     final message = readTimelineMessage(r);
     r.finish();
     expect(message.emote, isTrue);
+    expect(message.deletedBody, 'Kept words');
+    expect(message.deletedFormattedBody, '<i>Kept</i> words');
     expect(message.reply?.emote, isTrue);
     expect(message.id, 'stable-row');
     expect(message.formattedBody, '<strong>Updated text</strong>');
@@ -533,5 +537,29 @@ void main() {
     expect(message.status, MessageStatus.sent);
     expect(message.editStatus, MessageStatus.failed);
     expect(message.redactionStatus, isNull);
+  });
+
+  test('Message versions keep their order, HTML and times', () {
+    final w = WireWriter()
+      ..u32(2)
+      ..string('Frist')
+      ..optionalString(null)
+      ..u64(1)
+      ..string('First')
+      ..optionalString('<b>First</b>')
+      ..u64(9000000002);
+    final r = WireReader(w.finish());
+    final versions = r.list(() => readMessageVersion(r));
+    r.finish();
+    expect(
+      [
+        for (final version in versions)
+          [version.body, version.formattedBody, version.timestampMs],
+      ],
+      [
+        ['Frist', null, 1],
+        ['First', '<b>First</b>', 9000000002],
+      ],
+    );
   });
 }

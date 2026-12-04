@@ -15,6 +15,7 @@ import '../../core/room_features_backend.dart';
 import '../account/user_verification.dart';
 import '../rooms/conversation_tools_dialog.dart';
 import '../rooms/member_safety_dialog.dart';
+import 'edit_history_dialog.dart';
 import 'mobile_message_menu.dart';
 import 'mobile_message_selection.dart';
 import 'message_action_icons.dart';
@@ -196,6 +197,11 @@ class _MessageActionsState extends State<MessageActions> {
         const BloatMenuItem(value: 'edit', child: Text('Edit message')),
       if (_offers(MessageHoverAction.copy))
         const BloatMenuItem(value: 'copy', child: Text('Copy text')),
+      if (canShowEditHistory(controller, message))
+        const BloatMenuItem(
+          value: 'edit-history',
+          child: Text('Edit history…'),
+        ),
       if (mobile && message.kind == MessageKind.text && message.body.isNotEmpty)
         const BloatMenuItem(value: 'select', child: Text('Select text')),
       if (sentEvent && controller.accountBackend is RoomPinsBackend)
@@ -332,6 +338,13 @@ class _MessageActionsState extends State<MessageActions> {
         setState(() => _selecting = true);
       } else if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: message.body));
+      } else if (action == 'edit-history') {
+        await showEditHistory(
+          context,
+          controller: controller,
+          roomId: room,
+          message: message,
+        );
       } else if (action == 'security') {
         if (!identical(widget.controller, controller) ||
             widget.roomId != room ||

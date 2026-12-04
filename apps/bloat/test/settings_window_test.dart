@@ -11,6 +11,7 @@ import 'package:bloat/app/settings_panel.dart';
 import 'package:bloat/core/account_backend.dart';
 import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/conversation_cache.dart';
+import 'package:bloat/core/message_history_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/core/warm_rooms_backend.dart';
@@ -25,13 +26,19 @@ import 'support/fake_app_windows.dart';
 import 'support/generic_platform.dart';
 
 class _Account extends PreviewBackend
-    implements AccountBackend, WarmRoomsBackend {
+    implements AccountBackend, WarmRoomsBackend, DeletedMessagesBackend {
   _Account(this.userId);
   @override
   final String userId;
   final warmRooms = <int>[];
   @override
   Future<void> setWarmRooms(int rooms) async => warmRooms.add(rooms);
+
+  /// Each setting applied, with the number of syncs started before it.
+  final keepDeleted = <(bool, int)>[];
+  @override
+  Future<void> setKeepDeletedMessages(bool keep) async =>
+      keepDeleted.add((keep, starts));
   @override
   final ValueNotifier<String?> accountWarning = ValueNotifier<String?>(null);
   Future<SecurityInfo>? nextSecurity;
@@ -299,6 +306,56 @@ void main() {
       expect(account.warmRooms.last, 3);
       await chat.selectRoom(next);
       await tester.pumpAndSettle();
+      expect(chat.conversationCache.estimatedBytes, 0);
+    },
+  );
+
+  genericTestWidgets(
+    'Show deleted messages is off, reaches every account before its sync, and saves',
+    (tester) async {
+      final preferences = _Preferences();
+      final alex = _Account('@alex:test'), sam = _Account('@sam:test');
+      await _show(tester, [alex, sam], preferences: preferences);
+      // Off by default, which also erases anything an earlier run kept, and
+      // applied before each account's first sync.
+      for (final account in [alex, sam]) {
+        expect(account.keepDeleted.first, (false, 0));
+      }
+      expect(await _nativeSettings(tester), isTrue);
+      await tester.tap(_insideSettings(find.text('Appearance')));
+      await tester.pumpAndSettle();
+      final toggle = _insideSettings(
+        find.byKey(const ValueKey('show-deleted-messages')),
+      );
+      await tester.ensureVisible(toggle);
+      expect(
+        _insideSettings(find.textContaining('on this device only')),
+        findsOneWidget,
+      );
+      expect(
+        _insideSettings(find.textContaining('Turning this off erases')),
+        findsOneWidget,
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(preferences.saved!.appearance.showDeletedMessages, isTrue);
+      expect(alex.keepDeleted.last.$1, isTrue);
+      expect(sam.keepDeleted.last.$1, isTrue);
+      final chat = _shell(tester).controller;
+      await chat.selectRoom(
+        chat.rooms.value.firstWhere(
+          (r) => !r.isSpace && r.id != chat.selection.value!.id,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(chat.conversationCache.estimatedBytes, greaterThan(0));
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(preferences.saved!.appearance.showDeletedMessages, isFalse);
+      expect(alex.keepDeleted.last.$1, isFalse);
+      // Cached rooms could hold kept text, so turning it off drops them.
       expect(chat.conversationCache.estimatedBytes, 0);
     },
   );

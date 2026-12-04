@@ -304,6 +304,19 @@ pub struct TimelineMessage {
     pub authenticity: Authenticity,
     /// An action (`m.emote`), as written with /me or /slap.
     pub emote: bool,
+    /// What a removed message showed, kept on this device while the user
+    /// asks to see deleted messages: plain text and optional HTML.
+    pub deleted_body: Option<String>,
+    pub deleted_formatted_body: Option<String>,
+}
+
+/// One version of an edited message, oldest first: the original, then each
+/// edit by its sender.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessageVersion {
+    pub body: String,
+    pub formatted_body: Option<String>,
+    pub timestamp_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

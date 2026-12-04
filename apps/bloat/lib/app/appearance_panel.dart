@@ -238,6 +238,20 @@ class _AppearanceContentState extends State<AppearanceContent> {
               onChanged: (value) =>
                   _change(_preferences.copyWith(showInlineImages: value)),
             ),
+            BloatSwitchTile(
+              key: const ValueKey('show-deleted-messages'),
+              dense: true,
+              title: const Text('Show deleted messages'),
+              subtitle: const Text(
+                'Keep what a message said when it is deleted, on this device '
+                'only, and show it marked as deleted. Only messages Bloat '
+                'received before they were deleted. Others still see them as '
+                'deleted. Turning this off erases what was kept.',
+              ),
+              value: _preferences.showDeletedMessages,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(showDeletedMessages: value)),
+            ),
             BloatSettingsRow(
               label: 'Message text size',
               control: SizedBox(
