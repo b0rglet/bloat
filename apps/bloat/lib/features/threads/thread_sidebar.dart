@@ -360,7 +360,7 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
                                       show &&
                                       widget.visible &&
                                       !isOverview &&
-                                      !state.awaitingThreadHistory,
+                                      !state.awaitingHistory,
                                   onShow: () {
                                     if (state.room != null &&
                                         root.eventId != null) {

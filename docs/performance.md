@@ -599,6 +599,17 @@ worst cold-return frames improved (build p99 28.3 to 15.6 ms; frames over
 A warm switch still spends one or two frames of 25 to 35 ms laying out and
 building the new room's rows.
 
+Rerun with the window visible (every phase's empty-frame wait 16.2 to 17.6 ms),
+a keystroke took 33 ms, the two-frame floor; the 350 ms keystrokes of the
+earlier runs were throttled frames. A room the SDK had released returned in two
+steps: its first live snapshot held only its latest 10 to 60 messages, which
+replaced the cached copy on screen, and paging restored the 500-message window
+120 to 230 ms after the switch. Returning rooms now keep showing the cached copy
+until the live window is back. Across eight cold returns the live room replaced
+it with all 500 messages at 181 to 210 ms (`live_shown_ms`), with nothing in
+between. Warm returns are unchanged at a 50 ms median, and thread opening
+painted all 40 replies at 116 ms.
+
 ## October 31 native-layout scale pass
 
 The post-cleanup release UI completed a 30-minute run with **1,000 real joined

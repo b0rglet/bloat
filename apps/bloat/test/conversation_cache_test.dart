@@ -43,6 +43,16 @@ class _PausedHistory extends PaneBackend {
   }
 }
 
+/// History pages that wait until a test completes each one.
+class _GatedHistory extends PaneBackend {
+  final pages = <Completer<bool>>[];
+  @override
+  Future<bool> loadEarlier(int subscriptionId) {
+    pages.add(Completer<bool>());
+    return pages.last.future;
+  }
+}
+
 void main() {
   useGenericPlatform();
   test('one budget evicts the least recently used window across accounts', () {
@@ -189,6 +199,73 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await settleController(tester, chat.dispose());
       layout.dispose();
+    },
+  );
+
+  genericTestWidgets(
+    'a returning room keeps its cached copy until its history is back',
+    (tester) async {
+      final backend = _GatedHistory();
+      final chat = ChatController(backend)..start();
+      List<ChatMessage> latest(int count) => [
+        for (var i = 60 - count; i < 60; i++) message('id-$i', 'Message $i'),
+      ];
+      void publish(List<ChatMessage> messages, {int sequence = 0}) =>
+          backend.timelines[chat.timelineGeneration]!.add(
+            TimelineBatch(
+              subscriptionId: chat.timelineGeneration,
+              sequence: sequence,
+              messages: messages,
+            ),
+          );
+      Future<void> leave() async {
+        await settleController(tester, chat.selectRoom(secondRoom));
+        backend.publish(chat, 'Second room');
+        await tester.pump();
+      }
+
+      await settleController(tester, chat.selectRoom(firstRoom));
+      publish(latest(60));
+      await tester.pump();
+      await leave();
+
+      // The SDK no longer keeps the room loaded and returns its latest events
+      // only. The reader keeps seeing the cached copy while it pages back.
+      await settleController(tester, chat.selectRoom(firstRoom));
+      publish(latest(10));
+      await tester.pump(Duration.zero);
+      expect(chat.timeline.value.messages, hasLength(10));
+      expect(chat.timeline.value.awaitingHistory, isTrue);
+      expect(backend.pages, hasLength(1));
+      // Leaving meanwhile keeps the whole copy for the next return.
+      await leave();
+      expect(chat.cachedMessages(firstRoom.id, null), hasLength(60));
+
+      await settleController(tester, chat.selectRoom(firstRoom));
+      publish(latest(10));
+      await tester.pump();
+      expect(chat.timeline.value.awaitingHistory, isTrue);
+      publish(latest(60), sequence: 1);
+      backend.pages.last.complete(false);
+      await tester.pump();
+      expect(chat.timeline.value.awaitingHistory, isFalse);
+      expect(chat.timeline.value.messages, hasLength(60));
+      expect(chat.cachedMessages(firstRoom.id, null), isNull);
+
+      // A refill that stalls shows the live room after a second.
+      await leave();
+      await settleController(tester, chat.selectRoom(firstRoom));
+      publish(latest(10));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(chat.timeline.value.awaitingHistory, isTrue);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(chat.timeline.value.awaitingHistory, isFalse);
+      expect(chat.timeline.value.messages, hasLength(10));
+
+      for (final page in backend.pages) {
+        if (!page.isCompleted) page.complete(false);
+      }
+      await settleController(tester, chat.dispose());
     },
   );
 

@@ -491,7 +491,7 @@ class TimelineState {
     this.canLoadEarlier = true,
     this.canLoadNewer = false,
     this.preservePosition = false,
-    this.awaitingThreadHistory = false,
+    this.awaitingHistory = false,
     this.focusEventId,
     this.threadRootId,
     this.navigationId = 0,
@@ -513,7 +513,7 @@ class TimelineState {
   final bool readStartKnown;
   final String? threadRootId;
   bool get isThread => threadRootId != null;
-  final bool preservePosition, awaitingThreadHistory;
+  final bool preservePosition, awaitingHistory;
   bool get isReadContext => isHistorical || isThread;
   String get draftKey => conversationKey(room?.id ?? '', threadRootId);
   bool get isHistorical => focusEventId != null;
@@ -524,7 +524,7 @@ class TimelineState {
     bool? loading,
     bool? loadingEarlier,
     bool? loadingNewer,
-    bool? awaitingThreadHistory,
+    bool? awaitingHistory,
     bool? canLoadEarlier,
     bool? canLoadNewer,
     String? error,
@@ -537,7 +537,7 @@ class TimelineState {
     canLoadEarlier: canLoadEarlier ?? this.canLoadEarlier,
     canLoadNewer: canLoadNewer ?? this.canLoadNewer,
     preservePosition: preservePosition,
-    awaitingThreadHistory: awaitingThreadHistory ?? this.awaitingThreadHistory,
+    awaitingHistory: awaitingHistory ?? this.awaitingHistory,
     focusEventId: focusEventId,
     threadRootId: threadRootId,
     navigationId: navigationId,

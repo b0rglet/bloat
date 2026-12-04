@@ -259,6 +259,7 @@ class _ConversationViewState extends State<ConversationView> {
     final state = widget.state;
     if (!widget.visible ||
         state.loading ||
+        state.awaitingHistory ||
         state.loadingEarlier ||
         state.loadingNewer ||
         state.messages.isEmpty ||
@@ -291,7 +292,7 @@ class _ConversationViewState extends State<ConversationView> {
       _measureChrome();
       if (widget.state.room == null ||
           widget.state.loading ||
-          widget.state.awaitingThreadHistory) {
+          widget.state.awaitingHistory) {
         return;
       }
       final controller = widget.controller;
@@ -459,7 +460,7 @@ class _ConversationViewState extends State<ConversationView> {
         ? (source as MemberDirectoryBackend).members
         : null;
     final colors = BloatTheme.of(context).colors;
-    if (state.loading || state.awaitingThreadHistory) {
+    if (state.loading || state.awaitingHistory) {
       return Padding(
         padding: overlay,
         child: CachedConversationView(

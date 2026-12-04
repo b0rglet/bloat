@@ -2222,22 +2222,29 @@ class ChatController {
             : _threadMessages(batch.messages, threadRootId);
         _composer.rebindTarget(draftKey, messages);
         final previous = timeline.value;
+        final shown = List<ChatMessage>.unmodifiable(
+          threadRootId == null
+              ? messages.where(
+                  (message) =>
+                      message.threadRootId == null ||
+                      message.threadRootId == message.eventId,
+                )
+              : messages,
+        );
         timeline.value = TimelineState(
           room: selection.value ?? room,
-          messages: List.unmodifiable(
-            threadRootId == null
-                ? messages.where(
-                    (message) =>
-                        message.threadRootId == null ||
-                        message.threadRootId == message.eventId,
-                  )
-                : messages,
-          ),
-          awaitingThreadHistory:
-              threadRootId != null &&
+          messages: shown,
+          // A return keeps showing the reader's cached copy until the history
+          // is back: a thread until its replies arrive, a room until it holds
+          // as many messages as the copy. Otherwise a room the SDK no longer
+          // kept loaded shrinks to its latest few events, then refills in
+          // view. _releaseHistoryHold ends the wait regardless.
+          awaitingHistory:
               warmTarget > 0 &&
-              (previous.loading || previous.awaitingThreadHistory) &&
-              !messages.any((m) => m.eventId != threadRootId),
+              (previous.loading || previous.awaitingHistory) &&
+              (threadRootId != null
+                  ? !messages.any((m) => m.eventId != threadRootId)
+                  : shown.length < warmTarget),
           readEventId: batch.readEventId,
           fullyReadEventId: batch.fullyReadEventId,
           readStartKnown: batch.readStartKnown,
@@ -2259,8 +2266,8 @@ class ChatController {
         final opened = onFirstMessages;
         onFirstMessages = null;
         opened?.call(timeline.value.messages);
-        if (!timeline.value.awaitingThreadHistory &&
-            (previous.loading || previous.awaitingThreadHistory)) {
+        if (!timeline.value.awaitingHistory &&
+            (previous.loading || previous.awaitingHistory)) {
           conversationCache.forgetWindow(_cacheOwner, room.id, threadRootId);
         }
         reads.timelineUpdate(timeline.value);
@@ -2293,14 +2300,7 @@ class ChatController {
           } else if (warmTarget > 0 || batch.messages.isEmpty) {
             // The SDK keeps only the latest events of a room nobody has
             // open. Restore what the reader had, or find a first message.
-            unawaited(
-              _whileOpen(
-                () => _fillHistory(
-                  generation,
-                  target: warmTarget > 0 ? warmTarget : 1,
-                ),
-              ),
-            );
+            unawaited(_refillRoom(generation, warmTarget: warmTarget));
           }
         }
       },
@@ -2309,7 +2309,7 @@ class ChatController {
         conversationCache.forgetWindow(_cacheOwner, room.id, threadRootId);
         timeline.value = timeline.value.copyWith(
           loading: false,
-          awaitingThreadHistory: false,
+          awaitingHistory: false,
           loadingEarlier: false,
           loadingNewer: false,
           canLoadEarlier: false,
@@ -2468,21 +2468,46 @@ class ChatController {
         () => _loadThreadHistoryWork(generation, warmTarget: warmTarget),
       );
     } finally {
-      final state = timeline.value;
-      if (!_disposed &&
-          generation == _generation &&
-          state.awaitingThreadHistory) {
-        conversationCache.forgetWindow(
-          _cacheOwner,
-          state.room!.id,
-          state.threadRootId,
-        );
-        timeline.value = state.copyWith(
-          awaitingThreadHistory: false,
-          error: state.error,
-        );
-      }
+      _releaseHistoryHold(generation);
     }
+  }
+
+  /// The longest a returning room shows its cached copy while its history is
+  /// restored. The live room then shows what it has and keeps filling.
+  static const _roomHistoryHold = Duration(seconds: 1);
+  Timer? _roomHoldTimer;
+
+  /// Restores the history a reader had in a returning room, or finds a first
+  /// message, then shows the live room even if it ends short of the target.
+  Future<void> _refillRoom(int generation, {required int warmTarget}) async {
+    _roomHoldTimer?.cancel();
+    final hold = _roomHoldTimer = timeline.value.awaitingHistory
+        ? Timer(_roomHistoryHold, () => _releaseHistoryHold(generation))
+        : null;
+    try {
+      await _whileOpen(
+        () => _fillHistory(generation, target: warmTarget > 0 ? warmTarget : 1),
+      );
+    } finally {
+      hold?.cancel();
+      if (identical(_roomHoldTimer, hold)) _roomHoldTimer = null;
+      _releaseHistoryHold(generation);
+    }
+  }
+
+  /// Replaces the cached copy with the live conversation once its history is
+  /// back, its refill ends or a room's wait runs out.
+  void _releaseHistoryHold(int generation) {
+    final state = timeline.value;
+    if (_disposed || generation != _generation || !state.awaitingHistory) {
+      return;
+    }
+    conversationCache.forgetWindow(
+      _cacheOwner,
+      state.room!.id,
+      state.threadRootId,
+    );
+    timeline.value = state.copyWith(awaitingHistory: false, error: state.error);
   }
 
   Future<void> _loadThreadHistoryWork(
@@ -2524,7 +2549,7 @@ class ChatController {
         return;
       }
       if (state.messages.length >= 500 ||
-          state.messages.length >= target && !state.awaitingThreadHistory) {
+          state.messages.length >= target && !state.awaitingHistory) {
         return;
       }
       await loadEarlier();
@@ -2996,6 +3021,7 @@ class ChatController {
     if (_parent != null) _invalidateTimelineTargets();
     _disposed = true;
     _roomSyncRetry?.cancel();
+    _roomHoldTimer?.cancel();
     if (_parent == null) {
       conversationCache.forgetAccount(_cacheOwner);
       _account.invalidate();

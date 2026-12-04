@@ -57,7 +57,7 @@ class ConversationCache extends ChangeNotifier {
     if (room == null ||
         state.loading ||
         state.error != null ||
-        state.awaitingThreadHistory) {
+        state.awaitingHistory) {
       return;
     }
     final key = (account: account, room: room.id, thread: state.threadRootId);

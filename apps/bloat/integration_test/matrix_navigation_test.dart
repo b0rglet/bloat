@@ -156,29 +156,35 @@ void main() {
     double ms(Stopwatch watch) => watch.elapsedMicroseconds / 1000;
 
     /// Follows a timeline from a navigation until it is idle for half a
-    /// second: first painted messages, history pages and the settled count.
+    /// second: the first live messages, when they replace the cached copy
+    /// on screen, history pages and the settled count.
     Future<Map<String, Object?>> follow(
       ValueListenable<TimelineState> timeline,
       Stopwatch watch, {
       int Function(TimelineState)? count,
     }) async {
       final counted = count ?? (TimelineState s) => s.messages.length;
-      double? paint;
+      double? paint, shown;
       var quiet = 0.0, pages = 0, wasPaging = false;
       final atPaint = <String, int>{};
       while (watch.elapsed < const Duration(seconds: 30)) {
         await tester.pump(const Duration(milliseconds: 8));
         final state = timeline.value;
         final busy =
-            state.loading ||
-            state.loadingEarlier ||
-            state.awaitingThreadHistory;
+            state.loading || state.loadingEarlier || state.awaitingHistory;
         if (state.loadingEarlier && !wasPaging) pages++;
         wasPaging = state.loadingEarlier;
         if (paint == null && !state.loading && state.messages.isNotEmpty) {
           paint = ms(watch);
           atPaint['count'] = counted(state);
           quiet = paint;
+        }
+        if (shown == null &&
+            !state.loading &&
+            !state.awaitingHistory &&
+            state.messages.isNotEmpty) {
+          shown = ms(watch);
+          atPaint['shown'] = counted(state);
         }
         if (busy || paint == null) {
           quiet = ms(watch);
@@ -189,6 +195,8 @@ void main() {
       return {
         'first_paint_ms': paint,
         'count_at_paint': atPaint['count'],
+        'live_shown_ms': shown,
+        'count_at_live_shown': atPaint['shown'],
         'settled_ms': quiet,
         'count_settled': counted(timeline.value),
         'history_pages_seen': pages,
@@ -462,6 +470,7 @@ void main() {
           for (final visit in ['first', 'return', 'cold', 'traffic'])
             visit: {
               'first_paint_ms': summarise(visit, 'first_paint_ms'),
+              'live_shown_ms': summarise(visit, 'live_shown_ms'),
               'settled_ms': summarise(visit, 'settled_ms'),
             },
         },
