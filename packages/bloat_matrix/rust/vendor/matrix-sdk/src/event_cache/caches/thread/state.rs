@@ -490,6 +490,19 @@ impl<'a> StateLockWriteGuard<'a, ThreadEventCacheState> {
             return Ok((false, Vec::new()));
         }
 
+        // Bloat: a sync that is not limited carries every event since the previous
+        // one, so a thread that already has events knows its head, as the room cache
+        // assumes. Every thread receives the room's previous-batch token; keeping it
+        // put a gap before each batch, so a thread that arrived over twenty syncs
+        // became twenty gaps, each a `/relations` request to page back over.
+        let prev_batch_token = if !timeline.limited
+            && self.state.thread_linked_chunk.events().next().is_some()
+        {
+            &None
+        } else {
+            prev_batch_token
+        };
+
         let has_new_gap = prev_batch_token.is_some();
 
         // If we've never waited for an initial previous-batch token, and we've now

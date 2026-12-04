@@ -983,3 +983,75 @@ async fn a_thread_name_never_appears_in_the_conversation_while_or_after_sending(
     }
     assert!(saw_name, "the name was never queued in the timeline");
 }
+
+#[tokio::test]
+async fn one_request_pages_a_thread_whose_server_pages_hold_one_reply_each() {
+    const REPLIES: usize = 30;
+    let root = message("$root", "Root");
+    let relations = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let requests = relations.clone();
+    // Newest first, as `/relations` pages backwards: each page holds one reply
+    // and four reactions to it.
+    let page = move |k: usize| {
+        let n = REPLIES - k;
+        let mut chunk = Vec::new();
+        for j in 0..4 {
+            chunk.push(json!({
+                "type": "m.reaction", "room_id": ROOM, "event_id": format!("$react{n}-{j}"),
+                "sender": format!("@peer{j}:localhost"), "origin_server_ts": 1000 + n * 10 + j,
+                "content": {"m.relates_to": {
+                    "rel_type": "m.annotation", "event_id": format!("$reply{n}"), "key": "👍"
+                }}
+            }));
+        }
+        let mut reply = message(&format!("$reply{n}"), &format!("Reply {n}"));
+        reply["origin_server_ts"] = json!(1000 + n * 10);
+        reply["content"]["m.relates_to"] = json!({
+            "rel_type": "m.thread", "event_id": "$root",
+            "m.in_reply_to": {"event_id": "$root"}, "is_falling_back": true
+        });
+        chunk.push(reply);
+        if k + 1 < REPLIES {
+            json!({"chunk": chunk, "next_batch": format!("p{}", k + 1)})
+        } else {
+            json!({"chunk": chunk})
+        }
+    };
+    let fixture = Fixture::serve(move |target| {
+        if target.contains("/createRoom") {
+            json!({"room_id": ROOM})
+        } else if target.contains("/relations/") {
+            requests.fetch_add(1, Ordering::SeqCst);
+            let k = target
+                .split(['?', '&'])
+                .find_map(|part| part.strip_prefix("from=p"))
+                .map_or(0, |k| k.parse().unwrap());
+            page(k)
+        } else if target.contains("/event/") {
+            root.clone()
+        } else {
+            json!({})
+        }
+    });
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let timeline = session
+        .open_thread_timeline(&room, "$root", None)
+        .await
+        .unwrap();
+    session
+        .activate_for_test(7, timeline.clone(), Some("$root".to_owned()))
+        .await;
+    // Each SDK step brings one reply; a single request shows them all.
+    assert!(session.load_earlier(7).await.unwrap());
+    let bodies: Vec<String> = timeline
+        .items()
+        .await
+        .iter()
+        .filter_map(|item| item.as_event())
+        .filter_map(|event| event.content().as_message().map(|m| m.body().to_owned()))
+        .collect();
+    assert_eq!(bodies.len(), REPLIES + 1, "{bodies:?}");
+    assert_eq!(bodies[0], "Root");
+    assert_eq!(relations.load(Ordering::SeqCst), REPLIES);
+}

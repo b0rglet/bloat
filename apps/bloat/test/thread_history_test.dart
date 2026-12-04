@@ -82,6 +82,42 @@ class WindowHistoryBackend extends PaneBackend {
   Future<ChatBackend> createTimelineView() async => view;
 }
 
+/// Three pages of history. Its first page starts a prefetch as the view
+/// would, after the page completes and before the fill pages again.
+class PrefetchingHistoryView extends PaneBackend {
+  int calls = 0;
+  ChatController? pane;
+  final prefetch = Completer<void>();
+  @override
+  Future<bool> loadEarlier(int subscriptionId) async {
+    final call = ++calls;
+    if (call == 2) await prefetch.future;
+    final stream = timelines[subscriptionId]!;
+    if (!stream.isClosed) {
+      stream.add(
+        TimelineBatch(
+          subscriptionId: subscriptionId,
+          sequence: call,
+          messages: [
+            threadMessage(r'$root'),
+            if (call >= 3) threadMessage(r'$oldest'),
+            threadMessage(r'$older'),
+            threadMessage(r'$latest'),
+          ],
+        ),
+      );
+    }
+    if (call == 1) Timer.run(() => unawaited(pane!.loadEarlier()));
+    return call >= 3;
+  }
+}
+
+class PrefetchingHistoryBackend extends PaneBackend {
+  final view = PrefetchingHistoryView();
+  @override
+  Future<ChatBackend> createTimelineView() async => view;
+}
+
 Future<void> waitFor(bool Function() ready) async {
   final end = DateTime.now().add(const Duration(seconds: 2));
   while (!ready() && DateTime.now().isBefore(end)) {
@@ -157,6 +193,44 @@ void main() {
         expect(main.visibility.value.messages, isEmpty);
         expect(pane.visibility.value.messages, isEmpty);
       } finally {
+        await main.dispose();
+      }
+    },
+  );
+
+  test(
+    'a page already loading, such as a scroll prefetch, does not end the fill',
+    () async {
+      final backend = PrefetchingHistoryBackend();
+      final main = ChatController(backend)..start();
+      try {
+        await main.selectRoom(firstRoom);
+        backend.publish(main, 'Main room');
+        await main.openThread(firstRoom, r'$root');
+        final pane = backend.view.pane = main.threadPanel.value!;
+        backend.view.timelines[pane.timelineGeneration]!.add(
+          TimelineBatch(
+            subscriptionId: pane.timelineGeneration,
+            sequence: 0,
+            messages: [threadMessage(r'$root'), threadMessage(r'$latest')],
+          ),
+        );
+        // The fill's first page lays out new rows; the view prefetches the
+        // next page before the fill checks again.
+        await waitFor(() => backend.view.calls == 2);
+        expect(pane.timeline.value.loadingEarlier, isTrue);
+        backend.view.prefetch.complete();
+        // The fill waited for that page and then paged to the start.
+        await waitFor(() => !pane.timeline.value.canLoadEarlier);
+        expect(backend.view.calls, 3);
+        expect(
+          pane.timeline.value.messages.any((m) => m.eventId == r'$oldest'),
+          isTrue,
+        );
+      } finally {
+        if (!backend.view.prefetch.isCompleted) {
+          backend.view.prefetch.complete();
+        }
         await main.dispose();
       }
     },

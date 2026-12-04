@@ -518,6 +518,75 @@ mod timed_tests {
         assert!(chunks.next().is_none());
     }
 
+    /// Bloat: only the first batch, or a limited sync, leaves a gap behind it.
+    #[async_test]
+    async fn test_sync_batches_that_are_not_limited_add_no_gap() {
+        let room_id = room_id!("!r0");
+        let thread_root = event_id!("$t0_ev0");
+        let replies = [event_id!("$t0_ev1"), event_id!("$t0_ev2"), event_id!("$t0_ev3"), event_id!("$t0_ev4")];
+
+        let f = EventFactory::new().room(room_id).sender(user_id!("@mnt_io:matrix.org"));
+        let event_cache_store = Arc::new(MemoryStore::new());
+        let client = MockClientBuilder::new(None)
+            .on_builder(|builder| {
+                builder
+                    .store_config(
+                        StoreConfig::new(CrossProcessLockConfig::multi_process("hodor"))
+                            .event_cache_store(event_cache_store.clone()),
+                    )
+                    .with_threading_support(ThreadingSupport::Enabled { with_subscriptions: true })
+            })
+            .build()
+            .await;
+        let event_cache = client.event_cache();
+        event_cache.subscribe().unwrap();
+        client.base_client().get_or_create_room(room_id, RoomState::Joined);
+        let (thread_event_cache, _drop_handles) =
+            event_cache.thread(room_id, thread_root).await.unwrap();
+
+        // Every sync gives the thread the room's previous-batch token; only the
+        // first batch and a limited sync can have missed earlier replies.
+        for (index, (limited, token)) in
+            [(true, "first"), (false, "second"), (false, "third"), (true, "fourth")].into_iter().enumerate()
+        {
+            let timeline = Timeline {
+                limited,
+                prev_batch: Some(token.to_owned()),
+                events: vec![
+                    f.text_msg(format!("reply {index}"))
+                        .event_id(replies[index])
+                        .in_thread(thread_root, thread_root)
+                        .into_event(),
+                ],
+            };
+            thread_event_cache
+                .handle_joined_room_update(timeline, MaybeReceiptEventContent::none())
+                .await
+                .unwrap();
+        }
+
+        let linked_chunk = from_all_chunks::<3, _, _>(
+            event_cache_store
+                .load_all_chunks(LinkedChunkId::Thread(room_id, thread_root))
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+        let mut gaps = Vec::new();
+        let mut events = Vec::new();
+        for chunk in linked_chunk.chunks() {
+            match chunk.content() {
+                ChunkContent::Gap(gap) => gaps.push((gap.token.clone(), events.len())),
+                ChunkContent::Items(items) => {
+                    events.extend(items.iter().map(|event| event.event_id().unwrap()));
+                }
+            }
+        }
+        assert_eq!(events, replies.iter().map(|id| id.to_owned()).collect::<Vec<_>>());
+        assert_eq!(gaps, vec![("first".to_owned(), 0), ("fourth".to_owned(), 3)]);
+    }
+
     #[async_test]
     async fn test_write_to_storage_strips_bundled_relations() {
         let sender = user_id!("@mnt_io:matrix.org");

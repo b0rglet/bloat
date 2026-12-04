@@ -1569,6 +1569,18 @@ when reopening a thread. The thread directory’s **Sort threads** menu offers
 sort choice. Creation-date ordering includes older server pages and uses the
 original message’s timestamp.
 
+A thread opens with its stored replies and pages back automatically until its
+window is full; a page already loading, such as a scroll prefetch, makes the
+fill wait rather than stop. Each history request in a thread keeps paging until
+about 40 more replies are visible or the thread's start is reached, within 40
+SDK steps: the SDK takes one step per request, one stored chunk or one server
+page of the thread's relations, which is often mostly reactions and edits. It
+stops if the thread is closed meanwhile. **Load earlier messages** shows a
+spinner while it works. The patched SDK stores a thread's replies from
+consecutive syncs as one continuous history rather than a gap before each
+sync batch, so a thread followed live opens complete from storage. See the
+[navigation profile](performance.md#navigation-on-a-busy-account-2026-12-03).
+
 **Settings → Experimental → Thread names** lets the thread’s author, or a
 moderator with enough power, name a thread with the pencil button in the thread
 pane. A name is a `moe.crafty.matrix.thread_name` event related to the thread

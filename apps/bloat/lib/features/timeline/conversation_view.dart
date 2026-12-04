@@ -916,14 +916,29 @@ class _ConversationViewState extends State<ConversationView> {
               maintainState: true,
               maintainAnimation: true,
               maintainSize: true,
+              // Loading shows in place of the label, so a press is answered
+              // at once even when the page takes a moment.
               child: BloatTextButton(
+                key: const ValueKey('load-earlier'),
                 onPressed: widget.state.loadingEarlier
                     ? null
                     : widget.controller.loadEarlier,
-                child: const Text(
-                  'Load earlier messages',
-                  style: TextStyle(fontSize: 12),
-                ),
+                child: widget.state.loadingEarlier
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          BloatActivityIndicator(radius: 5),
+                          SizedBox(width: 6),
+                          Text(
+                            'Loading earlier messages…',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      )
+                    : const Text(
+                        'Load earlier messages',
+                        style: TextStyle(fontSize: 12),
+                      ),
               ),
             )
           : const SizedBox(height: 4),

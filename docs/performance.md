@@ -559,6 +559,46 @@ restoration, selection autoscroll and incoming messages during momentum are
 covered by the widget suite.
 
 
+## Navigation on a busy account (2026-12-03)
+
+`dart tool/profile_navigation.dart` (after `bash tool/setup_matrix.sh`) measures
+room switching and thread opening in a fresh profile-mode process, against a
+disposable Tuwunel server behind a proxy that adds 60 ms to every request and
+counts requests by kind. Two encrypted peers provision eight rooms: four with
+500 plain and 60 formatted messages, four with 150. A thread root in the first
+room gets 40 replies while the application is syncing, two per sync, then
+reactions on every third reply and edits on every tenth. The application reads
+the long rooms back to their 500-message window before a second process
+restores the account and measures first visits, paging to the window, warm
+returns, cold returns with one room kept loaded, opening and reopening the
+thread, typing and switching while messages arrive. The report holds paint and
+settle times per switch, request counts, frame histograms and a Dart CPU
+profile per phase.
+
+The fixture build keeps the stable local signing identity, so the Keychain
+recognises it across rebuilds, and turns off the hardened runtime: the profile
+entitlements do not disable library validation, which otherwise rejects the
+separately signed Flutter framework at launch. A locked screen or a covered
+window throttles frames; latencies from such phases are invalid, though
+per-frame build times still compare. Each phase records the median wait for
+an empty frame before and after it (`frame_wait_ms` in `intervals`); a wait
+well above one display refresh means the window was throttled. A keystroke is
+measured as two frames, the field's focus and the edit.
+
+Opening the thread on the old code (`a2caff5`, all phases at 52 to 59 fps)
+painted no replies. The automatic fill stopped after one page, and 40 presses
+of Load earlier messages, 53 `/relations` requests and 26.5 s later the pane
+still showed 36 of 40 replies. The thread was stored as one gap per sync
+batch, so each press resolved one gap and added about one reply. With the
+fixes, the same thread painted all 40 replies at once (99 ms; one `/relations`
+request, then settled at 116 ms) and needed no presses; reopening it was
+equally complete. Room switching was unchanged within noise (warm returns
+paint in 51 to 68 ms; cold returns refill 500 messages in 120 to 305 ms). The
+worst cold-return frames improved (build p99 28.3 to 15.6 ms; frames over
+16.7 ms from 6 to 2) because queued timeline changes now produce one snapshot.
+A warm switch still spends one or two frames of 25 to 35 ms laying out and
+building the new room's rows.
+
 ## October 31 native-layout scale pass
 
 The post-cleanup release UI completed a 30-minute run with **1,000 real joined

@@ -6738,7 +6738,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "267e5a9a0f4a923bbddb80e7b4d4b7cdb6a609a58a4f60178b84961846e37899"
+        "source_tree_sha256": "9dace3e6f267ef39c477245c26dfeb820ec2a39a2f833e1aa99c2f09d664061d"
       },
       "notices": [
         {

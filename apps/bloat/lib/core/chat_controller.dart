@@ -2503,12 +2503,22 @@ class ChatController {
     // Leave the initial stream callback before a backend can publish a page.
     await Future<void>.delayed(Duration.zero);
     for (var page = 0; page < 20; page++) {
+      // Scroll prefetch or Load history may already be paging. Wait for it
+      // and continue: giving up here left a thread showing a few replies.
+      while (timeline.value.loadingEarlier &&
+          !_disposed &&
+          generation == _generation) {
+        // Recheck regularly: the flag can outlive the page that set it.
+        await Future.any([
+          _earlierPage,
+          Future<void>.delayed(const Duration(milliseconds: 50)),
+        ]);
+      }
       final state = timeline.value;
       if (_disposed ||
           generation != _generation ||
           state.focusEventId != null ||
           state.loading ||
-          state.loadingEarlier ||
           !state.canLoadEarlier ||
           state.error != null) {
         return;
@@ -2522,6 +2532,9 @@ class ChatController {
       await Future<void>.delayed(Duration.zero);
     }
   }
+
+  /// The page of earlier history being loaded, if any.
+  Future<void> _earlierPage = Future.value();
 
   Future<void> _paginate({required bool newer}) =>
       _whileOpen(() => _paginateWork(newer: newer));
@@ -2554,6 +2567,8 @@ class ChatController {
         return;
       }
     }
+    final paging = Completer<void>();
+    if (!newer) _earlierPage = paging.future;
     timeline.value = state.copyWith(
       loadingEarlier: !newer,
       loadingNewer: newer,
@@ -2589,6 +2604,8 @@ class ChatController {
             ? error.message
             : 'Could not load more messages.',
       );
+    } finally {
+      paging.complete();
     }
   }
 

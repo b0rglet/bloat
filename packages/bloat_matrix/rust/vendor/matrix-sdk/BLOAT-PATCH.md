@@ -165,3 +165,14 @@ replies in the current sync therefore took over three seconds. The thread
 cache now reports that it has waited when it starts from the end of the
 thread. A Bloat regression opens such a thread through the SDK and requires
 its first page, including the root, without waiting.
+
+A thread no longer stores a gap before each sync batch. Every thread in a sync
+receives the room's previous-batch token, and the thread cache inserted a gap
+for it whenever one was present, while the room cache drops the token when the
+sync is not limited and the room already has events. A thread whose replies
+arrived over many syncs was therefore stored as many small chunks separated by
+gaps; each back-pagination resolved one gap with a `/relations` request that
+returned events already known, so opening it took one request per sync batch.
+The thread cache now applies the room cache's rule. A patched SDK test syncs a
+thread's replies in separate batches and requires a stored gap only before the
+first batch and before a limited sync.

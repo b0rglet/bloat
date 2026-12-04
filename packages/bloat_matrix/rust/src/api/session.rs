@@ -8,14 +8,15 @@ use std::{
     time::Duration,
 };
 
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use matrix_sdk::{
     Client, RoomState,
     config::SyncSettings,
     ruma::{RoomId, api::error::ErrorKind},
 };
 use matrix_sdk_ui::timeline::{
-    RoomExt, Timeline, TimelineEventFocusThreadMode, TimelineFocus, TimelineReadReceiptTracking,
+    RoomExt, Timeline, TimelineEventFocusThreadMode, TimelineFocus, TimelineItem,
+    TimelineReadReceiptTracking,
 };
 use tokio::sync::{Mutex, Notify, broadcast};
 use tokio_util::sync::CancellationToken;
@@ -102,6 +103,41 @@ pub(super) struct ActiveTimeline {
     pub(super) timeline: Arc<Timeline>,
     pub(super) thread_root: Option<String>,
     cancel: CancellationToken,
+}
+
+/// Replies one thread history request shows, and the SDK steps it may take for
+/// them. A step can be a single stored reply, or a server page of a thread's
+/// reactions and edits. Each step's replies are shown as it completes.
+const THREAD_PAGE_REPLIES: usize = 40;
+const THREAD_PAGE_STEPS: usize = 40;
+
+/// Rows a timeline window shows: messages, not hidden events or thread names.
+fn visible_messages<'a>(items: impl Iterator<Item = &'a Arc<TimelineItem>>) -> usize {
+    items
+        .filter_map(|item| item.as_event())
+        .filter(|event| {
+            !super::thread_names::is_name_item(event)
+                && super::presentation::message_body(event.content()).is_some()
+        })
+        .count()
+}
+
+#[cfg(test)]
+impl ChatSession {
+    /// Makes `timeline` the active one, as watching it would.
+    pub(super) async fn activate_for_test(
+        &self,
+        subscription_id: u32,
+        timeline: Arc<Timeline>,
+        thread_root: Option<String>,
+    ) {
+        *self.active_timeline.lock().await = Some(ActiveTimeline {
+            subscription_id,
+            timeline,
+            thread_root,
+            cancel: self.stop.child_token(),
+        });
+    }
 }
 
 pub(super) fn session_token_is_invalid(error: &matrix_sdk::Error) -> bool {
@@ -517,6 +553,20 @@ impl ChatSession {
                 changes = updates.next() => {
                     let Some(changes) = changes else { break };
                     for change in changes { change.apply(&mut items); }
+                    // Fold in changes that have already arrived, such as the
+                    // rest of a history page or a sync's decryptions: each
+                    // snapshot reprojects and resends the whole window.
+                    let mut ended = false;
+                    loop {
+                        match updates.next().now_or_never() {
+                            Some(Some(more)) => {
+                                for change in more { change.apply(&mut items); }
+                            }
+                            Some(None) => { ended = true; break; }
+                            None => break,
+                        }
+                    }
+                    if ended { break; }
                 }
             }
         }
@@ -639,12 +689,12 @@ impl ChatSession {
 
     pub async fn load_earlier(&self, subscription_id: u32) -> Result<bool, CoreError> {
         self.ensure_open()?;
-        let timeline = {
+        let (timeline, thread) = {
             let active = self.active_timeline.lock().await;
             active
                 .as_ref()
                 .filter(|current| current.subscription_id == subscription_id)
-                .map(|current| current.timeline.clone())
+                .map(|current| (current.timeline.clone(), current.thread_root.is_some()))
         }
         .ok_or_else(|| {
             CoreError::new(
@@ -653,13 +703,37 @@ impl ChatSession {
                 false,
             )
         })?;
-        timeline.paginate_backwards(50).await.map_err(|_| {
+        let failed = |_| {
             CoreError::new(
                 CoreErrorKind::Network,
                 "Could not load earlier messages. Try again when connected.",
                 true,
             )
-        })
+        };
+        if !thread {
+            return timeline.paginate_backwards(50).await.map_err(failed);
+        }
+        // A room timeline pages until it has the events asked for; a thread
+        // takes one step per call: one stored chunk, which can hold a single
+        // reply, or one server page, mostly of reactions and edits. Step until
+        // a page of replies is visible, so one request shows them.
+        let target = visible_messages(timeline.items().await.iter()) + THREAD_PAGE_REPLIES;
+        for _ in 0..THREAD_PAGE_STEPS {
+            if timeline.paginate_backwards(50).await.map_err(failed)? {
+                return Ok(true);
+            }
+            // Stop for a thread that was closed or replaced meanwhile.
+            let current = self
+                .active_timeline
+                .lock()
+                .await
+                .as_ref()
+                .is_some_and(|active| active.subscription_id == subscription_id);
+            if !current || visible_messages(timeline.items().await.iter()) >= target {
+                break;
+            }
+        }
+        Ok(false)
     }
 
     /// Keeps up to `rooms` live room timelines ready, most recently used
