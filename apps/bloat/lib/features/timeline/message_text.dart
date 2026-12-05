@@ -192,8 +192,8 @@ class _MessageTextState extends State<MessageText> {
     final textStyle = style ?? const TextStyle();
     if (mention != null) {
       final caption = label.trim();
-      // Keep a historical name when the room no longer has a profile. An ID
-      // or permalink used as the caption should identify the actual target.
+      // The caption shows while the member's profile is read. An ID or
+      // permalink used as the caption should identify the actual target.
       final fallback = caption == target || matrixPermalink(caption) != null
           ? mention
           : caption;
@@ -1141,8 +1141,13 @@ class _UserMention extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = BloatTheme.of(context).colors.accent;
-    Widget badge(MemberProfile? profile) {
-      final label = profile?.displayNameFor(user) ?? fallback;
+    // The sender chooses the caption, so it shows only while the profile is
+    // read. Without a name in this room the pill shows the ID it points at:
+    // a caption such as "Alice" on @alice:elsewhere would pass for the
+    // Alice in the room.
+    Widget badge(MemberProfile? profile, {bool reading = false}) {
+      final label =
+          profile?.displayNameFor(user) ?? (reading ? fallback : user);
       final text = DefaultSelectionStyle.merge(
         mouseCursor: MouseCursor.defer,
         child: Text(
@@ -1180,7 +1185,10 @@ class _UserMention extends StatelessWidget {
     return FutureBuilder<MemberProfile>(
       key: ValueKey((directory, roomId, user)),
       future: directory.profile(roomId, user),
-      builder: (_, snapshot) => badge(snapshot.data),
+      builder: (_, snapshot) => badge(
+        snapshot.data,
+        reading: snapshot.connectionState != ConnectionState.done,
+      ),
     );
   }
 }

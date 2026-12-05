@@ -22,6 +22,7 @@ class ChatAccountState {
     );
     threadReads = ValueNotifier(_workspace.threadReads);
     shareReadReceipts = ValueNotifier(_workspace.shareReadReceipts);
+    sharePresence = ValueNotifier(_workspace.sharePresence);
     typingPreferences = ValueNotifier((
       send: _workspace.sendTyping,
       show: _workspace.showTyping,
@@ -51,6 +52,7 @@ class ChatAccountState {
   final selectedSearchResult = ValueNotifier<SearchResultTarget?>(null);
   late final ValueNotifier<Map<String, ThreadReadPosition>> threadReads;
   late final ValueNotifier<bool> shareReadReceipts;
+  late final ValueNotifier<bool> sharePresence;
   late final ValueNotifier<({bool send, bool show})> typingPreferences;
   // In-flight receipts may only acknowledge the sharing intent they sent.
   int readReceiptSharingRevision = 0;
@@ -251,6 +253,7 @@ class ChatAccountState {
     selectedSearchResult.dispose();
     threadReads.dispose();
     shareReadReceipts.dispose();
+    sharePresence.dispose();
     typingActivity.dispose();
     typingPreferences.dispose();
     readWarning.dispose();

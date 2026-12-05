@@ -20,6 +20,7 @@ import 'mobile_message_menu.dart';
 import 'mobile_message_selection.dart';
 import 'message_action_icons.dart';
 import 'reaction_picker.dart';
+import 'spoiler_text.dart';
 import 'timeline_layout.dart';
 import '../../platform/mobile_platform.dart';
 
@@ -197,6 +198,13 @@ class _MessageActionsState extends State<MessageActions> {
         const BloatMenuItem(value: 'edit', child: Text('Edit message')),
       if (_offers(MessageHoverAction.copy))
         const BloatMenuItem(value: 'copy', child: Text('Copy text')),
+      // Copy text keeps spoilers hidden; this is the way to copy them.
+      if (_offers(MessageHoverAction.copy) &&
+          textWithoutSpoilers(message.formattedBody) != null)
+        const BloatMenuItem(
+          value: 'copy-spoilers',
+          child: Text('Copy with spoilers'),
+        ),
       if (canShowEditHistory(controller, message))
         const BloatMenuItem(
           value: 'edit-history',
@@ -337,6 +345,12 @@ class _MessageActionsState extends State<MessageActions> {
       } else if (action == 'select') {
         setState(() => _selecting = true);
       } else if (action == 'copy') {
+        await Clipboard.setData(
+          ClipboardData(
+            text: textWithoutSpoilers(message.formattedBody) ?? message.body,
+          ),
+        );
+      } else if (action == 'copy-spoilers') {
         await Clipboard.setData(ClipboardData(text: message.body));
       } else if (action == 'edit-history') {
         await showEditHistory(

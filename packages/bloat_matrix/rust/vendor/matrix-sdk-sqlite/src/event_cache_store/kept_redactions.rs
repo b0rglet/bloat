@@ -7,12 +7,15 @@ use serde_json::value::RawValue;
 impl SqliteEventCacheStore {
     /// Keeps `content`, the content `event` in `room` showed when it was
     /// redacted. The first content kept for an event stays. It is encrypted
-    /// like event content and removed with the event.
+    /// like event content and removed with the event. `still_keeping` is
+    /// asked once the write connection is held; when it says no, nothing is
+    /// kept.
     pub async fn keep_redacted_content(
         &self,
         room: &RoomId,
         event: &EventId,
         content: &RawValue,
+        still_keeping: impl FnOnce() -> bool + Send + 'static,
     ) -> Result<()> {
         let encryption = self.encryption.clone();
         let room = encryption.encode_room_id(keys::EVENTS, room);
@@ -21,6 +24,12 @@ impl SqliteEventCacheStore {
         self.write()
             .await?
             .with_transaction(move |txn| -> Result<_> {
+                // Asked again while holding the write connection, which
+                // erasing also takes: once keeping is off and erasing has
+                // begun, nothing is kept after it.
+                if !still_keeping() {
+                    return Ok(());
+                }
                 txn.execute(
                     "INSERT INTO bloat_kept_redactions(event_id, room_id, content) VALUES (?, ?, ?)
                      ON CONFLICT(event_id) DO NOTHING",
@@ -111,10 +120,13 @@ mod tests {
             .unwrap();
         let content = RawValue::from_string(r#"{"msgtype":"m.text","body":"secret words"}"#.into())
             .unwrap();
-        store.keep_redacted_content(room, event, &content).await.unwrap();
+        // Turned off before the write: nothing is kept.
+        store.keep_redacted_content(room, event, &content, || false).await.unwrap();
+        assert!(store.kept_redacted_contents(room, vec![event.to_owned()]).await.unwrap().is_empty());
+        store.keep_redacted_content(room, event, &content, || true).await.unwrap();
         // A later redaction of the same event never replaces what was kept.
         let later = RawValue::from_string(r#"{"msgtype":"m.text","body":"later"}"#.into()).unwrap();
-        store.keep_redacted_content(room, event, &later).await.unwrap();
+        store.keep_redacted_content(room, event, &later, || true).await.unwrap();
 
         let ids = vec![event.to_owned(), event_id!("$unknown").to_owned()];
         let kept = store.kept_redacted_contents(room, ids.clone()).await.unwrap();
@@ -137,7 +149,7 @@ mod tests {
         store.clear_all_events(Some(room)).await.unwrap();
         assert!(store.kept_redacted_contents(room, ids.clone()).await.unwrap().is_empty());
 
-        store.keep_redacted_content(room, event, &content).await.unwrap();
+        store.keep_redacted_content(room, event, &content, || true).await.unwrap();
         store.forget_kept_redactions().await.unwrap();
         assert!(store.kept_redacted_contents(room, ids).await.unwrap().is_empty());
     }

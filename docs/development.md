@@ -743,7 +743,11 @@ the forwarded attachment and checks its bytes.
 ## Message presentation and room tools
 
 Messages support SDK-generated Markdown and a bounded set of incoming HTML
-formatting, including lists, code blocks and click-to-reveal spoilers. The app
+formatting, including lists, code blocks and click-to-reveal spoilers (**Copy
+text** keeps them hidden as `[Spoiler]`; **Copy with spoilers** copies the
+whole text). A mention of someone without a name in the room shows the ID it
+links, not the caption the sender wrote, so a link to `@alice:elsewhere`
+captioned "Alice" cannot pass for the room's Alice. The app
 renders native selectable spans; it never executes HTML, applies remote CSS or
 loads remote images from formatted message bodies. Web links open explicitly in
 the system browser; Matrix links retain in-app routing. A named link shows its
@@ -781,8 +785,11 @@ An edited message offers **Edit history…** in its menu, and its "(edited)"
 marker opens the same list: the original, then each edit by its sender, oldest
 first, with times and formatting. Edits come from the server's `m.replace`
 relations, joined by those this device stored, so the history still shows
-offline; in encrypted rooms each edit decrypts with the room keys. Edits by
-other members, which cannot replace a message, are left out.
+offline; in encrypted rooms each edit decrypts with the room keys. An edit the
+timeline would not apply is left out, as the SDK's
+`check_validity_of_replacement_events` decides: one by another member, or a
+cleartext one of an encrypted message, which a server could add. A time beyond
+what Dart can hold shows as the epoch rather than stopping the list.
 
 **Settings → Appearance → Show deleted messages** is off by default, as the
 Matrix specification expects clients to discard removed content. While it is
@@ -790,10 +797,14 @@ on, the patched SDK keeps what a message showed when its removal arrives (its
 text, or that of its latest edit) in the encrypted local event store, and the
 timeline shows it after "Deleted:". Only messages this device had received
 before they were removed can show; one sent and removed while Bloat was closed,
-or seen first on another device, arrives already empty. The kept text never
-reaches search, exports, notifications or other devices. It is removed with its
-event, and turning the setting off erases all of it. The setting reaches each
-account before its first sync.
+or seen first on another device, arrives already empty. Only an edit the
+timeline would apply counts as its latest text. The kept text never reaches
+search, exports, notifications or other devices. It is removed with its event,
+and turning the setting off erases all of it, including a removal being kept at
+that moment. When erasing fails, Settings says on how many accounts, and it is
+tried again when the app returns and every five minutes. Signing out erases it
+before the store is kept as archived history, and opening an archive erases any
+an older version left. The setting reaches each account before its first sync.
 
 `dart tool/test_message_history.dart` (after `bash tool/setup_matrix.sh`)
 checks both against a disposable Tuwunel server with real SDK sessions in an
@@ -1176,6 +1187,14 @@ and drafts exist only in memory.
 - Typing indicators have separate account controls for sending and displaying
   status. Sending starts disabled. The main and thread composers share one
   room-scoped typing notice. Typing stops on send, blur or inactivity.
+- **Share online status** in an account's Privacy settings is off by default.
+  Off, every sync tells the server the account is offline, so people who share
+  a room see neither an online state nor a last-active time from Bloat; on,
+  syncs mark it online while Bloat is open. Each change is also sent at once.
+  Servers with presence disabled ignore both. `dart tool/test_presence.dart`
+  (after `bash tool/setup_matrix.sh`) checks on a local Tuwunel server, once a
+  plain client has shown that it keeps presence, that a syncing Bloat session
+  reads as offline and its last-active time is not refreshed.
 - The composer supports member mentions, permission-checked `@room`,
   `/me`, `/dm`, `/invite`, `/join`, `/topic` and `/poll`. Use `/slap <name>` for
   the IRC large-trout emote. A leading `//` sends a literal
@@ -1184,6 +1203,9 @@ and drafts exist only in memory.
   their arguments and descriptions; arrows choose one, and Tab or Enter
   completes it rather than sending, while Escape hides the list. After `/slap`
   or `/dm`, a name typed without an @ suggests room members, never `@room`.
+  In a reply, `/me`, `/slap` and `/time` send as the reply; `/invite`, `/join`,
+  `/topic` and `/dm` do not run there, and the composer says so before sending
+  rather than posting the text as a reply. `//` still sends a literal slash.
 - On macOS, the system spell checker checks the message field through
   `desktop_services`, with your spelling languages and dictionary. Misspelled
   words get a red dotted underline, except Markdown code and the word at the

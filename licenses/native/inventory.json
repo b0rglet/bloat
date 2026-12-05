@@ -51,7 +51,7 @@
     "packages/glass/example/web/icons/Icon-maskable-192.png": "d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c",
     "packages/glass/example/web/icons/Icon-maskable-512.png": "6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929",
     "packages/glass/example/windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8",
-    "tool/sdk_patches.dart": "20c708b7cce3768d5895c35e2ae36298006684265ac06007ce4f05d2c108f1a8"
+    "tool/sdk_patches.dart": "529284b4d9cd8777cc90b4fe097b04aa0f905b569fcd00ddcf1866df77b36fa0"
   },
   "supplement_provenance": {
     "schema": 1,
@@ -6640,7 +6640,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite",
         "upstream_archive_sha256": "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-sqlite/matrix-sdk-sqlite-0.19.1.crate",
-        "source_tree_sha256": "9a5985f4fd4dbc37dd4fdc7e73443b6a7e33b373c0cb4ca9746695b381b51025"
+        "source_tree_sha256": "c3486e576cf8da1bc64563e8a8831792410cfb635aa0d373543908bbc3a11091"
       },
       "notices": [
         {
@@ -6738,7 +6738,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "1a1576c60f813843e612f4980d4cb1da00044009c43804abb08fdf4b1fe02b3b"
+        "source_tree_sha256": "c41daac934cf03043162d737454b8764780a591f323f1ec9c6a5459ef516f02f"
       },
       "notices": [
         {

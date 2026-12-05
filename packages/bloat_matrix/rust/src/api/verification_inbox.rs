@@ -99,6 +99,15 @@ fn displaceable(slots: &[Slot], direct: bool) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
+/// Whether a request that does not fit, or is displaced, is answered with a
+/// cancellation. In a group room that is a room event, and anyone there can
+/// send requests: answering each would post on the user's behalf, unattended,
+/// and tell the sender this client is online. Those are dropped quietly and
+/// expire; one from a direct-message room or to-device is still answered.
+fn answers_refusal(in_room: bool, direct: bool) -> bool {
+    !in_room || direct
+}
+
 /// The mark an accepting call holds so that its offer is not displaced.
 /// Overlapping accepts of one offer share it, so the offer stays protected
 /// until the last of them ends.
@@ -336,7 +345,9 @@ impl VerificationInbox {
                 .collect();
             let Some(index) = displaceable(&slots, direct) else {
                 drop(pending);
-                let _ = tokio::time::timeout(Duration::from_secs(2), request.cancel()).await;
+                if answers_refusal(room.is_some(), direct) {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), request.cancel()).await;
+                }
                 return;
             };
             let displaced_id = pending.keys().nth(index).cloned();
@@ -360,7 +371,10 @@ impl VerificationInbox {
         );
         drop(pending);
         self.changed.notify_waiters();
-        if let Some(displaced) = displaced {
+        // Only an offer from a group room is displaced, so none is answered.
+        if let Some(displaced) = displaced
+            && answers_refusal(displaced.key.room.is_some(), displaced.direct)
+        {
             let _ = tokio::time::timeout(Duration::from_secs(2), displaced.request.cancel()).await;
         }
     }
@@ -484,6 +498,16 @@ mod tests {
         assert!(super::has_offer_capacity(7, 7, true));
         assert!(super::has_offer_capacity(7, 6, false));
         assert!(!super::has_offer_capacity(8, 7, true));
+    }
+
+    #[test]
+    fn refusals_post_nothing_in_group_rooms() {
+        use super::answers_refusal;
+        // Group room: no automatic room event.
+        assert!(!answers_refusal(true, false));
+        // A direct-message room the user accepted, or to-device.
+        assert!(answers_refusal(true, true));
+        assert!(answers_refusal(false, false));
     }
 
     #[test]

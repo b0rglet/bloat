@@ -62,6 +62,7 @@ class WorkspaceSnapshot {
     this.sidebarWidth = 280,
     this.readProgress = const {},
     this.shareReadReceipts = false,
+    this.sharePresence = false,
     this.sendTyping = false,
     this.showTyping = true,
     this.scrollAnchors = const {},
@@ -78,6 +79,9 @@ class WorkspaceSnapshot {
   final double usernameWidth, sidebarWidth;
   final Map<String, RoomReadProgress> readProgress;
   final bool shareReadReceipts, sendTyping, showTyping;
+
+  /// Whether syncs tell the server this account is online. Off by default.
+  final bool sharePresence;
   final Map<String, ScrollAnchor> scrollAnchors;
   final AppearancePreferences appearance;
   final Map<String, CompositionDraft> compositions;
@@ -100,6 +104,7 @@ class WorkspaceSnapshot {
     'sidebarWidth': sidebarWidth,
     'reads': readProgress.map((key, value) => MapEntry(key, value.toJson())),
     'shareReadReceipts': shareReadReceipts,
+    if (sharePresence) 'sharePresence': true,
     'sendTyping': sendTyping,
     'showTyping': showTyping,
     'scrollAnchors': scrollAnchors.map(
@@ -199,6 +204,7 @@ class WorkspaceSnapshot {
         sendTyping: value['sendTyping'] as bool? ?? false,
         showTyping: value['showTyping'] as bool? ?? true,
         shareReadReceipts: value['shareReadReceipts'] as bool? ?? false,
+        sharePresence: value['sharePresence'] as bool? ?? false,
         recents: PickerRecents.fromJson(value['recents']),
         scrollAnchors: Map.unmodifiable(
           anchors.map(
@@ -263,6 +269,7 @@ WorkspaceSnapshot admitWorkspacePreferences(
     sidebarWidth: value.sidebarWidth,
     readProgress: value.readProgress,
     shareReadReceipts: value.shareReadReceipts,
+    sharePresence: value.sharePresence,
     sendTyping: value.sendTyping,
     showTyping: value.showTyping,
     scrollAnchors: value.scrollAnchors,

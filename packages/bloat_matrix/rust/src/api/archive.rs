@@ -92,6 +92,10 @@ impl HistoryArchive {
         let events = SqliteEventCacheStore::open(path, Some(&secret))
             .await
             .map_err(|_| unavailable())?;
+        // Archived history never shows what removed messages said; a store
+        // archived before sign-out erased it loses it here.
+        // Best effort: the history still opens, and it is tried each time.
+        let _ = events.forget_kept_redactions().await;
         Ok(Self {
             stop: Default::default(),
             events,

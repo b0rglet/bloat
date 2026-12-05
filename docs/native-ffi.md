@@ -419,6 +419,13 @@ operations: the app resolves the typed time and passes
 `/time YYYY-MM-DDTHH:MM[:SS](Z|±HH:MM)[ | message]`, which the native layer
 sends as readable text and a `<time datetime>` element.
 
+ABI 45 adds operation 229, which takes a boolean: whether this account's syncs
+tell the server it is online. Every session starts with it off, so each sync
+sends `set_presence=offline`; the change is also sent at once as the account's
+presence, best effort. Operations 172 (reaction details) and 216 (reply image
+thumbnails) are also accepted on timeline views, as thread panes read them
+there.
+
 ABI 40 adds operation 223, which takes a room, a read-through event and at
 most 100 event IDs, and returns those that the room's event cache places at
 or before that event, leaving out thread replies by their cleartext

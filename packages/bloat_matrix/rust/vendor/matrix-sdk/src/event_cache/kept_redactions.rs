@@ -9,9 +9,10 @@ use serde_json::value::RawValue;
 
 use crate::Room;
 
-/// The content `target` showed: the new content of its latest edit by the
-/// same sender, or its own. Only for a room message whose content was
-/// readable, so never for ciphertext that could not be decrypted.
+/// The content `target` showed: the new content of its latest valid edit, or
+/// its own. Only for a room message whose content was readable, so never for
+/// ciphertext that could not be decrypted. An edit the timeline would not
+/// apply, such as a cleartext one of an encrypted message, is passed over.
 pub(super) fn shown_content(target: &Event, edits: &[Event]) -> Option<Box<RawValue>> {
     #[derive(Deserialize)]
     struct Edit {
@@ -33,6 +34,13 @@ pub(super) fn shown_content(target: &Event, edits: &[Event]) -> Option<Box<RawVa
             message(edit)
                 && edit.raw().get_field::<OwnedUserId>("sender").ok().flatten().as_ref()
                     == Some(&sender)
+                && crate::check_validity_of_replacement_events(
+                    target.raw(),
+                    target.encryption_info().map(AsRef::as_ref),
+                    edit.raw(),
+                    edit.encryption_info().map(AsRef::as_ref),
+                )
+                .is_ok()
         })
         .filter_map(|edit| {
             let raw = edit.raw();
@@ -50,13 +58,20 @@ pub(super) fn keeping(room: &Room) -> bool {
     room.client().keeps_redacted_content()
 }
 
-/// Keeps `content` for the redacted `event`. A failure only loses the copy.
+/// Keeps `content` for the redacted `event`, unless keeping was turned off
+/// meanwhile. A failure only loses the copy.
 pub(super) async fn keep(room: &Room, event: &EventId, content: &RawValue) {
     #[cfg(feature = "sqlite")]
-    if let Some(store) = room.client().inner.local_search_store.as_ref()
-        && let Err(error) = store.keep_redacted_content(room.room_id(), event, content).await
-    {
-        tracing::warn!("could not keep a redacted message: {error}");
+    if let Some(store) = room.client().inner.local_search_store.as_ref() {
+        let client = room.client();
+        if let Err(error) = store
+            .keep_redacted_content(room.room_id(), event, content, move || {
+                client.keeps_redacted_content()
+            })
+            .await
+        {
+            tracing::warn!("could not keep a redacted message: {error}");
+        }
     }
     #[cfg(not(feature = "sqlite"))]
     let _ = (room, event, content);
@@ -66,6 +81,8 @@ pub(super) async fn keep(room: &Room, event: &EventId, content: &RawValue) {
 mod tests {
     use matrix_sdk_test::event_factory::EventFactory;
     use ruma::{event_id, room_id, user_id};
+
+    use matrix_sdk_base::event_cache::Event;
 
     use super::shown_content;
 
@@ -95,6 +112,36 @@ mod tests {
             edit("forged", 4, user_id!("@b:e.org")),
         ];
         assert_eq!(body(shown_content(&original, &edits)), "third");
+
+        // A cleartext edit of an encrypted message is not one the timeline
+        // shows, however late its timestamp.
+        let encrypted = |event: Event| {
+            Event::from_decrypted(
+                matrix_sdk_base::deserialized_responses::DecryptedRoomEvent {
+                    event: event.raw().clone().cast_unchecked(),
+                    encryption_info: std::sync::Arc::new(
+                        matrix_sdk_base::deserialized_responses::EncryptionInfo {
+                            sender: user_id!("@a:e.org").to_owned(),
+                            sender_device: None,
+                            forwarder: None,
+                            algorithm_info:
+                                matrix_sdk_base::deserialized_responses::AlgorithmInfo::MegolmV1AesSha2 {
+                                    curve25519_key: "fixture".into(),
+                                    sender_claimed_keys: Default::default(),
+                                    session_id: None,
+                                },
+                            verification_state:
+                                matrix_sdk_base::deserialized_responses::VerificationState::Verified,
+                        },
+                    ),
+                    unsigned_encryption_info: None,
+                },
+                None,
+            )
+        };
+        let secret = encrypted(original.clone());
+        let edits = [encrypted(edit("second", 2, user_id!("@a:e.org"))), edit("forged", 9, user_id!("@a:e.org"))];
+        assert_eq!(body(shown_content(&secret, &edits)), "second");
 
         // Nothing is kept for events that are not readable messages.
         let reaction = f.reaction(event_id!("$m"), "👍").into_event();

@@ -146,6 +146,13 @@ void main() {
     await cache.create(recursive: true);
     await cache.writeAsString('ignored');
     expect((await sdkFiles(destination)).keys, ['src/lib.rs']);
+    // Only the crate's own target is a build cache; a nested one is source
+    // the native build would compile without this audit.
+    final nested = File('${destination.path}/src/target/foo.rs')
+      ..createSync(recursive: true);
+    await expectLater(sdkFiles(destination), throwsA(isA<ToolFailure>()));
+    nested.parent.deleteSync(recursive: true);
+    expect((await sdkFiles(destination)).keys, ['src/lib.rs']);
     await Link('${destination.path}/untrusted').create(source.path);
     await expectLater(sdkFiles(destination), throwsA(isA<ToolFailure>()));
   });

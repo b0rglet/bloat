@@ -19,13 +19,25 @@ enum DesktopTimeZones {
   static func current() -> String? {
     NSTimeZone.resetSystemTimeZone()
     let identifier = TimeZone.current.identifier
-    return isZoneName(identifier) && !inventedOffset(identifier) ? identifier : nil
+    return isZoneName(identifier) && !inventedOffset(identifier) && inDatabase(identifier)
+      ? identifier : nil
   }
 
   /// [zone]'s UTC offset in seconds at [date], or nil for an unknown zone.
   static func offset(zone: String, at date: Date) -> Int? {
-    guard isZoneName(zone), !inventedOffset(zone), let rules = TimeZone(identifier: zone) else { return nil }
+    guard isZoneName(zone), !inventedOffset(zone), inDatabase(zone),
+      let rules = TimeZone(identifier: zone) else { return nil }
     return rules.secondsFromGMT(for: date)
+  }
+
+  /// Whether the system's IANA zone database has [zone], as Linux requires.
+  /// Foundation also takes ICU's legacy abbreviations, which name other
+  /// places: `BST` is Asia/Dhaka there and `IST` is Asia/Kolkata. [zone] has
+  /// passed [isZoneName], so it stays inside the database's directory.
+  private static func inDatabase(_ zone: String) -> Bool {
+    var directory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: "/usr/share/zoneinfo/\(zone)", isDirectory: &directory)
+      && !directory.boolValue
   }
 
   /// Foundation makes a fixed zone for names such as `GMT+5`, east of UTC,

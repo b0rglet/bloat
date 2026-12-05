@@ -26,6 +26,7 @@ import 'room_features_backend.dart' show RoomAvatarBackend;
 import 'read_state.dart';
 import 'scroll_anchor.dart';
 import 'message_actions_backend.dart';
+import 'message_history_backend.dart';
 import 'poll_backend.dart';
 import 'picker_recents.dart';
 import 'sticker_backend.dart';
@@ -237,6 +238,33 @@ class ChatController {
   }
 
   ValueNotifier<bool> get shareReadReceipts => _account.shareReadReceipts;
+
+  /// Whether this account's syncs mark it online for people who share a
+  /// room with it. Off by default.
+  ValueNotifier<bool> get sharePresence => _account.sharePresence;
+
+  void setSharePresence(bool value) {
+    if (_disposed || sharePresence.value == value) return;
+    if (_parent != null) {
+      _parent.setSharePresence(value);
+      return;
+    }
+    sharePresence.value = value;
+    _applySharePresence();
+    _saveWorkspace();
+  }
+
+  void _applySharePresence() {
+    if (backend case final PresenceBackend presence) {
+      // Every sync carries it too; a failure here only delays it.
+      unawaited(
+        presence
+            .setSharePresence(sharePresence.value)
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
   int get readReceiptSharingRevision => _account.readReceiptSharingRevision;
   ValueNotifier<String?> get readWarning => _account.readWarning;
   String? get threadReadCapacityWarning => _account.threadReadCapacityWarning;
@@ -555,6 +583,12 @@ class ChatController {
         now: DateTime.now(),
       );
       sent = resolved.command?.command ?? (throw ChatFailure(resolved.error!));
+    }
+    if (composition?.kind == CompositionKind.reply &&
+        accountBackend is ConversationToolsBackend) {
+      if (slashCommandInReplyError(body) case final error?) {
+        throw ChatFailure(error);
+      }
     }
     if (composition == null &&
         !time &&
@@ -983,6 +1017,7 @@ class ChatController {
 
   void start() {
     if (_disposed || _parent != null) return;
+    _applySharePresence();
     if (backend is IncomingVerificationBackend) {
       _verificationSubscription ??= (backend as IncomingVerificationBackend)
           .watchVerificationOffers()
@@ -1233,6 +1268,7 @@ class ChatController {
       sendTyping: typingPreferences.value.send,
       showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
+      sharePresence: sharePresence.value,
       scrollAnchors: _workspace.scrollAnchors,
       recents: _workspace.recents,
     );
@@ -1281,6 +1317,7 @@ class ChatController {
       sendTyping: typingPreferences.value.send,
       showTyping: typingPreferences.value.show,
       shareReadReceipts: _workspace.shareReadReceipts,
+      sharePresence: _workspace.sharePresence,
       scrollAnchors: Map.unmodifiable(anchors),
       recents: _workspace.recents,
     );
@@ -1321,6 +1358,7 @@ class ChatController {
       sendTyping: typingPreferences.value.send,
       showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
+      sharePresence: sharePresence.value,
       scrollAnchors: _workspace.scrollAnchors,
       recents: recents ?? _workspace.recents,
     );
@@ -3141,4 +3179,19 @@ class ChatController {
       _account.dispose();
     }
   }
+}
+
+/// Why [body], typed while replying, cannot be sent: a reply sends /me,
+/// /slap and /time as messages, but no other command runs there, and the
+/// text must not go out as a reply instead. Null when it can be sent.
+String? slashCommandInReplyError(String body) {
+  if (!body.startsWith('/') || body.startsWith('//')) return null;
+  final command = RegExp(r'^/(\w+)(?:\s|$)').firstMatch(body)?.group(1);
+  return switch (command) {
+    'me' || 'slap' || 'time' => null,
+    'invite' || 'topic' || 'join' || 'dm' =>
+      '/$command does not run in a reply. Cancel the reply to use it, or '
+          'start with // to send it as text.',
+    _ => 'Unknown command. Use // to send a literal slash.',
+  };
 }

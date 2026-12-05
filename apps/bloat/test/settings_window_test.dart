@@ -92,9 +92,13 @@ class _Account extends PreviewBackend
 
   /// Each setting applied, with the number of syncs started before it.
   final keepDeleted = <(bool, int)>[];
+  bool failErase = false;
   @override
-  Future<void> setKeepDeletedMessages(bool keep) async =>
-      keepDeleted.add((keep, starts));
+  Future<void> setKeepDeletedMessages(bool keep) async {
+    keepDeleted.add((keep, starts));
+    if (!keep && failErase) throw const ChatFailure('Storage unavailable.');
+  }
+
   @override
   final ValueNotifier<String?> accountWarning = ValueNotifier<String?>(null);
   Future<SecurityInfo>? nextSecurity;
@@ -413,6 +417,38 @@ void main() {
       expect(alex.keepDeleted.last.$1, isFalse);
       // Cached rooms could hold kept text, so turning it off drops them.
       expect(chat.conversationCache.estimatedBytes, 0);
+      expect(
+        _insideSettings(
+          find.byKey(const ValueKey('unerased-deleted-messages')),
+        ),
+        findsNothing,
+      );
+
+      // An erase that fails says so, and is tried again when the app
+      // returns until it works.
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      sam.failErase = true;
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        _insideSettings(
+          find.textContaining('could not be erased from one account'),
+        ),
+        findsOneWidget,
+      );
+      sam.failErase = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(sam.keepDeleted.last.$1, isFalse);
+      expect(
+        _insideSettings(
+          find.byKey(const ValueKey('unerased-deleted-messages')),
+        ),
+        findsNothing,
+      );
     },
   );
 

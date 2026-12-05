@@ -413,7 +413,8 @@ void main() {
         (
           '<p>Run <code>flutter test</code> then check <code>dnix.lock</code> '
               'and ask <a href="https://matrix.to/#/@ada:remote.test">Ada</a>.</p>',
-          'Run flutter test then check dnix.lock and ask @Ada.',
+          // Without the room's members, a mention shows the ID it links.
+          'Run flutter test then check dnix.lock and ask @ada:remote.test.',
         ),
         // Code on a wrapped line still follows the text before it.
         ('<p>$words <code>chip</code> end</p>', '$words chip end'),

@@ -86,7 +86,13 @@ Future<Map<String, String>> sdkFiles(Directory directory) async {
   Future<void> visit(Directory current) async {
     await for (final entity in current.list(followLinks: false)) {
       final relative = p.relative(entity.path, from: directory.path);
-      if (p.split(relative).contains('target')) continue;
+      // Only the crate's own build directory is skipped. The native build
+      // compiles every other tracked file, so a nested `target` would ship
+      // unaudited.
+      if (relative == 'target') continue;
+      if (p.split(relative).contains('target')) {
+        throw ToolFailure('Unexpected nested SDK target directory: $relative.');
+      }
       if (entity is Link) {
         throw const ToolFailure('Unexpected SDK source symlink.');
       }
@@ -212,17 +218,24 @@ Future<void> sdkArchive(
   extractVerifiedSdkArchive(bytes, name, version, expected, destination);
 }
 
-Future<void> _copySdkTree(Directory source, Directory destination) async {
+Future<void> _copySdkTree(
+  Directory source,
+  Directory destination, {
+  bool root = true,
+}) async {
   await destination.create(recursive: true);
   await for (final entity in source.list(followLinks: false)) {
     final name = p.basename(entity.path);
-    if (name == 'target') continue;
+    if (name == 'target') {
+      if (root) continue;
+      throw ToolFailure('Unexpected nested SDK target directory: $name.');
+    }
     final target = p.join(destination.path, name);
     if (entity is Link) {
       throw const ToolFailure('Unexpected SDK source symlink.');
     }
     if (entity is Directory) {
-      await _copySdkTree(entity, Directory(target));
+      await _copySdkTree(entity, Directory(target), root: false);
     } else if (entity is File) {
       await entity.copy(target);
     }

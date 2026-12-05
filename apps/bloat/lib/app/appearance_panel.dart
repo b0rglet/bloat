@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import '../core/conversation_cache.dart';
 import 'native_widgets.dart';
 
 import 'package:glass/glass.dart';
 
 import '../core/appearance.dart';
+import '../core/message_history_backend.dart';
 import '../features/timeline/message_action_icons.dart';
 import 'glass_widgets.dart';
 import 'mobile_sheet.dart';
@@ -248,39 +251,27 @@ class _AppearanceContentState extends State<AppearanceContent> {
               key: const ValueKey('share-time-zone'),
               dense: true,
               title: const Text('Share my time zone'),
-              subtitle: Text(
-                timeZoneRules.supported
+              subtitle: _WithNotice(
+                description: timeZoneRules.supported
                     ? "Put this device's time zone on each signed-in "
                           "account's profile, where anyone who can see your "
                           'profile can read it, and show the local time of '
                           'people who share theirs when you point at their '
                           'name. Turning this off removes it.'
                     : 'Not available on this platform yet.',
+                count: timeZoneRemovals,
+                shown: !_preferences.shareTimeZone,
+                noticeKey: const ValueKey('time-zone-removals'),
+                notice: (accounts) =>
+                    'Your time zone is still on the profile of $accounts. '
+                    'Bloat removes it when that account is open and can '
+                    'reach its server.',
               ),
               value: _preferences.shareTimeZone && timeZoneRules.supported,
               onChanged: timeZoneRules.supported
                   ? (value) =>
                         _change(_preferences.copyWith(shareTimeZone: value))
                   : null,
-            ),
-            ValueListenableBuilder(
-              valueListenable: timeZoneRemovals,
-              builder: (context, pending, _) =>
-                  pending == 0 || _preferences.shareTimeZone
-                  ? const SizedBox.shrink()
-                  : Padding(
-                      key: const ValueKey('time-zone-removals'),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: Text(
-                        'Your time zone is still on the profile of '
-                        '${pending == 1 ? 'one account' : '$pending accounts'}. '
-                        'Bloat removes it when that account is open and '
-                        'can reach its server.',
-                        style: BloatTheme.of(context).text.small.copyWith(
-                          color: BloatTheme.of(context).colors.error,
-                        ),
-                      ),
-                    ),
             ),
           ],
         ),
@@ -298,11 +289,19 @@ class _AppearanceContentState extends State<AppearanceContent> {
               key: const ValueKey('show-deleted-messages'),
               dense: true,
               title: const Text('Show deleted messages'),
-              subtitle: const Text(
-                'Keep what a message said when it is deleted, on this device '
-                'only, and show it marked as deleted. Only messages Bloat '
-                'received before they were deleted. Others still see them as '
-                'deleted. Turning this off erases what was kept.',
+              subtitle: _WithNotice(
+                description:
+                    'Keep what a message said when it is deleted, on this '
+                    'device only, and show it marked as deleted. Only '
+                    'messages Bloat received before they were deleted. '
+                    'Others still see them as deleted. Turning this off '
+                    'erases what was kept.',
+                count: unerasedDeletedMessages,
+                shown: !_preferences.showDeletedMessages,
+                noticeKey: const ValueKey('unerased-deleted-messages'),
+                notice: (accounts) =>
+                    'What was kept could not be erased from $accounts yet. '
+                    'Bloat tries again.',
               ),
               value: _preferences.showDeletedMessages,
               onChanged: (value) =>
@@ -640,3 +639,44 @@ const conversationCacheHelp =
 String _cacheSummary(ConversationCacheLimit limit) =>
     'Your ${limit.warmRooms} most recent rooms stay fully loaded'
     '${limit == ConversationCacheLimit.off ? '; no copies of others are kept.' : '.'}';
+
+/// A setting's description, followed while [count] is above zero and [shown]
+/// by a notice naming that many accounts. It is part of the setting's row, so
+/// without a notice nothing is added to the group.
+class _WithNotice extends StatelessWidget {
+  const _WithNotice({
+    required this.description,
+    required this.count,
+    required this.shown,
+    required this.noticeKey,
+    required this.notice,
+  });
+
+  final String description;
+  final ValueListenable<int> count;
+  final bool shown;
+  final Key noticeKey;
+  final String Function(String accounts) notice;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: count,
+    builder: (context, count, _) {
+      if (count == 0 || !shown) return Text(description);
+      final theme = BloatTheme.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(description),
+          const SizedBox(height: 4),
+          Text(
+            notice(count == 1 ? 'one account' : '$count accounts'),
+            key: noticeKey,
+            style: theme.text.small.copyWith(color: theme.colors.error),
+          ),
+        ],
+      );
+    },
+  );
+}

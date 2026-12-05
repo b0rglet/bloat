@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use matrix_sdk::{
-    Client, Room,
+    Client, Room, check_validity_of_replacement_events,
     deserialized_responses::TimelineEvent,
     room::{IncludeRelations, RelationsOptions},
     ruma::{EventId, OwnedEventId, api::Direction, events::relation::RelationType, uint},
@@ -28,7 +28,8 @@ pub(super) fn message_text(content: &Value) -> Option<(String, Option<String>)> 
 }
 
 /// The original of `original`, then each of `edits` by its sender that
-/// replaces it with new message content, by time.
+/// replaces it with new message content, by time. An edit the timeline would
+/// not apply is left out, such as a cleartext one of an encrypted message.
 pub(super) fn versions(
     original: &TimelineEvent,
     edits: impl IntoIterator<Item = TimelineEvent>,
@@ -58,6 +59,16 @@ pub(super) fn versions(
         ));
     }
     for edit in edits {
+        if check_validity_of_replacement_events(
+            original.raw(),
+            original.encryption_info().map(AsRef::as_ref),
+            edit.raw(),
+            edit.encryption_info().map(AsRef::as_ref),
+        )
+        .is_err()
+        {
+            continue;
+        }
         let Some(edit) = parse(&edit) else { continue };
         let relation = &edit["content"]["m.relates_to"];
         if edit["type"] != "m.room.message"

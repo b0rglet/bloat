@@ -5,6 +5,7 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/features/timeline/irc_message_row.dart';
 import 'package:bloat/features/timeline/message_actions.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
@@ -126,7 +127,51 @@ void main() {
       await show(tester, actionMessage('plain'));
       await openMenu(tester, 'plain');
       expect(find.text('Copy text'), findsOneWidget);
+      expect(find.text('Copy with spoilers'), findsNothing);
       expect(find.text('Edit history…'), findsNothing);
+    },
+  );
+
+  genericTestWidgets(
+    'Copy text keeps spoilers hidden; another item copies them',
+    (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await show(
+        tester,
+        ChatMessage(
+          id: 'spoiler',
+          eventId: r'$event-spoiler',
+          senderId: '@peer:test',
+          senderName: 'Peer',
+          body: 'Plot: The killer is Bob',
+          formattedBody: 'Plot: <span data-mx-spoiler>The killer is Bob</span>',
+          timestamp: DateTime(2026),
+          isOwn: false,
+          canReply: true,
+          canEdit: false,
+          canRedact: false,
+          canReact: true,
+        ),
+        backend: ActionBackend(),
+      );
+      await openMenu(tester, 'spoiler');
+      await tester.tap(find.text('Copy text'));
+      await tester.pumpAndSettle();
+      expect(copied, 'Plot: [Spoiler]');
+      await openMenu(tester, 'spoiler');
+      await tester.tap(find.text('Copy with spoilers'));
+      await tester.pumpAndSettle();
+      expect(copied, 'Plot: The killer is Bob');
     },
   );
 

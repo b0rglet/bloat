@@ -40,4 +40,9 @@ extension AccountProfileOperations on ChatSession {
   /// sharing one.
   Future<void> setProfileTimeZone(String? zone) =>
       _call(228, WireWriter()..optionalString(zone), (_) {});
+
+  /// Whether syncs tell the server this account is online. Every session
+  /// starts with it off, so syncs say offline until this turns it on.
+  Future<void> setSharePresence(bool share) =>
+      _call(229, WireWriter()..boolean(share), (_) {});
 }

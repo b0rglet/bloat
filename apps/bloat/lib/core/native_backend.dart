@@ -78,6 +78,7 @@ class NativeBackend
         WarmRoomsBackend,
         EditHistoryBackend,
         DeletedMessagesBackend,
+        PresenceBackend,
         ProfileTimeZoneBackend,
         ThreadMediaBackend,
         MediaHistoryBackend,
@@ -152,9 +153,9 @@ class NativeBackend
             MessageVersion(
               body: version.body,
               formattedBody: version.formattedBody,
-              timestamp: DateTime.fromMillisecondsSinceEpoch(
-                version.timestampMs,
-              ),
+              // A hostile server can send any time; it must not stop the
+              // other versions from showing.
+              timestamp: matrixTimestamp(version.timestampMs),
             ),
         ];
       });
@@ -173,8 +174,20 @@ class NativeBackend
   Future<void> setKeepDeletedMessages(bool keep) async {
     // The account's thread pane views share its setting.
     if (_timelineOnly || keep == _keepDeleted) return;
+    // Turning it off stops keeping before erasing, so a failed erase has
+    // still changed it: unknown until a call succeeds, the next one is sent.
+    _keepDeleted = null;
     await coreCall(() => _session.setKeepDeletedMessages(keep));
     _keepDeleted = keep;
+  }
+
+  bool? _sharePresence;
+
+  @override
+  Future<void> setSharePresence(bool share) async {
+    if (_timelineOnly || share == _sharePresence) return;
+    await coreCall(() => _session.setSharePresence(share));
+    _sharePresence = share;
   }
 
   @override

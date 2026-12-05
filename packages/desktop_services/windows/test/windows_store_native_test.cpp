@@ -161,7 +161,8 @@ void LegacyAbsence(const std::filesystem::path& root) {
     encrypted = backend.Protect(StoreBytes(json.begin(), json.end()));
   }
   Write(missing, encrypted);
-  Fails([&] { backend.MigrateLegacy(missing.wstring()); }, StoreError::kCorrupt);
+  // Left in place without stopping startup, as on Linux.
+  backend.MigrateLegacy(missing.wstring());
   Check(Bytes(missing) == encrypted && store.Get(receipt) == "absent" &&
             !store.Get("legacy.account"), "absent receipt permitted credential resurrection");
   // The optional lookup does not relax the actual vault's storage policy.
@@ -261,8 +262,11 @@ int main() {
       backend.MigrateLegacy(legacy.wstring());
       Check(!store.Get("legacy.account") && !std::filesystem::exists(legacy), "migration cleanup resurrected credentials");
       Write(legacy, {1, 2, 3, 4});
-      Fails([&] { backend.MigrateLegacy(legacy.wstring()); }, StoreError::kCorrupt);
-      Check(Bytes(legacy) == StoreBytes({1, 2, 3, 4}), "changed legacy file was removed");
+      // A legacy file written again after migration neither stops startup
+      // nor is removed or imported.
+      backend.MigrateLegacy(legacy.wstring());
+      Check(Bytes(legacy) == StoreBytes({1, 2, 3, 4}) && !store.Get("legacy.account"),
+            "changed legacy file was removed or imported");
       std::filesystem::remove(legacy);
       store.Erase("archive");
       Check(std::filesystem::exists(file) && !store.Get("account") && !store.Get("archive"),

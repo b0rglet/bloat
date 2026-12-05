@@ -182,8 +182,12 @@ deleted messages. `Client::set_keep_redacted_content` is off by default, as the
 Matrix specification expects clients to discard redacted content. While it is
 on, the room and thread caches, just before they replace a stored room message
 with its redacted form, keep its readable content, or the new content of its
-latest edit by the same sender, in the local SQLite store. Ciphertext that was
-never decrypted, other event types and edits by other members are not kept. A
+latest valid edit, in the local SQLite store. An edit counts only when
+`check_validity_of_replacement_events` accepts it, as the timeline requires, so
+a cleartext edit of an encrypted message or one by another member is never
+kept. Ciphertext that was never decrypted and other event types are not kept.
+The setting is asked again inside the store's write, so a redaction being kept
+while the setting is turned off cannot outlive the erase that follows. A
 failure to keep loses only the copy; the redaction applies regardless. Changes
 of the setting are observable, so presentations can show or hide kept content.
 A patched SDK test covers the choice of content.

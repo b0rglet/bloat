@@ -161,6 +161,34 @@ class _MessageComposerState extends State<MessageComposer> {
     );
   }
 
+  /// Why a slash command typed while replying will not be sent, shown before
+  /// sending.
+  Widget? _replyCommandHint(BloatThemeData theme) {
+    if (_composition?.kind != CompositionKind.reply ||
+        widget.controller.accountBackend is! ConversationToolsBackend) {
+      return null;
+    }
+    // Only once the command's name is finished, so typing /me never flashes
+    // a hint for /m.
+    final text = _text.text;
+    if (!RegExp(r'^/\w+\s').hasMatch(text)) return null;
+    final error = slashCommandInReplyError(text);
+    if (error == null) return null;
+    return Container(
+      key: const ValueKey('reply-command-hint'),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: theme.colors.mutedSurface,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Text(
+        error,
+        style: theme.text.small.copyWith(color: theme.colors.error),
+      ),
+    );
+  }
+
   void _completeCommand(SlashCommand command) {
     final takesArgument = command.argument != null;
     final completion = takesArgument ? '${command.command} ' : command.command;
@@ -1054,6 +1082,7 @@ class _MessageComposerState extends State<MessageComposer> {
               ),
             ),
           ?_timePreview(theme),
+          ?_replyCommandHint(theme),
           if (_commandSuggestions case final commands when commands.isNotEmpty)
             TextFieldTapRegion(
               child: Container(

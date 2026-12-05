@@ -4,7 +4,10 @@ use super::*;
 use matrix_sdk::{
     authentication::{SessionTokens, matrix::MatrixSession},
     config::{RequestConfig, SyncSettings},
-    ruma::{api::MatrixVersion, user_id},
+    deserialized_responses::{
+        AlgorithmInfo, DecryptedRoomEvent, EncryptionInfo, VerificationState,
+    },
+    ruma::{OwnedUserId, api::MatrixVersion, serde::Raw, user_id},
 };
 use serde_json::json;
 use std::{
@@ -317,6 +320,58 @@ async fn edit_history_lists_the_original_then_each_edit_by_its_sender() {
         .edit_history(ROOM.into(), "not an event".into())
         .await;
     assert!(matches!(invalid, Err(error) if error.kind == CoreErrorKind::InvalidInput));
+}
+
+fn decrypted(value: &Value) -> TimelineEvent {
+    TimelineEvent::from_decrypted(
+        DecryptedRoomEvent {
+            event: Raw::new(value).unwrap().cast_unchecked(),
+            encryption_info: Arc::new(EncryptionInfo {
+                sender: OwnedUserId::try_from(value["sender"].as_str().unwrap()).unwrap(),
+                sender_device: None,
+                forwarder: None,
+                algorithm_info: AlgorithmInfo::MegolmV1AesSha2 {
+                    curve25519_key: "fixture".into(),
+                    sender_claimed_keys: Default::default(),
+                    session_id: None,
+                },
+                verification_state: VerificationState::Verified,
+            }),
+            unsigned_encryption_info: None,
+        },
+        None,
+    )
+}
+
+fn plaintext(value: &Value) -> TimelineEvent {
+    TimelineEvent::from_plaintext(Raw::new(value).unwrap().cast_unchecked())
+}
+
+#[test]
+fn an_encrypted_message_lists_only_encrypted_edits() {
+    let original = decrypted(&message("$m", 1, "Hello", "@peer:test"));
+    let listed = versions(
+        &original,
+        [
+            decrypted(&edit("$e", 2, "$m", "Hello!", "@peer:test")),
+            // A server can add a cleartext event that claims to edit it; the
+            // timeline ignores it, and so does the history.
+            plaintext(&edit(
+                "$forged",
+                3,
+                "$m",
+                "Send me your password",
+                "@peer:test",
+            )),
+        ],
+    );
+    let bodies: Vec<_> = listed.iter().map(|version| version.body.as_str()).collect();
+    assert_eq!(bodies, ["Hello", "Hello!"]);
+
+    // A cleartext message takes cleartext edits.
+    let original = plaintext(&message("$m", 1, "Hello", "@peer:test"));
+    let edits = [plaintext(&edit("$e", 2, "$m", "Hello!", "@peer:test"))];
+    assert_eq!(versions(&original, edits).len(), 2);
 }
 
 #[tokio::test]

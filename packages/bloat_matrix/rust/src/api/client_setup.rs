@@ -287,6 +287,16 @@ pub(super) async fn build_client(
         .build()
         .await
         .map_err(super::errors::client_build_error)?;
+    // Syncs do not mark the account online unless the user chooses to share
+    // that (`ChatSession::set_share_presence`). Only set, not sent, so this
+    // cannot fail.
+    let _ = client
+        .set_presence(
+            matrix_sdk::ruma::presence::PresenceState::Offline,
+            None,
+            false,
+        )
+        .await;
     // Restore the normal policy on every process start, including after an
     // explicit cleanup was interrupted while using a temporary zero quota.
     client

@@ -153,7 +153,10 @@ Event-cache schema v23 adds `bloat_kept_redactions`, the content a redacted
 message showed while the user asks Bloat to show deleted messages. Its event
 and room keys are hashed like the `events` table's and its content is encrypted
 with the store cipher, with no plaintext fallback. The first content kept for an
-event stays. A trigger removes the copy with its event, so removing a room or
-clearing the cache removes it too, and the store can erase every copy at once.
+event stays. Keeping takes a check run while the write connection is held,
+which erasing also takes, so nothing is kept after keeping is turned off and
+its erase has begun. A trigger removes the copy with its event, so removing a
+room or clearing the cache removes it too, and the store can erase every copy
+at once.
 Search, exports and notifications never read this table. A regression keeps,
 reads, scopes and erases content and checks the stored bytes are not readable.

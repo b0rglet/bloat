@@ -103,6 +103,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       _refreshMobilePush(request: true);
       // The device may have moved to another zone.
       _applySharedTimeZone();
+      if (_unerased.isNotEmpty) _applyDeletedMessages();
     }
   }
 
@@ -957,9 +958,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
             return null;
           }
         },
-        accounts: {
-          for (final id in _accounts.keys) id: ?_timeZoneAccount(id),
-        },
+        accounts: {for (final id in _accounts.keys) id: ?_timeZoneAccount(id)},
       ),
     );
   }
@@ -967,16 +966,52 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   /// Keeps what removed messages said in every account while Show deleted
   /// messages is on; turning it off erases what was kept. Applied with the
   /// warm rooms, before an account's first sync.
+  ///
+  /// An erase that fails is reported in Settings and tried again when the
+  /// app returns and every five minutes until it works or the setting is
+  /// turned back on.
   void _applyDeletedMessages() {
     final keep = _appearance.showDeletedMessages;
-    for (final account in _accounts.values) {
+    if (keep) _publishUnerased(clear: true);
+    for (final MapEntry(key: id, value: account) in _accounts.entries) {
       if (account.controller.backend
           case final DeletedMessagesBackend backend) {
         unawaited(
-          backend.setKeepDeletedMessages(keep).catchError((Object _) {}),
+          backend
+              .setKeepDeletedMessages(keep)
+              .then(
+                (_) {
+                  if (_unerased.remove(id)) _publishUnerased();
+                },
+                onError: (Object _) {
+                  if (keep || !mounted || _appearance.showDeletedMessages) {
+                    return;
+                  }
+                  _unerased.add(id);
+                  _publishUnerased();
+                  _eraseRetry ??= Timer(const Duration(minutes: 5), () {
+                    _eraseRetry = null;
+                    if (mounted) _applyDeletedMessages();
+                  });
+                },
+              ),
         );
       }
     }
+  }
+
+  /// Accounts whose kept deleted messages could not be erased yet.
+  final _unerased = <String>{};
+  Timer? _eraseRetry;
+
+  void _publishUnerased({bool clear = false}) {
+    if (clear) _unerased.clear();
+    _unerased.removeWhere((id) => !_accounts.containsKey(id));
+    if (_unerased.isEmpty) {
+      _eraseRetry?.cancel();
+      _eraseRetry = null;
+    }
+    unerasedDeletedMessages.value = _unerased.length;
   }
 
   void _syncViews({String? select}) {
@@ -1529,6 +1564,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _settingsExperimental.dispose();
     _settingsAppearanceUnavailable.dispose();
     _auxiliaryWindowsBlocked.dispose();
+    _eraseRetry?.cancel();
     _timeZoneSharing.pendingRemovals.removeListener(_publishTimeZoneRemovals);
     _timeZoneSharing.dispose();
     widget.windows?.removeListener(_windowsChanged);

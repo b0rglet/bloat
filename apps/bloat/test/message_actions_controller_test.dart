@@ -280,4 +280,45 @@ void main() {
       ));
     },
   );
+
+  test(
+    'a room command typed in a reply is refused, not sent as the reply',
+    () async {
+      final tools = _ToolsBackend();
+      final replies = ChatController(tools)..start();
+      addTearDown(replies.dispose);
+      replies.beginReply(firstRoom.id, actionMessage('one', own: false));
+      for (final (body, reason) in [
+        ('/invite @bob:example.org', '/invite does not run in a reply'),
+        ('/join #secret:example.org', 'Cancel the reply to use it'),
+        ('/shrug', 'Unknown command'),
+      ]) {
+        await expectLater(
+          replies.submitMessage(firstRoom.id, body),
+          throwsA(
+            isA<ChatFailure>().having(
+              (failure) => failure.message,
+              'message',
+              contains(reason),
+            ),
+          ),
+          reason: body,
+        );
+      }
+      expect(tools.calls, isEmpty);
+      expect(replies.compositionFor(firstRoom.id), isNotNull);
+      // /me and // text still go out as the reply.
+      await replies.submitMessage(firstRoom.id, '//invite is a word');
+      expect(tools.calls.last.$1, 'reply');
+    },
+  );
+
+  test('slash commands that run in a reply are allowed', () {
+    expect(slashCommandInReplyError('/me waves'), isNull);
+    expect(slashCommandInReplyError('/slap Sam'), isNull);
+    expect(slashCommandInReplyError('/time tomorrow 4pm'), isNull);
+    expect(slashCommandInReplyError('//topic'), isNull);
+    expect(slashCommandInReplyError('plain words'), isNull);
+    expect(slashCommandInReplyError('/topic Rust'), contains('/topic'));
+  });
 }

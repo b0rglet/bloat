@@ -25,6 +25,13 @@ import Foundation
     precondition(offset("Mars/Olympus", date("2026-07-01T12:00:00Z")) == nil)
     // Foundation would invent these as fixed offsets east of UTC.
     precondition(offset("GMT+5", date("2026-07-01T12:00:00Z")) == nil)
+    // ICU's legacy abbreviations are no IANA zones: BST would be Dhaka.
+    precondition(TimeZone(identifier: "BST") != nil)
+    precondition(offset("BST", date("2026-07-01T12:00:00Z")) == nil)
+    precondition(offset("IST", date("2026-07-01T12:00:00Z")) == nil)
+    precondition(offset("EST", date("2026-07-01T12:00:00Z")) == -5 * 3600)
+    precondition(offset("Europe/London", date("2026-07-01T12:00:00Z")) == 3600)
+    precondition(offset("Europe", date("2026-07-01T12:00:00Z")) == nil)
     precondition(offset("UTC-0530", date("2026-07-01T12:00:00Z")) == nil)
 
     for name in ["", "/America/Chicago", "America//Chicago", "America/Chicago/", "../etc/passwd",

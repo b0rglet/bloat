@@ -431,6 +431,23 @@ impl ChatSession {
             _ => account_error("update your shared time zone", &error),
         })
     }
+
+    /// Whether this account tells its server it is online while Bloat syncs.
+    /// Off, as every session starts, each sync says offline, so people who
+    /// share a room see neither an online state nor a last-active time from
+    /// this device. The change is also sent at once, best effort: every sync
+    /// carries it from now on anyway.
+    pub async fn set_share_presence(&self, share: bool) -> Result<(), CoreError> {
+        use matrix_sdk::ruma::presence::PresenceState;
+        self.ensure_open()?;
+        let presence = if share {
+            PresenceState::Online
+        } else {
+            PresenceState::Offline
+        };
+        let _ = self.client.set_presence(presence, None, true).await;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

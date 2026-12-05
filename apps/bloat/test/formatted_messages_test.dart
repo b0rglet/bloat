@@ -413,7 +413,7 @@ void main() {
   });
 
   testWidgets(
-    'an unavailable profile preserves a named mention and its target',
+    'an unavailable profile shows the mention target, not its caption',
     (tester) async {
       final opened = <String>[];
       final members = MemberDirectory(
@@ -430,12 +430,41 @@ void main() {
         matrix: opened.add,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('@Historical name'));
+      // The caption is the sender's; only the ID says who it is.
+      expect(find.text('@Historical name'), findsNothing);
+      await tester.tap(find.text('@ada:remote.test'));
       await tester.tap(find.text('@sam:remote.test'));
       expect(find.text('@other:remote.test'), findsNothing);
       expect(opened, ['matrix:u/ada:remote.test', 'matrix:u/sam:remote.test']);
     },
   );
+
+  testWidgets('a mention of someone without a name here shows their ID', (
+    tester,
+  ) async {
+    final members = MemberDirectory(
+      // Someone not in the room has no name here, only their ID.
+      loadProfile: (_, user) async => (
+        name: user == '@alice:example.org' ? 'Alice' : user,
+        avatarKey: null,
+      ),
+      loadThumbnail: (_, _, _) async => null,
+    );
+    await showMessage(
+      tester,
+      html:
+          '<a href="https://matrix.to/#/@alice:evil.example">Alice</a> '
+          'approved, says <a href="https://matrix.to/#/@alice:example.org">'
+          'Alice</a>',
+      members: members,
+      roomId: '!one:test',
+      matrix: (_) {},
+    );
+    await tester.pumpAndSettle();
+    // The caption the sender chose would pass for the Alice in the room.
+    expect(find.text('@alice:evil.example'), findsOneWidget);
+    expect(find.text('@Alice'), findsOneWidget);
+  });
 
   testWidgets(
     'selecting a wrapped timeline message copies inline mentions in order',

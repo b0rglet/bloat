@@ -794,6 +794,13 @@ impl ChatSession {
                 true,
             ));
         }
+        // What removed messages said stays on this device only while signed
+        // in, so it is not left in a store kept as archived history.
+        // Best effort: signing out goes ahead, and an archive erases it again
+        // when opened.
+        if let Some(store) = self.client.local_thread_store() {
+            let _ = store.forget_kept_redactions().await;
+        }
         // The access token is revoked from here on, so the account is signed
         // out whatever becomes of the local store. On Windows the shutdown can
         // report a store handle that was not released in time. Returning that
@@ -1056,7 +1063,7 @@ impl ChatSession {
 
     pub(crate) fn allows_operation(&self, op: u32) -> bool {
         !self.view_only
-            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=45 | 70..=71 | 81 | 88 | 94..=96 | 180 | 184 | 194 | 219..=221)
+            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=45 | 70..=71 | 81 | 88 | 94..=96 | 172 | 180 | 184 | 194 | 216 | 219..=221)
     }
 
     pub(super) fn ensure_open(&self) -> Result<(), CoreError> {

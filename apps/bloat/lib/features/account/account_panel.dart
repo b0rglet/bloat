@@ -544,6 +544,23 @@ class _AccountContentState extends State<AccountContent> {
                   onChanged: widget.controller!.setPublicReadReceipts,
                 ),
               ),
+              ValueListenableBuilder<bool>(
+                valueListenable: widget.controller!.sharePresence,
+                builder: (_, value, _) => BloatSwitchTile(
+                  key: const ValueKey('share-presence'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Share online status'),
+                  subtitle: const Text(
+                    'Let people who share a room with you see when you are '
+                    'online and when you were last active, while Bloat is '
+                    'open. Turned off, Bloat tells your server you are '
+                    'offline.',
+                  ),
+                  value: value,
+                  onChanged: widget.controller!.setSharePresence,
+                ),
+              ),
             ],
           ),
         BloatSettingsGroup(

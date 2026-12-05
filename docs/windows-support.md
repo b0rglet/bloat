@@ -94,9 +94,11 @@ of unique string keys and string values. Existing conflicting values fail
 without changing either store. Imported records and a ciphertext-hash receipt
 are committed together and verified before deleting the original through the
 same handle. After interruption, the receipt permits cleanup of the same file,
-not reimporting an account that was subsequently signed out. A changed legacy
-file is preserved and rejected. Missing legacy storage is recorded as absent;
-a later reappearing legacy file cannot silently resurrect credentials.
+not reimporting an account that was subsequently signed out. Missing legacy
+storage is recorded as absent. Once either receipt exists, a legacy file found
+again (an older build writes one when it signs in) is never imported, so it
+cannot resurrect credentials, and is left in place for that build; as on
+Linux, it does not stop startup.
 
 New Matrix store IDs use private `accounts\<store-id>` directories beneath the
 LocalAppData root. An existing store with that ID under the old RoamingAppData
