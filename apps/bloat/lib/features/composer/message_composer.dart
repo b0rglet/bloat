@@ -135,6 +135,7 @@ class _MessageComposerState extends State<MessageComposer> {
       : completeSlashCommand(_text.text, _commands);
 
   static final _timeDraft = RegExp(r'^/time\s');
+  static final _timeText = RegExp(r'^/time(?:\s|$)');
 
   /// What a `/time` draft sends, or why it cannot, shown before sending.
   Widget? _timePreview(BloatThemeData theme) {
@@ -144,48 +145,19 @@ class _MessageComposerState extends State<MessageComposer> {
         widget.controller.accountBackend is! ConversationToolsBackend) {
       return null;
     }
-    final String line;
-    String? detail;
-    var failed = false;
-    if (_composition?.kind == CompositionKind.edit) {
-      line = timeCommandInEdit;
-      failed = true;
-    } else {
-      final result = resolveTimeCommand(
-        draft.substring('/time'.length),
-        now: DateTime.now(),
-      );
-      if (result.command case final command?) {
-        line =
-            'Sends ${command.text}'
-            '${command.message == null ? '' : ' — ${command.message}'}';
-        detail = command.utcText;
-      } else {
-        line = result.error!;
-        failed = draft.substring('/time'.length).trim().isNotEmpty;
-      }
-    }
-    return Container(
+    return _TimePreview(
       key: const ValueKey('time-preview'),
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: theme.colors.mutedSurface,
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            line,
-            style: failed
-                ? theme.text.small.copyWith(color: theme.colors.error)
-                : theme.text.body,
-          ),
-          if (detail != null) Text(detail, style: theme.text.small),
-        ],
-      ),
+      argument: draft.substring('/time'.length),
+      // Mirrors the controller: an edit refuses /time unless the message
+      // already starts with it, and then keeps it as text.
+      edit: switch (_composition) {
+        MessageComposition(kind: CompositionKind.edit, :final target) =>
+          _timeText.hasMatch(target.body)
+              ? _TimeInEdit.kept
+              : _TimeInEdit.refused,
+        _ => null,
+      },
+      theme: theme,
     );
   }
 
@@ -1577,5 +1549,104 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
     } on PlatformException {
       return null;
     }
+  }
+}
+
+enum _TimeInEdit { refused, kept }
+
+/// The `/time` preview. It is read again at each minute, as sending reads
+/// the time then, so that `now` or `in 2 hours` shows what will be sent.
+class _TimePreview extends StatefulWidget {
+  const _TimePreview({
+    super.key,
+    required this.argument,
+    required this.edit,
+    required this.theme,
+  });
+
+  final String argument;
+  final _TimeInEdit? edit;
+  final BloatThemeData theme;
+
+  @override
+  State<_TimePreview> createState() => _TimePreviewState();
+}
+
+class _TimePreviewState extends State<_TimePreview> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  void _schedule() {
+    final now = DateTime.now();
+    final next = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute,
+    ).add(const Duration(minutes: 1));
+    _tick = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _schedule();
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = widget.theme;
+    final String line;
+    String? detail;
+    var failed = false;
+    switch (widget.edit) {
+      case _TimeInEdit.refused:
+        line = timeCommandInEdit;
+        failed = true;
+      case _TimeInEdit.kept:
+        line = 'An edit keeps its text as written; this is not read as /time.';
+      case null:
+        final result = resolveTimeCommand(widget.argument, now: DateTime.now());
+        if (result.command case final command?) {
+          line =
+              'Sends ${command.text}'
+              '${command.message == null ? '' : ' — ${command.message}'}';
+          detail = command.utcText;
+        } else {
+          line = result.error!;
+          failed = widget.argument.trim().isNotEmpty;
+        }
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: theme.colors.mutedSurface,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            line,
+            style: failed
+                ? theme.text.small.copyWith(color: theme.colors.error)
+                : theme.text.body,
+          ),
+          if (detail != null) Text(detail, style: theme.text.small),
+        ],
+      ),
+    );
   }
 }

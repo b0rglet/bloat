@@ -467,28 +467,19 @@ final class LinuxTimeZones {
   }
 
   /// The zone the system uses: `$TZ` when set, otherwise the target of
-  /// [localtime] or the first line of [timezone]. Null when `$TZ` holds a
+  /// [localtime] or the first line of [timezone]. `$TZ` can name a zone, or a
+  /// zone file by its path, as in `:/etc/localtime`. Null when `$TZ` holds a
   /// rule rather than a zone, or when nothing names an existing zone.
   Future<String?> current() async {
     final variable = _environment['TZ'];
     if (variable != null && variable.isNotEmpty) {
-      return _existing(
-        variable.startsWith(':') ? variable.substring(1) : variable,
-      );
+      final value = variable.startsWith(':') ? variable.substring(1) : variable;
+      if (!value.startsWith('/')) return _existing(value);
+      // The system's own file is read as below, its name file included;
+      // another is named by its place under zoneinfo, or its link's.
+      if (value != localtime) return _fileZone(value);
     }
-    try {
-      final target = await Link(localtime).target();
-      final index = target.lastIndexOf('zoneinfo/');
-      if (index >= 0) {
-        var name = target.substring(index + 'zoneinfo/'.length);
-        for (final variant in const ['posix/', 'right/']) {
-          if (name.startsWith(variant)) name = name.substring(variant.length);
-        }
-        if (await _existing(name) case final zone?) return zone;
-      }
-    } on FileSystemException {
-      // Not a link: fall back to the zone's name.
-    }
+    if (await _fileZone(localtime) case final zone?) return zone;
     try {
       final file = await File(timezone).open();
       try {
@@ -500,6 +491,27 @@ final class LinuxTimeZones {
     } on FileSystemException {
       return null;
     }
+  }
+
+  /// The zone a zone file is, from its path or, for a link, its target, such
+  /// as `/usr/share/zoneinfo/Europe/Berlin`.
+  Future<String?> _fileZone(String path) async {
+    String? target;
+    try {
+      target = await Link(path).target();
+    } on FileSystemException {
+      // Not a link.
+    }
+    for (final place in [path, ?target]) {
+      final index = place.lastIndexOf('zoneinfo/');
+      if (index < 0) continue;
+      var name = place.substring(index + 'zoneinfo/'.length);
+      for (final variant in const ['posix/', 'right/']) {
+        if (name.startsWith(variant)) name = name.substring(variant.length);
+      }
+      if (await _existing(name) case final zone?) return zone;
+    }
+    return null;
   }
 
   Future<String?> _existing(String name) async =>

@@ -814,9 +814,11 @@ parameter. Bloat does not use it.
 **Settings → Appearance → Time zones → Show times in your time zone**, on by
 default, adds a note after a time a message writes with an unambiguous zone:
 `UTC`, `GMT`, `Z` or a UTC offset (`16:00 UTC`, `4pm UTC+2`, `16:00-18:00 UTC`,
-`2026-12-05T16:00Z`, `2026-12-05 16:00 +02:00`). Zone abbreviations such as
-CST or IST are never read, since they name different offsets in different
-places; neither are `12am`/`12pm`, bare hours, or text in code or links. A
+`2026-12-05T16:00Z`, `2026-12-05T16:00+02:00`). A bare offset counts only in
+an ISO date-time joined by `T`; in `2026-12-05 10:00-11:00` it could as well end
+a range, so it is not read. Zone abbreviations such as CST or IST are never
+read, since they name different offsets in different places; neither are
+`12am`/`12pm`, bare hours, or text in code or links. A
 candidate that does not read one way only is skipped whole, so part of it is
 never converted. The note gives the time in the reader's zone, always, even
 when it is the same; its tooltip, or a dialog when tapped, gives UTC and the
@@ -827,7 +829,9 @@ gives the other result too. A dated time uses the offset at that instant. The
 note is not part of the message, so selections and copies leave it out. A
 `<time datetime>` element from any client gives its note from its value when
 that has a date, a time and a zone (as MSC3160 requires); one without them gets
-none, and its text is read as usual. The SDK's timeline sanitizes message
+none, and its text is read as usual. When its text states a different time,
+either could be meant, so it gets no note; while a spoiler inside it is hidden,
+it gives none from its value. The SDK's timeline sanitizes message
 HTML to the specification's list, which lacks `<time>`; Bloat's patched SDK
 keeps `<time>` with only its `datetime` attribute.
 
@@ -835,26 +839,41 @@ keeps `<time>` with only its `datetime` attribute.
 composer shows what it will send before it is sent. It needs a date (`today`,
 `tomorrow`, `yesterday`, `2026-12-05`, `Dec 5 2026`, `5 December 2026`) and a
 time (`16:00`, `4pm`, `4:30 p.m.`, `noon`), in either order, or `now` or
-`in 2 hours`/`in 1h30m`/`in 3 days`. `UTC`, `GMT` or an offset after the time
-reads it in that zone. Weekdays alone, dates without a year, `12am`/`12pm`,
-`midnight`, zone abbreviations and slashed day-month dates are refused with the
-reason, as is a time the sender's clocks skip or show twice on that date. The
+`in 2 hours`/`in 1h30m`/`in 3 days`. `UTC`, `GMT` or a `UTC±HH:MM` offset after
+the time reads it in that zone; a bare `-06:00` only in a pasted ISO date-time
+such as `2026-12-05T16:00-06:00`, since after a time it could end a range.
+`today`, `tomorrow` and `yesterday` with a typed zone are refused when that
+zone is on another date than the sender. Weekdays alone, dates without a year,
+`12am`/`12pm`, `midnight`, zone abbreviations and slashed day-month dates are
+refused with the reason, as is a time the sender's clocks skip or show twice on
+that date. The preview is read again each minute, as sending reads the clock
+then. The
 message is `Sat 2026-12-05 16:00 UTC-06:00` (then ` — ` and the text after the
 bar) and, in its HTML, a `<time datetime="2026-12-05T16:00-06:00">` element, so
 any client can read it and Bloat readers get their own time. The app resolves
-the input and the native layer builds the message from the resolved form; an
-edit keeps its text, so `/time` is refused there.
+the input and the native layer builds the message from the resolved form. An
+edit keeps its text, so `/time` typed into one is refused; a message that
+already starts with `/time` (sent with `//time`) is edited as text.
 
 **Share my time zone**, off by default, puts this device's IANA zone on each
 signed-in account's profile (`m.tz`, MSC4175, in the specification since
 v1.16), where anyone who can see the profile can read it, and shows the local
 time of people who share theirs in the tooltip on their name. Their zones are
 read only when the pointer reaches a name, and kept for an hour. The zone is
-shared again when the app returns to the foreground in another zone. Turning
-the setting off removes the zone from every account's profile; with the setting
-never on, a zone another client shared is left alone. The device's zone and
+shared when an account opens and again when the app returns to the foreground;
+after ten minutes the profile is read first, so a zone removed or changed
+elsewhere is put back. Writes to one account run one at a time and read the
+setting when they run, so a quick on and off ends as the last choice. The zone
+put on each account is saved with the preferences before it is written.
+Turning the setting off removes it from each account's profile, then or when
+the account next opens, retried every five minutes while it fails, and Settings
+says how many accounts it is still on; signing out removes it first. Only the
+zone Bloat put there is removed: one another client set, or changed to since,
+is left alone. The device's zone and
 other zones' rules come from `desktop_services`: Foundation on macOS and the
-system's TZif files on Linux. Other platforms show the setting as unavailable
+system's TZif files on Linux, where `TZ` may name a zone or a zone file such
+as `:/etc/localtime`. A fixed offset (macOS names `TZ=UTC+3` `GMT+0300`) is no
+IANA zone and is not shared. Other platforms show the setting as unavailable
 until their implementations are tested there.
 
 `dart tool/test_time_zones.dart` (after `bash tool/setup_matrix.sh`) sends a

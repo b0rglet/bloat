@@ -14,11 +14,12 @@ enum DesktopTimeZones {
   }
 
   /// The current system zone, re-read so a changed setting is seen, or nil
-  /// when the system does not name it as an IANA zone.
+  /// when the system does not name it as an IANA zone. A fixed offset, as
+  /// from `TZ=UTC+3`, is named `GMT+0300`, which no IANA reader knows.
   static func current() -> String? {
     NSTimeZone.resetSystemTimeZone()
     let identifier = TimeZone.current.identifier
-    return isZoneName(identifier) ? identifier : nil
+    return isZoneName(identifier) && !inventedOffset(identifier) ? identifier : nil
   }
 
   /// [zone]'s UTC offset in seconds at [date], or nil for an unknown zone.

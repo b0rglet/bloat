@@ -50,8 +50,10 @@ xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_se
 
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopTimeZones.swift \
   packages/desktop_services/test/native_time_zones.swift -o .tools/desktop-services/test-time-zones
-# The system's time-zone rules; no settings change.
+# The system's time-zone rules; no settings change. A fixed offset in TZ
+# names no IANA zone.
 .tools/desktop-services/test-time-zones
+TZ=UTC+3 .tools/desktop-services/test-time-zones
 
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopContentHost.swift \
   packages/desktop_services/test/native_content_host.swift -o .tools/desktop-services/test-content-host

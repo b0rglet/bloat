@@ -50,6 +50,7 @@ import '../platform/desktop_services.dart';
 import '../platform/quit_presentation.dart';
 import '../platform/time_zones.dart';
 import '../core/profile_time_zones.dart';
+import '../core/time_zone_sharing.dart';
 import 'desktop_shell.dart';
 import 'mobile_shell.dart';
 import 'mobile_layout.dart';
@@ -101,7 +102,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _refreshMobilePush(request: true);
       // The device may have moved to another zone.
-      unawaited(_applySharedTimeZone());
+      _applySharedTimeZone();
     }
   }
 
@@ -913,50 +914,54 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       }
     }
     _applyDeletedMessages();
-    unawaited(_applySharedTimeZone());
+    _applySharedTimeZone();
   }
 
-  /// The zone this app last put on each account's profile.
-  final _sharedTimeZones = <String, String>{};
+  late final _timeZoneSharing = TimeZoneSharing(
+    onSharesChanged: (shares) {
+      if (!mounted || _preferences == null) return;
+      _preferences = _preferences!.copyWith(timeZoneShares: shares);
+      _queuePreferences();
+    },
+    onRetry: () {
+      if (mounted) _applySharedTimeZone();
+    },
+  )..pendingRemovals.addListener(_publishTimeZoneRemovals);
 
-  /// Puts this device's time zone on each account's profile while Share my
-  /// time zone is on. [stop], when the setting is turned off, removes it. A
-  /// zone another client shared, with the setting never on here, is left.
-  Future<void> _applySharedTimeZone({bool stop = false}) async {
+  void _publishTimeZoneRemovals() =>
+      timeZoneRemovals.value = _timeZoneSharing.pendingRemovals.value.length;
+
+  TimeZoneAccount? _timeZoneAccount(String id) =>
+      switch (_accounts[id]?.controller.backend) {
+        final ProfileTimeZoneBackend backend? => (
+          userId: _accounts[id]!.controller.backend.userId,
+          backend: backend,
+        ),
+        _ => null,
+      };
+
+  /// Brings each open account's profile zone to Share my time zone: this
+  /// device's zone while it is on, and none from this app once it is off.
+  /// Run when the setting changes, an account opens and the app returns.
+  void _applySharedTimeZone() {
     final rules = timeZoneRules;
     if (!rules.supported) return;
-    if (stop) {
-      _sharedTimeZones.clear();
-      profileTimeZones.clear();
-      for (final account in _accounts.values) {
-        if (account.controller.backend
-            case final ProfileTimeZoneBackend backend) {
-          unawaited(backend.setProfileTimeZone(null).catchError((Object _) {}));
-        }
-      }
-      return;
-    }
-    if (!_appearance.shareTimeZone) return;
-    final String? zone;
-    try {
-      zone = await rules.current();
-    } on Object {
-      return;
-    }
-    if (zone == null || !mounted || !_appearance.shareTimeZone) return;
-    for (final MapEntry(key: id, value: account) in _accounts.entries) {
-      if (_sharedTimeZones[id] == zone) continue;
-      if (account.controller.backend
-          case final ProfileTimeZoneBackend backend) {
-        _sharedTimeZones[id] = zone;
-        unawaited(
-          backend.setProfileTimeZone(zone).catchError((Object _) {
-            // Tried again on the next change or resume.
-            if (_sharedTimeZones[id] == zone) _sharedTimeZones.remove(id);
-          }),
-        );
-      }
-    }
+    if (!_appearance.shareTimeZone) profileTimeZones.clear();
+    unawaited(
+      _timeZoneSharing.sync(
+        share: _appearance.shareTimeZone,
+        zone: () async {
+          try {
+            return await rules.current();
+          } on Object {
+            return null;
+          }
+        },
+        accounts: {
+          for (final id in _accounts.keys) id: ?_timeZoneAccount(id),
+        },
+      ),
+    );
   }
 
   /// Keeps what removed messages said in every account while Show deleted
@@ -1110,6 +1115,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         _preferences = await _preferenceStore.read();
         _preferredRestoreAccount = _preferences?.selectedAccountId;
         if (_preferences case final preferences?) {
+          _timeZoneSharing.restore(preferences.timeZoneShares);
           _appearance = preferences.appearance;
           _conversationCache.maxBytes =
               _appearance.conversationCacheLimit.bytes;
@@ -1127,6 +1133,9 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       for (final request in requests) {
         _savedAccounts[request.id] = request;
       }
+      // An account signed out elsewhere can no longer have its zone removed
+      // from here.
+      _timeZoneSharing.retain({..._savedAccounts.keys, ..._accounts.keys});
       setState(() {
         _restoring = false;
         _syncViews();
@@ -1398,6 +1407,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     if (mounted) setState(_syncViews);
     try {
       final controller = account.controller;
+      // This device's zone comes off the profile it put it on; the session
+      // that could remove it later is ending.
+      if (_timeZoneAccount(id) case final zoneAccount?) {
+        await _timeZoneSharing.release(id, zoneAccount);
+      }
       if (controller.backend is SignOutIntentBackend) {
         await controller.finishBeforeShutdown(
           (controller.backend as SignOutIntentBackend).markSignOutIntent,
@@ -1515,6 +1529,8 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _settingsExperimental.dispose();
     _settingsAppearanceUnavailable.dispose();
     _auxiliaryWindowsBlocked.dispose();
+    _timeZoneSharing.pendingRemovals.removeListener(_publishTimeZoneRemovals);
+    _timeZoneSharing.dispose();
     widget.windows?.removeListener(_windowsChanged);
     widget.windows?.dispose();
     _unbindAttachmentDrops();
@@ -1591,9 +1607,6 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     // off erases.
     if (_appearance.showDeletedMessages && !value.showDeletedMessages) {
       _conversationCache.clear();
-    }
-    if (_appearance.shareTimeZone && !value.shareTimeZone) {
-      unawaited(_applySharedTimeZone(stop: true));
     }
     _conversationCache.maxBytes = value.conversationCacheLimit.bytes;
     setState(() => _appearance = value);

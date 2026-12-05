@@ -309,6 +309,33 @@ class _MessageTextState extends State<MessageText> {
     return result;
   }
 
+  /// Whether [node], rendered at [path], holds a spoiler not yet revealed.
+  /// Children are rendered at `path.index`, as in [_node].
+  bool _hidesSpoiler(html.Element node, String path) {
+    for (final (index, child) in node.nodes.indexed) {
+      if (child is! html.Element) continue;
+      final at = '$path.$index';
+      if (child.localName == 'span' &&
+          child.attributes.containsKey('data-mx-spoiler') &&
+          !_revealed.contains(at)) {
+        return true;
+      }
+      if (_hidesSpoiler(child, at)) return true;
+    }
+    return false;
+  }
+
+  /// Whether [written], a time in a `<time>` element's text, is the instant
+  /// its [value] states. Without a date, its clock in its zone must match.
+  static bool _agrees(StatedTime written, StatedTime value) {
+    final instant = value.instant!;
+    if (written.instant case final at?) return at == instant;
+    final wall = instant.add(written.offset);
+    return wall.hour == written.from.hour &&
+        wall.minute == written.from.minute &&
+        wall.second == written.from.second;
+  }
+
   InlineSpan _timeNote(StatedTime time, TextStyle? style) {
     _timeNotes++;
     return WidgetSpan(
@@ -548,10 +575,18 @@ class _MessageTextState extends State<MessageText> {
     }
     // A `<time>` gives its note from its value, which has a date, a time and
     // a zone; one without them gets none, and its text is read as usual.
-    final stated = tag == 'time' && !isCode && _localTimes && _timeNotes < 16
+    // While a spoiler in it is hidden, it is read as plain text. When its
+    // text states a different time, either could be meant, so neither gets
+    // a note.
+    final value = tag == 'time' && !isCode && _localTimes && _timeNotes < 16
         ? statedTimeAttribute(node.attributes['datetime'] ?? '')
         : null;
-    if (stated != null) _timeDepth++;
+    final timed = value != null && !_hidesSpoiler(node, path);
+    final stated =
+        timed && statedTimes(node.text).every((text) => _agrees(text, value))
+        ? value
+        : null;
+    if (timed) _timeDepth++;
     for (final (index, child) in node.nodes.indexed) {
       final element = child is html.Element ? child.localName : null;
       if (element == 'li') listOrdinal++;
@@ -572,9 +607,9 @@ class _MessageTextState extends State<MessageText> {
         ),
       );
     }
-    if (stated != null) {
+    if (timed) {
       _timeDepth--;
-      result.add(_timeNote(stated, next));
+      if (stated != null) result.add(_timeNote(stated, next));
     }
     if (block) {
       // Items and rows end a line. A list nested in an item continues it.
@@ -693,8 +728,14 @@ class _MessageTextState extends State<MessageText> {
     _truncated = false;
     _appended = {};
     final markup = widget.formattedBody;
-    List<InlineSpan> fallback() =>
-        _plain(_withoutForwardSeparator(concealedPreview(widget.body, markup)));
+    List<InlineSpan> fallback() {
+      // Markup that failed partway may have left these mid-count.
+      _timeDepth = _timeNotes = 0;
+      return _plain(
+        _withoutForwardSeparator(concealedPreview(widget.body, markup)),
+      );
+    }
+
     if (markup == null || !withinMarkupBudget(markup)) {
       return _spans = fallback();
     }

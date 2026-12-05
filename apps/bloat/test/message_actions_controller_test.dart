@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/core/conversation_tools_backend.dart';
 import 'package:bloat/core/message_actions_backend.dart';
 import 'package:bloat/core/models.dart';
+import 'package:bloat/core/time_command.dart';
 
 import 'chat_controller_test.dart'
     show ControlledBackend, firstRoom, secondRoom;
@@ -62,6 +64,12 @@ class ActionBackend extends ControlledBackend implements MessageActionsBackend {
   @override
   Future<void> retryMessage(String room, String id) =>
       _action('retry', room, id);
+}
+
+/// Edits with slash commands available, which /time needs.
+class _ToolsBackend extends ActionBackend implements ConversationToolsBackend {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -237,4 +245,39 @@ void main() {
     controller.cancelComposition(firstRoom.id);
     expect(controller.composerTextFor(firstRoom.id), 'Ordinary draft');
   });
+
+  test(
+    '/time in an edit is refused unless the message starts with it',
+    () async {
+      final tools = _ToolsBackend();
+      final edits = ChatController(tools)..start();
+      addTearDown(edits.dispose);
+      edits.beginEdit(firstRoom.id, actionMessage('one'));
+      await expectLater(
+        edits.submitMessage(firstRoom.id, '/time tomorrow 4pm'),
+        throwsA(
+          isA<ChatFailure>().having(
+            (failure) => failure.message,
+            'message',
+            timeCommandInEdit,
+          ),
+        ),
+      );
+      expect(tools.calls, isEmpty);
+      edits.cancelComposition(firstRoom.id);
+
+      // Sent with //time, it is text, and editing keeps it as text.
+      edits.beginEdit(
+        firstRoom.id,
+        actionMessage('two', body: '/time is a band'),
+      );
+      await edits.submitMessage(firstRoom.id, '/time is a great band');
+      expect(tools.calls.last, (
+        'edit',
+        firstRoom.id,
+        'two',
+        '/time is a great band',
+      ));
+    },
+  );
 }

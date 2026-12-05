@@ -539,11 +539,17 @@ class ChatController {
     // native layer sends the resolved form. The draft is still acknowledged
     // by what was typed.
     var sent = body;
-    if (_timeCommand.hasMatch(body) &&
-        accountBackend is ConversationToolsBackend) {
-      if (composition?.kind == CompositionKind.edit) {
+    final time =
+        _timeCommand.hasMatch(body) &&
+        accountBackend is ConversationToolsBackend;
+    if (time && composition?.kind == CompositionKind.edit) {
+      // An edit keeps its text as written. That is refused only when /time
+      // is new to the message, so one that already starts with it (sent
+      // with //time) can still be edited.
+      if (!_timeCommand.hasMatch(composition!.target.body)) {
         throw const ChatFailure(timeCommandInEdit);
       }
+    } else if (time) {
       final resolved = resolveTimeCommand(
         body.substring('/time'.length),
         now: DateTime.now(),
@@ -551,6 +557,7 @@ class ChatController {
       sent = resolved.command?.command ?? (throw ChatFailure(resolved.error!));
     }
     if (composition == null &&
+        !time &&
         body.startsWith('/') &&
         !body.startsWith('//') &&
         accountBackend is ConversationToolsBackend) {
@@ -561,7 +568,7 @@ class ChatController {
         );
       }
       final command = split.group(1)!, argument = split.group(2)?.trim() ?? '';
-      if (command != 'me' && command != 'slap' && command != 'time') {
+      if (command != 'me' && command != 'slap') {
         final intent = _composer.draftIntentFor(key);
         final account = accountBackend;
         switch (command) {
@@ -601,7 +608,7 @@ class ChatController {
         await _acknowledgeDraft(key, intent, body);
         return;
       }
-      if (argument.isEmpty && command != 'time') {
+      if (argument.isEmpty) {
         throw ChatFailure(
           command == 'slap'
               ? 'Use /slap followed by a name.'

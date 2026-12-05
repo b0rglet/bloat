@@ -371,7 +371,16 @@ void main() {
         expect(await zones({'TZ': 'Zone/A'}).current(), 'Zone/A');
         // A rule in TZ is what the process uses, and it names no zone.
         expect(await zones({'TZ': 'CST6CDT'}).current(), isNull);
-        expect(await zones({'TZ': ':/etc/localtime'}).current(), isNull);
+        // A zone file in TZ is named by its place, or its link's.
+        expect(
+          await zones({'TZ': ':${temp.path}/etc/localtime'}).current(),
+          'Zone/B',
+        );
+        expect(await zones({'TZ': '$root/Zone/A'}).current(), 'Zone/A');
+        Link('${temp.path}/other').createSync('$root/posix/Zone/C');
+        expect(await zones({'TZ': ':${temp.path}/other'}).current(), 'Zone/C');
+        File('${temp.path}/plain').writeAsBytesSync(fixed(1));
+        expect(await zones({'TZ': ':${temp.path}/plain'}).current(), isNull);
         expect(await zones().current(), 'Zone/B');
         expect(await zones({'TZ': ''}).current(), 'Zone/B');
 

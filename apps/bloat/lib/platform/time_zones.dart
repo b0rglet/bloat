@@ -1,4 +1,5 @@
 import 'package:desktop_services/desktop_services.dart' as os;
+import 'package:flutter/foundation.dart';
 
 import '../core/profile_time_zones.dart';
 
@@ -28,3 +29,7 @@ TimeZoneRules timeZoneRules = const SystemTimeZoneRules();
 
 /// Other people's shared zones, for the whole app.
 final profileTimeZones = ProfileTimeZones();
+
+/// How many accounts this device's zone is still to be removed from, after
+/// Share my time zone was turned off. The app keeps it; Settings shows it.
+final timeZoneRemovals = ValueNotifier<int>(0);

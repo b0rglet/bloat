@@ -1,4 +1,5 @@
 import 'package:bloat/core/appearance.dart';
+import 'package:bloat/platform/app_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -91,6 +92,32 @@ void main() {
       expect(
         () => AppearancePreferences.fromJson({'messageTextSize': value}),
         throwsFormatException,
+      );
+    }
+  });
+
+  test('the zones shared on each account survive serialization', () {
+    const id = '0123456789abcdef0123456789abcdef';
+    final saved = AppPreferences.fromJson(
+      const AppPreferences(timeZoneShares: {id: 'Europe/Berlin'})
+          .copyWith()
+          .toJson(),
+    );
+    expect(saved.timeZoneShares, {id: 'Europe/Berlin'});
+    // Saved before the field existed.
+    final older = const AppPreferences().toJson()..remove('timeZoneShares');
+    expect(AppPreferences.fromJson(older).timeZoneShares, isEmpty);
+    for (final shares in [
+      {'not-an-account': 'Europe/Berlin'},
+      {id: ''},
+      {id: 'x' * 256},
+    ]) {
+      expect(
+        () => AppPreferences.fromJson(
+          const AppPreferences().toJson()..['timeZoneShares'] = shares,
+        ),
+        throwsFormatException,
+        reason: '$shares',
       );
     }
   });

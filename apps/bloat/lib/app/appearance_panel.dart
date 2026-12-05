@@ -263,6 +263,25 @@ class _AppearanceContentState extends State<AppearanceContent> {
                         _change(_preferences.copyWith(shareTimeZone: value))
                   : null,
             ),
+            ValueListenableBuilder(
+              valueListenable: timeZoneRemovals,
+              builder: (context, pending, _) =>
+                  pending == 0 || _preferences.shareTimeZone
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      key: const ValueKey('time-zone-removals'),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Text(
+                        'Your time zone is still on the profile of '
+                        '${pending == 1 ? 'one account' : '$pending accounts'}. '
+                        'Bloat removes it when that account is open and '
+                        'can reach its server.',
+                        style: BloatTheme.of(context).text.small.copyWith(
+                          color: BloatTheme.of(context).colors.error,
+                        ),
+                      ),
+                    ),
+            ),
           ],
         ),
         BloatSettingsGroup(

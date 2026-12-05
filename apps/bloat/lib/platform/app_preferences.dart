@@ -19,6 +19,7 @@ class AppPreferences {
     this.selectedAccountId,
     this.selectedSpaceAccountId,
     this.selectedSpaceId,
+    this.timeZoneShares = const {},
   });
 
   final AppearancePreferences appearance;
@@ -26,6 +27,10 @@ class AppPreferences {
   final double usernameWidth, sidebarWidth;
   final bool grouped, recentRoomsFirst;
   final String? selectedAccountId, selectedSpaceAccountId, selectedSpaceId;
+
+  /// The zone Share my time zone put on each account's profile, by account
+  /// ID, until it is removed.
+  final Map<String, String> timeZoneShares;
 
   factory AppPreferences.fromWorkspace(WorkspaceSnapshot value) =>
       AppPreferences(
@@ -44,6 +49,7 @@ class AppPreferences {
     Object? selectedAccountId = _unchanged,
     Object? selectedSpaceAccountId = _unchanged,
     Object? selectedSpaceId = _unchanged,
+    Map<String, String>? timeZoneShares,
   }) => AppPreferences(
     appearance: appearance ?? this.appearance,
     experimental: experimental ?? this.experimental,
@@ -60,6 +66,7 @@ class AppPreferences {
     selectedSpaceId: identical(selectedSpaceId, _unchanged)
         ? this.selectedSpaceId
         : selectedSpaceId as String?,
+    timeZoneShares: timeZoneShares ?? this.timeZoneShares,
   );
 
   Map<String, Object?> toJson() => {
@@ -73,6 +80,7 @@ class AppPreferences {
     'selectedAccountId': selectedAccountId,
     'selectedSpaceAccountId': selectedSpaceAccountId,
     'selectedSpaceId': selectedSpaceId,
+    'timeZoneShares': timeZoneShares,
   };
 
   factory AppPreferences.fromJson(Map<String, dynamic> value) {
@@ -82,6 +90,9 @@ class AppPreferences {
     final account = value['selectedAccountId'] as String?;
     final spaceAccount = value['selectedSpaceAccountId'] as String?;
     final space = value['selectedSpaceId'] as String?;
+    final shares = Map<String, String>.from(
+      value['timeZoneShares'] as Map? ?? const {},
+    );
     if (!usernameWidth.isFinite ||
         usernameWidth < 72 ||
         usernameWidth > 320 ||
@@ -92,7 +103,14 @@ class AppPreferences {
         [account, spaceAccount].whereType<String>().any(
           (id) => !RegExp(r'^[a-f0-9]{32}$').hasMatch(id),
         ) ||
-        space != null && (space.isEmpty || space.length > 4096)) {
+        space != null && (space.isEmpty || space.length > 4096) ||
+        shares.length > 256 ||
+        shares.entries.any(
+          (share) =>
+              !RegExp(r'^[a-f0-9]{32}$').hasMatch(share.key) ||
+              share.value.isEmpty ||
+              share.value.length > 255,
+        )) {
       throw const FormatException();
     }
     return AppPreferences(
@@ -109,6 +127,7 @@ class AppPreferences {
       selectedAccountId: account,
       selectedSpaceAccountId: spaceAccount,
       selectedSpaceId: space,
+      timeZoneShares: Map.unmodifiable(shares),
     );
   }
 }

@@ -59,7 +59,7 @@ const _clock =
     r'\d{1,2}(?::\d{2}(?::\d{2}(?:[.,]\d{1,9})?)?)?(?:\s?[ap]\.?m\.?)?';
 final _stated = RegExp(
   r'(?<![\w:.+\-/−])'
-  r'(?:(?<date>\d{4}-\d{2}-\d{2})[T ])?'
+  r'(?:(?<date>\d{4}-\d{2}-\d{2})(?<joint>[T ]))?'
   '(?<from>$_clock)'
   '(?:(?<dash>\\s?[-–—]\\s?|\\s+to\\s+)(?<until>$_clock))?'
   r'(?<zone>Z|\s?(?:UTC|GMT)(?:[+\-−]\d{1,2}(?::?\d{2})?)?|\s?[+\-−]\d{2}:?\d{2})'
@@ -120,12 +120,19 @@ StatedTime? _read(RegExpMatch match) {
   final zone = match.namedGroup('zone')!;
   final offset = _offset(zone);
   if (offset == null) return null;
-  final numeric = !zone.trim().toUpperCase().startsWith(RegExp('UTC|GMT|Z'));
-  // A bare offset reads as one only in a written date-time, where it cannot
-  // be a range dash or arithmetic.
-  if (numeric && date == null) return null;
-  final from = _clockValue(match.namedGroup('from')!);
   final untilText = match.namedGroup('until');
+  final numeric = !zone.trim().toUpperCase().startsWith(RegExp('UTC|GMT|Z'));
+  // A bare offset reads as one only in an ISO date-time such as
+  // 2026-12-05T16:00-06:00. After a space, or in `2026-12-05 10:00-11:00`,
+  // it could as well be the end of a range, so it is not read at all.
+  if (numeric &&
+      (date == null ||
+          match.namedGroup('joint')!.toUpperCase() != 'T' ||
+          zone.startsWith(RegExp(r'\s')) ||
+          untilText != null)) {
+    return null;
+  }
+  final from = _clockValue(match.namedGroup('from')!);
   final until = untilText == null ? null : _clockValue(untilText);
   if (from == null || untilText != null && until == null) return null;
   if (zone == 'Z' || zone == 'z') {

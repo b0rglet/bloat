@@ -39,6 +39,12 @@ import Foundation
 
     let current = DesktopTimeZones.current()
     precondition(current.map { DesktopTimeZones.isZoneName($0) && offset($0, Date()) != nil } ?? true)
+    // Run with a fixed offset in TZ, Foundation names the zone GMT+0300,
+    // which is no IANA name and must not be shared.
+    if ProcessInfo.processInfo.environment["TZ"] == "UTC+3" {
+      precondition(TimeZone.current.identifier == "GMT+0300")
+      precondition(current == nil)
+    }
     print("Time zones: Foundation offsets, half-hour and negative daylight time, and name checks passed.")
   }
 }

@@ -770,6 +770,13 @@ void main() {
     await controller.submitMessage(room, typed);
     expect(backend.calls.last, ('send', room, expected.command));
     expect(controller.draftFor(room), isEmpty);
+    // A line break after /time is as good as a space.
+    await controller.submitMessage(room, '/time\n2026-12-05 16:00');
+    expect(backend.calls.last, (
+      'send',
+      room,
+      expected.command.split(' | ').first,
+    ));
     // Nothing that could be read two ways reaches the send queue.
     final sends = backend.calls.length;
     for (final input in [

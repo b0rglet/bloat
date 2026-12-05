@@ -121,8 +121,25 @@ final _parts = <(String, RegExp)>[
     ),
   ),
   ('offset', RegExp(r'^([+\-−])(\d{2}):?(\d{2})(?=\s|,|$)')),
-  ('filler', RegExp(r'^(?:at|on|,)(?=\s|,|$)')),
+  ('filler', RegExp(r'^(?:(?:at|on)(?=\s|,|$)|,)')),
 ];
+
+/// An ISO date-time with a bare offset, as in 2026-12-05T16:00-06:00: the
+/// one form where `-06:00` cannot be the end of a range.
+final _isoWithOffset = RegExp(
+  r'^\d{4}-\d{1,2}-\d{1,2}t\d{1,2}:\d{2}(?::\d{2})?[+\-−]\d{2}:?\d{2}$',
+);
+
+/// Zone abbreviations people write, each used for more than one offset or
+/// place, so a time with one is refused with the reason.
+const _abbreviations = {
+  'acdt', 'acst', 'adt', 'aedt', 'aest', 'aft', 'akdt', 'akst', 'ast', //
+  'awst', 'bst', 'cat', 'cdt', 'cest', 'cet', 'chst', 'cst', 'ct', 'eat', //
+  'edt', 'eest', 'eet', 'est', 'et', 'gst', 'hdt', 'hkt', 'hst', 'ict', //
+  'idt', 'irst', 'ist', 'jst', 'kst', 'mdt', 'msk', 'mst', 'mt', 'ndt', //
+  'npt', 'nst', 'nzdt', 'nzst', 'pdt', 'pht', 'pkt', 'pst', 'pt', 'sast', //
+  'sgt', 'sst', 'wat', 'west', 'wet', 'wib', 'wit', 'wita',
+};
 
 /// Reads `/time` input in the sender's zone, which [offsetAt] gives for an
 /// instant (the device's zone by default), as of [now].
@@ -162,9 +179,12 @@ TimeCommandResult resolveTimeCommand(
     isUtc: true,
   );
   if (text == 'now') return done(nowSeconds, zoneAt(nowSeconds));
+  final isoOffset = _isoWithOffset.hasMatch(when.toLowerCase());
 
   CalendarDate? date;
   String? dateText;
+  // today, tomorrow or yesterday: their date is read once the zone is known.
+  int? dayShift;
   int? weekday;
   ClockTime? clock;
   Duration? zone;
@@ -182,9 +202,8 @@ TimeCommandResult resolveTimeCommand(
       }
     }
     if (match == null || kind == null) {
-      final word = rest.split(RegExp(r'[\s,]')).first;
-      if (RegExp(r'^[a-z]{2,5}$').hasMatch(word) &&
-          (word.endsWith('t') || word.endsWith('st') || word.endsWith('dt'))) {
+      final word = RegExp(r'^[^\s,]+').stringMatch(rest) ?? rest;
+      if (_abbreviations.contains(word)) {
         return fail(
           'Zone abbreviations such as “${word.toUpperCase()}” name different '
           'zones in different places. Use UTC, GMT or an offset such as '
@@ -196,7 +215,7 @@ TimeCommandResult resolveTimeCommand(
     final value = match;
     rest = rest.substring(value.end);
     String? setDate(CalendarDate? read, String shown) {
-      if (date != null) return 'Write one date.';
+      if (date != null || dayShift != null) return 'Write one date.';
       if (read == null) return '$shown is not a date.';
       date = read;
       dateText = shown;
@@ -235,18 +254,14 @@ TimeCommandResult resolveTimeCommand(
         value[0]!,
       ),
       'day' => () {
-        final today = nowSeconds.add(zoneAt(nowSeconds));
-        final shift = switch (value[1]) {
+        if (date != null || dayShift != null) return 'Write one date.';
+        dayShift = switch (value[1]) {
           'tomorrow' => 1,
           'yesterday' => -1,
           _ => 0,
         };
-        final day = DateTime.utc(today.year, today.month, today.day + shift);
-        return setDate((
-          year: day.year,
-          month: day.month,
-          day: day.day,
-        ), value[1]!);
+        dateText = value[1];
+        return null;
       }(),
       'monthFirst' || 'dayFirst' => () {
         final monthFirst = kind == 'monthFirst';
@@ -271,6 +286,12 @@ TimeCommandResult resolveTimeCommand(
       'hour' => setClock(int.parse(value[1]!), 0, 0, value[2]),
       'zone' || 'offset' => () {
         if (zone != null) return 'Write one zone.';
+        if (kind == 'offset' && !isoOffset) {
+          final sign = value[1] == '+' ? '+' : '-';
+          return '“${value[0]}” could be an offset or the end of a range. '
+              '/time sends one time; for that offset, write '
+              'UTC$sign${value[2]}:${value[3]}.';
+        }
         final read = _zone(value, kind == 'offset');
         if (read == null) return 'Offsets run from UTC-12:00 to UTC+14:00.';
         zone = read;
@@ -279,7 +300,7 @@ TimeCommandResult resolveTimeCommand(
       _ => null,
     };
     if (kind == 'relative') {
-      if (date != null || clock != null || zone != null) {
+      if (date != null || dayShift != null || clock != null || zone != null) {
         return fail('Use “in …” on its own, like in 2 hours.');
       }
       final span = _span(value[1]!);
@@ -292,6 +313,24 @@ TimeCommandResult resolveTimeCommand(
       return done(instant, zoneAt(instant));
     }
     if (error != null) return fail(error);
+  }
+  if (dayShift case final shift?) {
+    // Today in the sender's zone and today in a typed zone can be different
+    // dates; then the word could mean either, so it is refused.
+    DateTime dayIn(Duration offset) {
+      final wall = nowSeconds.add(offset);
+      return DateTime.utc(wall.year, wall.month, wall.day + shift);
+    }
+
+    final local = dayIn(zoneAt(nowSeconds));
+    if (zone case final written? when dayIn(written) != local) {
+      return fail(
+        '“$dateText” is ${weekdayAndDate(local)} for you but '
+        '${weekdayAndDate(dayIn(written))} in ${utcOffsetLabel(written)}. '
+        'Write the date, like ${_isoDate(local)} or ${_isoDate(dayIn(written))}.',
+      );
+    }
+    date = (year: local.year, month: local.month, day: local.day);
   }
   final day = date;
   final time = clock;
@@ -409,3 +448,7 @@ Duration? _span(String text) {
 }
 
 String _two(int value) => value.toString().padLeft(2, '0');
+
+String _isoDate(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-${_two(date.month)}-'
+    '${_two(date.day)}';

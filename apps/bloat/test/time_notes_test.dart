@@ -107,6 +107,38 @@ void main() {
     expect(_notes(tester), hasLength(1));
   });
 
+  testWidgets('a time element whose text states another time gets no note', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      html: '<time datetime="2026-12-05T18:00Z">16:00 UTC</time>',
+    );
+    expect(_notes(tester), isEmpty);
+    // The same instant written in another zone agrees.
+    await _show(
+      tester,
+      html: '<time datetime="2026-12-05T18:00Z">12:00 UTC-06:00</time>',
+    );
+    expect(_notes(tester), hasLength(1));
+  });
+
+  testWidgets('a time element hiding a spoiler gives no note until revealed', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      html:
+          '<time datetime="2026-12-05T16:00Z">'
+          '<span data-mx-spoiler>launch at 16:00 UTC</span></time>',
+    );
+    expect(_notes(tester), isEmpty);
+    expect(find.textContaining('your time'), findsNothing);
+    await tester.tap(find.text('[Spoiler — reveal]'));
+    await tester.pump();
+    expect(_notes(tester), hasLength(1));
+  });
+
   testWidgets('the setting turns notes off and on', (tester) async {
     const off = AppearancePreferences(showLocalTimes: false);
     await _show(

@@ -68,6 +68,8 @@ void main() {
       'Sat 2026-12-05 16:00',
       'Saturday, December 5, 2026, 16:00',
       'on 2026-12-05 at 16:00',
+      'tomorrow,16:00',
+      'tomorrow, 4pm',
     ]) {
       expect(_command(input).text, saturday, reason: input);
     }
@@ -91,11 +93,35 @@ void main() {
       ('2026-12-05T16:00Z', 'Sat 2026-12-05 16:00 UTC+00:00'),
       ('2026-12-05 16:00 UTC+5:30', 'Sat 2026-12-05 16:00 UTC+05:30'),
       ('2026-12-05 16:00 UTC-3', 'Sat 2026-12-05 16:00 UTC-03:00'),
-      ('2026-12-05 16:00+02:00', 'Sat 2026-12-05 16:00 UTC+02:00'),
-      ('2026-12-05 16:00 −0545', 'Sat 2026-12-05 16:00 UTC-05:45'),
+      // A bare offset is read in an ISO date-time only.
+      ('2026-12-05T16:00+02:00', 'Sat 2026-12-05 16:00 UTC+02:00'),
+      ('2026-12-05T16:00−0545', 'Sat 2026-12-05 16:00 UTC-05:45'),
     ]) {
       expect(_command(input).text, text, reason: input);
     }
+  });
+
+  test('today with a typed zone needs both to be the same date', () {
+    // 20:00 on Friday for the sender is already Saturday in UTC.
+    final evening = DateTime.utc(2026, 12, 5, 2);
+    TimeCommandResult read(String input) =>
+        resolveTimeCommand(input, now: evening, offsetAt: _central);
+    expect(
+      read('today 16:00 UTC').error,
+      '“today” is Fri 2026-12-04 for you but Sat 2026-12-05 in UTC+00:00. '
+      'Write the date, like 2026-12-04 or 2026-12-05.',
+    );
+    expect(read('tomorrow 9:00 UTC+1').error, contains('“tomorrow”'));
+    expect(
+      read('today 16:00 UTC-6').command?.text,
+      'Fri 2026-12-04 16:00 UTC-06:00',
+    );
+    expect(
+      read('2026-12-05 16:00 UTC').command?.text,
+      'Sat 2026-12-05 16:00 UTC+00:00',
+    );
+    // At noon both are Friday.
+    expect(_command('today 16:00 UTC').text, 'Fri 2026-12-04 16:00 UTC+00:00');
   });
 
   test('uses the sender offset at that date', () {
@@ -151,6 +177,17 @@ void main() {
       ('in 2 hours tomorrow', 'Write how long'),
       ('tomorrow in 2 hours', 'on its own'),
       ('in 0 minutes', 'Write how long'),
+      // After a time, a bare offset could be the end of a range.
+      (
+        'today 10:00-11:00',
+        '“-11:00” could be an offset or the end of a range',
+      ),
+      ('2026-12-05 16:00+02:00', 'write UTC+02:00'),
+      ('2026-12-05 16:00 -0600', 'write UTC-06:00'),
+      ('2026-12-05T10:00-11:00 UTC', 'could be an offset'),
+      // Only zone abbreviations are named as such.
+      ('next friday 4pm', '“next” is not a date or a time'),
+      ('tomorrow 16:00 bst', 'Zone abbreviations such as “BST”'),
     ]) {
       expect(_error(input), contains(reason), reason: input);
     }

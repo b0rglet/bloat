@@ -63,11 +63,23 @@ class _Account extends PreviewBackend
 
   /// Each zone shared, null when one was removed.
   final sharedZones = <String?>[];
+
+  /// Other people's zones read.
   final zoneLookups = <String>[];
+
+  /// This account's zone on the server.
+  String? profileZone;
+  bool failRemoval = false;
   @override
-  Future<void> setProfileTimeZone(String? zone) async => sharedZones.add(zone);
+  Future<void> setProfileTimeZone(String? zone) async {
+    if (zone == null && failRemoval) throw StateError('offline');
+    sharedZones.add(zone);
+    profileZone = zone;
+  }
+
   @override
   Future<String?> profileTimeZone(String userId) async {
+    if (userId == this.userId) return profileZone;
     zoneLookups.add(userId);
     return 'Asia/Tokyo';
   }
@@ -448,6 +460,11 @@ void main() {
       expect(preferences.saved!.appearance.shareTimeZone, isTrue);
       expect(alex.sharedZones, ['Europe/Berlin']);
       expect(sam.sharedZones, ['Europe/Berlin']);
+      // What was shared is saved, so it is removed even after a restart.
+      expect(preferences.saved!.timeZoneShares.values, [
+        'Europe/Berlin',
+        'Europe/Berlin',
+      ]);
 
       // A move to another zone is shared when the app comes back.
       rules.zone = 'America/Chicago';
@@ -479,12 +496,32 @@ void main() {
       await mouse.moveTo(Offset.zero);
       await tester.pump();
 
+      // A removal that fails is kept, shown, and tried again.
+      alex.failRemoval = true;
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 300));
       expect(preferences.saved!.appearance.shareTimeZone, isFalse);
-      expect(alex.sharedZones.last, isNull);
+      expect(alex.profileZone, 'America/Chicago');
       expect(sam.sharedZones.last, isNull);
+      expect(preferences.saved!.timeZoneShares, hasLength(1));
+      expect(
+        _insideSettings(
+          find.textContaining('still on the profile of one account'),
+        ),
+        findsOneWidget,
+      );
+      alex.failRemoval = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(alex.sharedZones.last, isNull);
+      expect(preferences.saved!.timeZoneShares, isEmpty);
+      expect(
+        _insideSettings(find.byKey(const ValueKey('time-zone-removals'))),
+        findsNothing,
+      );
     },
   );
 
