@@ -120,8 +120,12 @@ encrypted search writer before another client can restore the same store.
 The client exposes its existing local event store for unread thread snapshots and change notifications.
 
 A focused-event cache can request context from the homeserver when the local
-lookup fails. The receipt filter excludes non-thread relations to the root from
-thread unread counts. Explicit thread replies still advance those counts.
+lookup fails. The receipt filter counts only explicit thread replies in thread
+unread counts. It excludes the root, which the thread cache stores but which
+belongs to the main timeline for receipts, and non-thread relations to the root.
+A thread opened on a message without replies therefore has nothing unread; it
+could not be cleared otherwise, as Synapse refuses a thread receipt on a root
+that has no replies.
 
 Disk back-pagination in the room and thread caches publishes its timeline
 diffs from `load_more_events_backwards`, while that function still holds the
@@ -151,7 +155,7 @@ thread receipts. With the SQLite store, the signed-in user's own unthreaded
 `m.read` and `m.read.private` receipts are also projected onto threads:
 `aggregator::project_unthreaded_receipts` asks matrix-sdk-sqlite's
 `thread_positions_at_room_receipt` (`receipt_projection.rs`) for the last
-reply or root at or before the receipt in stored room order, for each thread
+reply at or before the receipt in stored room order, for each thread
 in the sync update or with unread messages, and adds a thread receipt on that
 event. A room-wide read therefore clears the thread replies it covers.
 

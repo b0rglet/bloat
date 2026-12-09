@@ -1689,6 +1689,14 @@ also has a thread button. It opens a single unread thread directly or lists
 that room’s unread threads when there are several. The list uses the SDK’s
 persisted thread receipts and updates as they sync.
 
+Only replies are unread in a thread. Its first message belongs to the room's
+timeline, where reading it counts, so viewing it in the thread pane sends no
+thread receipt; Synapse refuses one on a message that has no replies yet. A
+thread opened with **Reply in thread** and left without replying is therefore
+never unread. A saved thread position on a first message, left by an older
+version, is dropped when Bloat opens, and a thread saved as unread with no
+stored reply is not listed.
+
 Switching back to a room restores its thread list or its open thread. Bloat
 keeps one active side timeline per account and uses the saved scroll anchor
 when reopening a thread. The thread directory’s **Sort threads** menu offers

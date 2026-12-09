@@ -336,4 +336,76 @@ void main() {
       await desktop.eventStream.close();
     }
   });
+
+  // Reply in thread on a message without replies shows only that message.
+  // Synapse refuses a thread receipt on a root without replies, which left
+  // the thread unread and the read-progress banner up.
+  test('viewing only a thread root sends no thread receipt', () async {
+    final backend = ThreadReadsFixture()..offline = false;
+    final controller = ChatController(backend)..start();
+    final desktop = TestDesktop()
+      ..current = const DesktopStatus(permission: 'denied', focused: true);
+    final coordinator = ReadCoordinator(controller, desktop: desktop);
+    try {
+      await coordinator.start();
+      backend.roomStream.add(
+        RoomListUpdate(
+          rooms: [backend.current],
+          status: ConnectionStatus.online,
+        ),
+      );
+      await controller.openThread(backend.current, r'$root');
+      backend.timelines[controller.timelineGeneration]!.add(
+        TimelineBatch(
+          subscriptionId: controller.timelineGeneration,
+          sequence: 0,
+          messages: [
+            ChatMessage(
+              id: 'root',
+              eventId: r'$root',
+              senderId: '@peer:test',
+              senderName: 'Peer',
+              body: 'Anyone around?',
+              timestamp: DateTime(2026),
+            ),
+          ],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      controller.visibility.value = ConversationVisibility(
+        roomId: backend.current.id,
+        generation: controller.timelineGeneration,
+        messages: const [MessageVisibility(r'$root', 0, 1, 1)],
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(backend.threadCalls, isEmpty);
+      expect(controller.threadReads.value, isEmpty);
+      expect(controller.readWarning.value, isNull);
+    } finally {
+      await coordinator.dispose();
+      await controller.dispose();
+      await backend.roomStream.close();
+      await desktop.eventStream.close();
+    }
+  });
+
+  test('a saved thread position on its root is dropped when restored', () {
+    final restored = WorkspaceSnapshot.fromJson(
+      WorkspaceSnapshot(
+        threadReads: {
+          conversationKey('!a:test', r'$lonely'): const ThreadReadPosition(
+            '!a:test',
+            r'$lonely',
+            r'$lonely',
+          ),
+          conversationKey('!a:test', r'$root'): const ThreadReadPosition(
+            '!a:test',
+            r'$root',
+            r'$reply',
+          ),
+        },
+      ).toJson(),
+    );
+    expect(restored.threadReads.values.map((p) => p.eventId), [r'$reply']);
+  });
 }

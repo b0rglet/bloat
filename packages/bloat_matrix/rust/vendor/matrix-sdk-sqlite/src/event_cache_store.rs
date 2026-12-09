@@ -523,13 +523,24 @@ impl SqliteEventCacheStore {
                 .with_transaction(move |txn| -> Result<_> {
                     let mut result = UnreadThreads::new();
                     let mut stmt = txn.prepare("SELECT room_id, event_id, info FROM threads")?;
+                    // Only replies are unread thread messages. Older versions
+                    // also counted the root, so a thread opened on a message
+                    // without replies could be stored as unread with nothing
+                    // in it to read; such a thread is never listed.
+                    let mut replies = txn.prepare(
+                        "SELECT 1 FROM events WHERE room_id=? AND relates_to=? AND rel_type='m.thread' LIMIT 1",
+                    )?;
                     let mut rows = stmt.query(())?;
                     while let Some(row) = rows.next()? {
                         let info = encryption.decode_thread_info(&row.get::<_, Vec<u8>>(2)?)?;
                         let counts = UnreadThreadCounts::from(&info);
                         if counts != UnreadThreadCounts::default() {
                             let root = encryption.decode_thread_id(&row.get::<_, Vec<u8>>(1)?)?;
-                            result.entry(row.get(0)?).or_default().insert(root, counts);
+                            let room: Vec<u8> = row.get(0)?;
+                            let key = encryption.encode_event_id(keys::EVENTS, &root);
+                            if replies.exists((&room, key))? {
+                                result.entry(room).or_default().insert(root, counts);
+                            }
                         }
                     }
                     Ok(result)

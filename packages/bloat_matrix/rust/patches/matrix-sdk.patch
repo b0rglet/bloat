@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,197 @@
 +# Private room-cache publication ordering patch
 +
 +The local echo snapshot also omits requests with a persisted cancellation
@@ -124,8 +124,12 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +The client exposes its existing local event store for unread thread snapshots and change notifications.
 +
 +A focused-event cache can request context from the homeserver when the local
-+lookup fails. The receipt filter excludes non-thread relations to the root from
-+thread unread counts. Explicit thread replies still advance those counts.
++lookup fails. The receipt filter counts only explicit thread replies in thread
++unread counts. It excludes the root, which the thread cache stores but which
++belongs to the main timeline for receipts, and non-thread relations to the root.
++A thread opened on a message without replies therefore has nothing unread; it
++could not be cleared otherwise, as Synapse refuses a thread receipt on a root
++that has no replies.
 +
 +Disk back-pagination in the room and thread caches publishes its timeline
 +diffs from `load_more_events_backwards`, while that function still holds the
@@ -155,7 +159,7 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +`m.read` and `m.read.private` receipts are also projected onto threads:
 +`aggregator::project_unthreaded_receipts` asks matrix-sdk-sqlite's
 +`thread_positions_at_room_receipt` (`receipt_projection.rs`) for the last
-+reply or root at or before the receipt in stored room order, for each thread
++reply at or before the receipt in stored room order, for each thread
 +in the sync update or with unread messages, and adds a thread receipt on that
 +event. A room-wide read therefore clears the thread replies it covers.
 +
@@ -4728,7 +4732,7 @@ diff -ruN a/src/event_cache/caches/read_receipts.rs b/src/event_cache/caches/rea
          self.state_store
              .get_user_room_receipt_event(
                  self.room_id,
-@@ -411,10 +398,17 @@
+@@ -411,10 +398,19 @@
              )
              .await
              .ok()
@@ -4737,17 +4741,19 @@ diff -ruN a/src/event_cache/caches/read_receipts.rs b/src/event_cache/caches/rea
      }
  }
  
-+// Modified by Bloat: the thread cache also stores edits, poll endings and other
-+// aggregations. Only the root and actual replies are readable thread positions.
++// Modified by Bloat: the thread cache also stores its root, edits, poll endings
++// and other aggregations. Only actual replies are readable thread positions. The
++// root belongs to the main timeline: a thread with no replies has nothing unread,
++// and a server may refuse a thread receipt on the root (Synapse does until the
++// thread has a reply), so counting it left such a thread unread for good.
 +fn is_thread_receipt_position(event: &Raw<AnySyncTimelineEvent>, root: &EventId) -> bool {
 +    extract_thread_root(event).as_deref() == Some(root)
-+        || event.get_field::<OwnedEventId>("event_id").ok().flatten().as_deref() == Some(root)
 +}
 +
  /// The receipt types we look for, in order of priority (the first ones are more
  /// likely to be ahead in the timeline, so we look for them first).
  const ALL_RECEIPT_TYPES: [ReceiptType; 2] = [ReceiptType::ReadPrivate, ReceiptType::Read];
-@@ -535,9 +529,7 @@
+@@ -535,9 +531,7 @@
      T: EventFilter,
  {
      for receipt_type in ALL_RECEIPT_TYPES {
@@ -4758,18 +4764,18 @@ diff -ruN a/src/event_cache/caches/read_receipts.rs b/src/event_cache/caches/rea
              trace!(%event_id, "Found a dormant receipt in the store");
  
              if read_receipts.latest_active.is_none() {
-@@ -789,6 +781,25 @@
+@@ -789,6 +783,25 @@
          assert!(stop_on_event_ids(HashSet::new())(&outcome).is_continue());
      }
  
 +    #[test]
-+    fn test_thread_receipt_positions_exclude_aggregations() {
++    fn test_thread_receipt_positions_are_replies_only() {
 +        use ruma::{events::AnySyncTimelineEvent, serde::Raw};
 +        use serde_json::json;
 +
 +        let root = event_id!("$poll");
 +        for (id, ty, relation, target, expected) in [
-+            ("$poll", "m.poll.start", "", "", true),
++            ("$poll", "m.poll.start", "", "", false),
 +            ("$reply", "m.room.message", "m.thread", "$poll", true),
 +            ("$another", "m.room.message", "m.thread", "$other", false),
 +            ("$closed", "m.poll.end", "m.reference", "$poll", false),
@@ -5120,7 +5126,7 @@ diff -ruN a/src/event_cache/caches/room/state.rs b/src/event_cache/caches/room/s
 diff -ruN a/src/event_cache/caches/thread/mod.rs b/src/event_cache/caches/thread/mod.rs
 --- a/src/event_cache/caches/thread/mod.rs
 +++ b/src/event_cache/caches/thread/mod.rs
-@@ -518,6 +518,75 @@
+@@ -518,6 +518,115 @@
          assert!(chunks.next().is_none());
      }
  
@@ -5191,6 +5197,46 @@ diff -ruN a/src/event_cache/caches/thread/mod.rs b/src/event_cache/caches/thread
 +        }
 +        assert_eq!(events, replies.iter().map(|id| id.to_owned()).collect::<Vec<_>>());
 +        assert_eq!(gaps, vec![("first".to_owned(), 0), ("fourth".to_owned(), 3)]);
++    }
++
++    /// Bloat: the root is part of the thread's timeline but belongs to the main
++    /// timeline for receipts, so a thread opened on a message without replies
++    /// has nothing unread. Only replies count.
++    #[async_test]
++    async fn test_thread_root_is_not_an_unread_thread_message() {
++        let room_id = room_id!("!r0");
++        let thread_root = event_id!("$t0_ev0");
++        let f = EventFactory::new().room(room_id).sender(user_id!("@peer:example.org"));
++        let client = MockClientBuilder::new(None)
++            .on_builder(|builder| {
++                builder.with_threading_support(ThreadingSupport::Enabled {
++                    with_subscriptions: true,
++                })
++            })
++            .build()
++            .await;
++        let event_cache = client.event_cache();
++        event_cache.subscribe().unwrap();
++        client.base_client().get_or_create_room(room_id, RoomState::Joined);
++        let (thread, _drop_handles) = event_cache.thread(room_id, thread_root).await.unwrap();
++
++        for (event, unread) in [
++            (f.text_msg("root").event_id(thread_root).into_event(), 0),
++            (
++                f.text_msg("reply")
++                    .event_id(event_id!("$t0_ev1"))
++                    .in_thread(thread_root, thread_root)
++                    .into_event(),
++                1,
++            ),
++        ] {
++            let timeline = Timeline { limited: false, prev_batch: None, events: vec![event] };
++            thread
++                .handle_joined_room_update(timeline, MaybeReceiptEventContent::none())
++                .await
++                .unwrap();
++            assert_eq!(thread.num_unread_messages().await.unwrap(), unread);
++        }
 +    }
 +
      #[async_test]

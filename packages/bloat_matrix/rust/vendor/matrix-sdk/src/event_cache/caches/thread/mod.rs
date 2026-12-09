@@ -587,6 +587,46 @@ mod timed_tests {
         assert_eq!(gaps, vec![("first".to_owned(), 0), ("fourth".to_owned(), 3)]);
     }
 
+    /// Bloat: the root is part of the thread's timeline but belongs to the main
+    /// timeline for receipts, so a thread opened on a message without replies
+    /// has nothing unread. Only replies count.
+    #[async_test]
+    async fn test_thread_root_is_not_an_unread_thread_message() {
+        let room_id = room_id!("!r0");
+        let thread_root = event_id!("$t0_ev0");
+        let f = EventFactory::new().room(room_id).sender(user_id!("@peer:example.org"));
+        let client = MockClientBuilder::new(None)
+            .on_builder(|builder| {
+                builder.with_threading_support(ThreadingSupport::Enabled {
+                    with_subscriptions: true,
+                })
+            })
+            .build()
+            .await;
+        let event_cache = client.event_cache();
+        event_cache.subscribe().unwrap();
+        client.base_client().get_or_create_room(room_id, RoomState::Joined);
+        let (thread, _drop_handles) = event_cache.thread(room_id, thread_root).await.unwrap();
+
+        for (event, unread) in [
+            (f.text_msg("root").event_id(thread_root).into_event(), 0),
+            (
+                f.text_msg("reply")
+                    .event_id(event_id!("$t0_ev1"))
+                    .in_thread(thread_root, thread_root)
+                    .into_event(),
+                1,
+            ),
+        ] {
+            let timeline = Timeline { limited: false, prev_batch: None, events: vec![event] };
+            thread
+                .handle_joined_room_update(timeline, MaybeReceiptEventContent::none())
+                .await
+                .unwrap();
+            assert_eq!(thread.num_unread_messages().await.unwrap(), unread);
+        }
+    }
+
     #[async_test]
     async fn test_write_to_storage_strips_bundled_relations() {
         let sender = user_id!("@mnt_io:matrix.org");

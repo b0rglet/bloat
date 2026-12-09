@@ -134,14 +134,17 @@ class ChatController {
       final previousIndex = messages.indexWhere((m) => m.eventId == previous);
       if (previous == event ||
           previous != null &&
-              (event == root ||
-                  previous != root &&
+              (previous != root &&
                       previousIndex < 0 &&
                       timeline.value.isHistorical ||
                   previousIndex >= 0 && nextIndex < previousIndex)) {
         return true;
       }
     }
+    // The root belongs to the room's timeline, where viewing it counts. A
+    // thread receipt on it reads no reply, and Synapse refuses one until the
+    // thread has a reply, so a thread opened to reply would stay unread.
+    if (event == root) return true;
     final admitted = _account.recordThreadRead(
       ThreadReadPosition(room, root, event),
     );

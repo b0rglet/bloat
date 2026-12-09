@@ -260,6 +260,13 @@ impl ChatSession {
             EventId::parse(root).map_err(|_| CoreError::invalid("Invalid thread identifier."))?;
         let event =
             EventId::parse(event).map_err(|_| CoreError::invalid("Invalid read position."))?;
+        // The root belongs to the main timeline: a thread receipt on it reads no
+        // reply, and Synapse refuses one until the thread has a reply.
+        if event == root {
+            return Err(CoreError::invalid(
+                "A thread's first message is read in the room, not the thread.",
+            ));
+        }
         // A thread receipt must never set the room's fully-read marker.
         room.send_single_receipt(
             if public {

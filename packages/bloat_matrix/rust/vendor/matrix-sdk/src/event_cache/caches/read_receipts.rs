@@ -402,11 +402,13 @@ impl<'cache> EventFilter for ThreadReadReceiptEventFilter<'cache> {
     }
 }
 
-// Modified by Bloat: the thread cache also stores edits, poll endings and other
-// aggregations. Only the root and actual replies are readable thread positions.
+// Modified by Bloat: the thread cache also stores its root, edits, poll endings
+// and other aggregations. Only actual replies are readable thread positions. The
+// root belongs to the main timeline: a thread with no replies has nothing unread,
+// and a server may refuse a thread receipt on the root (Synapse does until the
+// thread has a reply), so counting it left such a thread unread for good.
 fn is_thread_receipt_position(event: &Raw<AnySyncTimelineEvent>, root: &EventId) -> bool {
     extract_thread_root(event).as_deref() == Some(root)
-        || event.get_field::<OwnedEventId>("event_id").ok().flatten().as_deref() == Some(root)
 }
 
 /// The receipt types we look for, in order of priority (the first ones are more
@@ -782,13 +784,13 @@ mod tests {
     }
 
     #[test]
-    fn test_thread_receipt_positions_exclude_aggregations() {
+    fn test_thread_receipt_positions_are_replies_only() {
         use ruma::{events::AnySyncTimelineEvent, serde::Raw};
         use serde_json::json;
 
         let root = event_id!("$poll");
         for (id, ty, relation, target, expected) in [
-            ("$poll", "m.poll.start", "", "", true),
+            ("$poll", "m.poll.start", "", "", false),
             ("$reply", "m.room.message", "m.thread", "$poll", true),
             ("$another", "m.room.message", "m.thread", "$other", false),
             ("$closed", "m.poll.end", "m.reference", "$poll", false),

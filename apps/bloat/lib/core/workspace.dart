@@ -31,6 +31,12 @@ bool threadReadFits(ThreadReadPosition value) => [
   value.eventId,
 ].every(threadIdentityBounds.accepts);
 
+ThreadReadPosition _threadRead(dynamic value) {
+  final position = ThreadReadPosition.fromJson(value);
+  if (!threadReadFits(position)) throw const FormatException();
+  return position;
+}
+
 int scrollAnchorBytes(Map<String, ScrollAnchor> anchors) => utf8
     .encode(
       jsonEncode(anchors.map((key, value) => MapEntry(key, value.toJson()))),
@@ -166,13 +172,14 @@ class WorkspaceSnapshot {
                 .where((sort) => sort.name == value['threadSort'])
                 .firstOrNull ??
             ThreadSort.recentActivity,
-        threadReads: Map.unmodifiable(
-          threadReads.map((key, value) {
-            final position = ThreadReadPosition.fromJson(value);
-            if (!threadReadFits(position)) throw const FormatException();
-            return MapEntry(key, position);
-          }),
-        ),
+        threadReads: Map.unmodifiable({
+          for (final MapEntry(:key, :value) in threadReads.entries)
+            // Older versions saved a thread's root as its read position; the
+            // root is read in the room, so there is nothing to send for it.
+            if (_threadRead(value) case final position
+                when position.eventId != position.rootEventId)
+              key: position,
+        }),
         compositions: Map.unmodifiable(
           compositions.map(
             (room, draft) => MapEntry(

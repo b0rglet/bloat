@@ -335,6 +335,19 @@ async fn read_writes_classify_real_http_failures_and_preserve_receipt_scope() {
 }
 
 #[tokio::test]
+async fn a_thread_receipt_on_its_root_is_refused_without_a_request() {
+    let server = Server::new(Response::Http(200, "{}"), None);
+    let session = server.session().await;
+    let error = session
+        .mark_thread_read(ROOM.into(), EVENT.into(), EVENT.into(), false)
+        .await
+        .unwrap_err();
+    assert_error(error, CoreErrorKind::InvalidInput, false);
+    assert!(server.state.lock().unwrap().writes.is_empty());
+    session.shutdown().await;
+}
+
+#[tokio::test]
 async fn read_retry_after_disconnect_or_permanent_rejection_can_succeed() {
     for response in [
         Response::Disconnect,

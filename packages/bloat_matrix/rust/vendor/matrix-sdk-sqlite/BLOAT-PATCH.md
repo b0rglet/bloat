@@ -131,7 +131,7 @@ connection has dropped on the blocking runtime. Shutdown waits for these leases
 and reports a storage error if a reader outlives the five-second drain deadline.
 A later close or reopen finishes draining the same pool.
 
-The event cache projects nonzero thread receipt counters from its encrypted thread metadata. It hydrates the projection on first use, updates it on SDK writes, and wakes the account room publisher when counts change.
+The event cache projects nonzero thread receipt counters from its encrypted thread metadata. It hydrates the projection on first use, updates it on SDK writes, and wakes the account room publisher when counts change. Hydration lists only threads with a stored reply: older builds counted a thread's root as unread, so a thread opened on a message without replies could be saved as unread with nothing in it to read. `thread_positions_at_room_receipt` returns only replies, never the root.
 
 Event-cache schema v22 gives the v5 search index its own persistent dirty queue.
 The legacy queue remains available to older builds. An acknowledgement in either

@@ -5,8 +5,10 @@ use super::*;
 use std::collections::HashMap;
 
 impl SqliteEventCacheStore {
-    /// Last known reply (or root) at or before a room-wide read receipt, for
-    /// each requested thread. Compare actual room topology, never timestamps.
+    /// Last known reply at or before a room-wide read receipt, for each
+    /// requested thread. Compare actual room topology, never timestamps. The
+    /// root is not a thread position: it is read in the room, and a thread with
+    /// no reply before the receipt has nothing in it that the receipt read.
     pub async fn thread_positions_at_room_receipt(
         &self,
         room: &RoomId,
@@ -43,8 +45,7 @@ impl SqliteEventCacheStore {
             // one event body per affected thread, even for long room histories.
             let mut candidates = txn.prepare_cached(
                 "SELECT c.chunk_id,c.position,c.event_id FROM events e JOIN event_chunks c ON c.event_id=e.event_id
-                 WHERE c.linked_chunk_id=?1 AND e.room_id=?2 AND e.relates_to=?3 AND e.rel_type='m.thread'
-                 UNION ALL SELECT chunk_id,position,event_id FROM event_chunks WHERE linked_chunk_id=?1 AND event_id=?3"
+                 WHERE c.linked_chunk_id=?1 AND e.room_id=?2 AND e.relates_to=?3 AND e.rel_type='m.thread'"
             )?;
             let mut content = txn.prepare_cached("SELECT content FROM events WHERE room_id=? AND event_id=?")?;
             let mut results = Vec::new();
@@ -138,7 +139,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        for (boundary, end) in [(marker, first), (second, second), (root, root)] {
+        for (boundary, end) in [(marker, Some(first)), (second, Some(second)), (root, None)] {
             let result = store
                 .thread_positions_at_room_receipt(
                     room,
@@ -147,7 +148,9 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            assert_eq!(result, vec![(root.to_owned(), end.to_owned())]);
+            // A receipt on the root reads no reply, so the thread gets none.
+            let expected = end.map(|end| (root.to_owned(), end.to_owned()));
+            assert_eq!(result, expected.into_iter().collect::<Vec<_>>());
         }
         assert!(
             store
@@ -159,6 +162,56 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    /// Older versions counted a thread's root as unread, so a thread opened on
+    /// a message without replies was saved as unread. It is never listed.
+    #[async_test]
+    async fn test_unread_threads_lists_only_threads_with_replies() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqliteEventCacheStore::open(dir.path(), Some("receipt-test"))
+            .await
+            .unwrap();
+        let room = room_id!("!room:example.org");
+        let lonely = event_id!("$lonely");
+        let answered = event_id!("$answered");
+        let f = EventFactory::new()
+            .room(room)
+            .sender(user_id!("@peer:example.org"));
+        store
+            .handle_linked_chunk_updates(
+                LinkedChunkId::Room(room),
+                vec![
+                    Update::NewItemsChunk {
+                        previous: None,
+                        new: ChunkIdentifier::new(0),
+                        next: None,
+                    },
+                    Update::PushItems {
+                        at: Position::new(ChunkIdentifier::new(0), 0),
+                        items: vec![
+                            f.text_msg("lonely").event_id(lonely).into_event(),
+                            f.text_msg("answered").event_id(answered).into_event(),
+                            f.text_msg("reply")
+                                .event_id(event_id!("$reply"))
+                                .in_thread(answered, answered)
+                                .into_event(),
+                        ],
+                    },
+                ],
+            )
+            .await
+            .unwrap();
+        for root in [lonely, answered] {
+            let mut info = store.load_thread_info(room, root).await.unwrap();
+            info.read_receipts.num_unread = 1;
+            store.update_thread_info(room, root, &info).await.unwrap();
+        }
+        let listed = store.unread_threads(room).await.unwrap();
+        assert_eq!(
+            listed.into_iter().map(|(root, _)| root).collect::<Vec<_>>(),
+            vec![answered.to_owned()]
         );
     }
 }
