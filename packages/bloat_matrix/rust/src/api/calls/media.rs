@@ -100,7 +100,7 @@ impl CallMedia {
                 );
             }
             CallUpdate::OwnKey(key) => self.use_own_key(key),
-            CallUpdate::Participants(_) => {}
+            CallUpdate::Participants(_) | CallUpdate::Ended(_) => {}
         }
     }
 
@@ -125,10 +125,18 @@ impl CallMedia {
     /// Publishes an audio track fed by `source`, encrypted with the current
     /// key.
     pub async fn publish_audio(&self, source: &NativeAudioSource) -> Result<(), CoreError> {
-        let track = LocalAudioTrack::create_audio_track(
-            "microphone",
-            RtcAudioSource::Native(source.clone()),
-        );
+        self.publish_microphone(RtcAudioSource::Native(source.clone()))
+            .await
+            .map(drop)
+    }
+
+    /// Publishes this device's microphone track, encrypted with the current
+    /// key, with discontinuous transmission and redundant audio.
+    pub async fn publish_microphone(
+        &self,
+        source: RtcAudioSource,
+    ) -> Result<LocalAudioTrack, CoreError> {
+        let track = LocalAudioTrack::create_audio_track("microphone", source);
         let options = TrackPublishOptions {
             source: TrackSource::Microphone,
             dtx: true,
@@ -137,7 +145,7 @@ impl CallMedia {
         };
         self.room
             .local_participant()
-            .publish_track(LocalTrack::Audio(track), options)
+            .publish_track(LocalTrack::Audio(track.clone()), options)
             .await
             .map_err(|_| {
                 CoreError::new(
@@ -147,7 +155,7 @@ impl CallMedia {
                 )
             })?;
         self.encrypt_local_tracks();
-        Ok(())
+        Ok(track)
     }
 
     pub fn room(&self) -> &Room {

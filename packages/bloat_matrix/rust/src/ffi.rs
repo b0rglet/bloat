@@ -1,7 +1,7 @@
 //! Small desktop C ABI. Wire schema is explicit; no SDK pointer crosses it.
 use crate::{
     api::{
-        auth::BrowserSignIn, benchmark, devices::DeviceRemovalAttempt,
+        auth::BrowserSignIn, benchmark, calls::CallSession, devices::DeviceRemovalAttempt,
         media_transfer::AttachmentTransfer, security::DeviceVerification, session::ChatSession,
         types::*,
     },
@@ -67,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 45;
+const ABI_VERSION: u32 = 46;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -85,6 +85,7 @@ enum Resource {
     Verification(Arc<DeviceVerification>),
     DeviceRemoval(Arc<DeviceRemovalAttempt>),
     AttachmentTransfer(Arc<AttachmentTransfer>),
+    Call(Arc<CallSession>),
 }
 fn error(message: &str) -> CoreError {
     CoreError::new(CoreErrorKind::InvalidInput, message, false)
@@ -146,6 +147,13 @@ fn attachment_transfer(id: u64) -> Result<Arc<AttachmentTransfer>, CoreError> {
     }
 }
 
+fn call(id: u64) -> Result<Arc<CallSession>, CoreError> {
+    match resource(id)? {
+        Resource::Call(value) => Ok(value),
+        _ => Err(closed()),
+    }
+}
+
 fn release(id: u64) {
     let value = handles().lock().unwrap().remove(&id);
     if let Some(value) = value {
@@ -167,6 +175,7 @@ fn release(id: u64) {
                 }
                 Resource::DeviceRemoval(_) | Resource::Archive(_) => {}
                 Resource::AttachmentTransfer(value) => value.cancel().await,
+                Resource::Call(value) => value.leave().await,
             }
             drop(value);
         });
@@ -498,6 +507,21 @@ async fn dispatch(
         229 => {
             let share = r.boolean()?;
             reply!(session(handle)?.set_share_presence(share).await?);
+        }
+        230 => {
+            let room = r.string()?;
+            r.end()?;
+            let joined = session(handle)?.join_call(room).await?;
+            flow.handle(Resource::Call(joined));
+        }
+        232 => {
+            let on = r.boolean()?;
+            reply!(call(handle)?.set_microphone(on).await?);
+        }
+        233 => {
+            r.end()?;
+            call(handle)?.leave().await;
+            flow.result(());
         }
         175 => {
             let room = r.string()?;
@@ -1262,6 +1286,23 @@ async fn dispatch_stream(
                 .watch_device_verification(flow.sink())
                 .await?;
         }
+        231 => {
+            r.end()?;
+            let mut state = call(handle)?.watch();
+            let sink = flow.sink();
+            loop {
+                let current = state.borrow_and_update().clone();
+                let ended = current.phase == crate::api::calls::CallPhase::Ended;
+                if sink.add(current).await.is_err() || ended || state.changed().await.is_err() {
+                    break;
+                }
+            }
+        }
+        234 => {
+            let room = r.string()?;
+            r.end()?;
+            session(handle)?.watch_room_call(room, flow.sink()).await?;
+        }
         72 => {
             r.end()?;
             session(handle)?
@@ -1583,7 +1624,7 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 45);
+        assert_eq!(bloat_abi_version(), 46);
         assert!(
             include_str!("../include/bloat_matrix.h")
                 .contains(&format!("Desktop ABI v{};", bloat_abi_version()))

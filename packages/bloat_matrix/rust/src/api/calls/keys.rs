@@ -49,10 +49,19 @@ impl Participant {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct MediaKey {
     pub index: u8,
     pub key: [u8; KEY_LENGTH],
+}
+
+/// Shows the index only: a key in a log would decrypt the call's media.
+impl std::fmt::Debug for MediaKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MediaKey")
+            .field("index", &self.index)
+            .finish_non_exhaustive()
+    }
 }
 
 impl MediaKey {

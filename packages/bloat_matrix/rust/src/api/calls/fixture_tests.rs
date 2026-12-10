@@ -624,7 +624,7 @@ async fn calls_fixture_matrix_js_sdk_and_bloat_exchange_membership_and_keys() {
     let bloat_identity = call.identity();
     let service = super::transport::livekit_service(&client).await.unwrap();
     let joined = js.call(serde_json::json!({
-        "op": "rtc_join", "room": room_id, "service": service.as_str(),
+        "op": "rtc_join", "room": room_id, "service": service.advertised,
     }));
     assert_eq!(joined["identity"], js_identity.as_str());
 
@@ -690,4 +690,292 @@ async fn calls_fixture_matrix_js_sdk_and_bloat_exchange_membership_and_keys() {
     call.leave().await;
     js.call(serde_json::json!({ "op": "stop" }));
     stop.cancel();
+}
+
+/// Waits until `state` satisfies `done`.
+#[cfg(target_os = "macos")]
+async fn until_state(
+    state: &mut tokio::sync::watch::Receiver<super::CallState>,
+    what: &str,
+    done: impl FnMut(&super::CallState) -> bool,
+) {
+    let found = tokio::time::timeout(Duration::from_secs(60), async {
+        state.wait_for(done).await.map(drop)
+    })
+    .await;
+    match found {
+        Ok(result) => result.expect("call state"),
+        Err(_) => panic!("timed out waiting for {what}; state {:#?}", *state.borrow()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
+async fn calls_fixture_call_sessions_follow_each_other() {
+    use super::{CallAudio, CallPhase, CallSession, media};
+
+    let pair = pair("call_erin", "call_frank").await;
+    let (erin_client, frank_client) = pair.clients.clone();
+    let (erin_room, frank_room) = pair.rooms.clone();
+    let erin_user = erin_client.user_id().unwrap().to_string();
+    let frank_user = frank_client.user_id().unwrap().to_string();
+
+    // Both speak a tone, so both send audio from the start.
+    let erin_source = media::audio_source();
+    let frank_source = media::audio_source();
+    for (source, frequency) in [(erin_source.clone(), 440.0), (frank_source.clone(), 660.0)] {
+        let speaking = pair.stop.child_token();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(10));
+            let mut frame = 0;
+            while !speaking.is_cancelled() {
+                tick.tick().await;
+                let _ = source.capture_frame(&media::tone(frequency, frame)).await;
+                frame += 1;
+            }
+        });
+    }
+    // Leaving while the call connects ends it without a reason, and leaves
+    // no membership behind.
+    let early = CallSession::join(
+        erin_client.clone(),
+        erin_room.clone(),
+        CallIntent::Audio,
+        CallAudio::Pushed(media::audio_source()),
+        &pair.stop,
+    )
+    .await
+    .unwrap();
+    assert_eq!(early.watch().borrow().phase, CallPhase::Connecting);
+    early.leave().await;
+    {
+        let ended = early.watch();
+        let ended = ended.borrow();
+        assert_eq!(ended.phase, CallPhase::Ended);
+        assert_eq!(ended.ended_reason, None);
+    }
+    let gone = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let members = membership::members(&erin_room, super::now_ms())
+                .await
+                .unwrap();
+            if members
+                .iter()
+                .all(|member| member.participant.user_id != erin_user)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await;
+    assert!(gone.is_ok(), "the early leave removed Erin's membership");
+
+    let erin = CallSession::join(
+        erin_client,
+        erin_room,
+        CallIntent::Audio,
+        CallAudio::Pushed(erin_source),
+        &pair.stop,
+    )
+    .await
+    .unwrap();
+    let frank = CallSession::join(
+        frank_client,
+        frank_room,
+        CallIntent::Audio,
+        CallAudio::Pushed(frank_source),
+        &pair.stop,
+    )
+    .await
+    .unwrap();
+    let mut erin_state = erin.watch();
+    let mut frank_state = frank.watch();
+    until_state(&mut erin_state, "Erin connected", |state| {
+        state.phase == CallPhase::Connected
+    })
+    .await;
+    assert!(erin_state.borrow().microphone);
+
+    let heard = |state: &super::CallState, user: &str, microphone: bool| {
+        state.members.iter().any(|member| {
+            member.user_id == user && member.connected && member.microphone == microphone
+        })
+    };
+    until_state(&mut erin_state, "Frank connected and unmuted", |state| {
+        heard(state, &frank_user, true)
+    })
+    .await;
+    until_state(&mut frank_state, "Erin connected and unmuted", |state| {
+        heard(state, &erin_user, true)
+    })
+    .await;
+    assert!(
+        erin_state
+            .borrow()
+            .members
+            .iter()
+            .all(|member| member.bloat),
+        "Bloat devices advertise Bloat"
+    );
+    until_state(&mut frank_state, "Erin speaking", |state| {
+        state
+            .members
+            .iter()
+            .any(|member| member.user_id == erin_user && member.speaking)
+    })
+    .await;
+
+    // Frank turns his microphone off: Erin sees it, and he is not speaking.
+    frank.set_microphone(false).await.unwrap();
+    until_state(&mut frank_state, "Frank's own microphone off", |state| {
+        !state.microphone && !state.speaking
+    })
+    .await;
+    until_state(&mut erin_state, "Frank muted", |state| {
+        heard(state, &frank_user, false)
+    })
+    .await;
+    frank.set_microphone(true).await.unwrap();
+    until_state(&mut erin_state, "Frank unmuted again", |state| {
+        heard(state, &frank_user, true)
+    })
+    .await;
+
+    // Frank leaves: his call ends without a reason, and Erin's is empty.
+    frank.leave().await;
+    {
+        let ended = frank.watch();
+        let ended = ended.borrow();
+        assert_eq!(ended.phase, CallPhase::Ended);
+        assert_eq!(ended.ended_reason, None);
+        assert!(ended.members.is_empty());
+    }
+    assert!(frank.set_microphone(false).await.is_err());
+    until_state(&mut erin_state, "Frank gone", |state| {
+        state.members.is_empty()
+    })
+    .await;
+
+    // Closing the session (the parent token) ends Erin's call too.
+    pair.stop.cancel();
+    until_state(&mut erin_state, "Erin's call ended", |state| {
+        state.phase == CallPhase::Ended
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
+async fn calls_fixture_memberships_are_restored_and_end_with_the_room() {
+    let pair = pair("call_gina", "call_hank").await;
+    let (gina_client, hank_client) = pair.clients.clone();
+    let (gina_room, hank_room) = pair.rooms.clone();
+
+    // Bloat's media is always end-to-end encrypted.
+    let plain = gina_client
+        .create_room(create_room::v3::Request::new())
+        .await
+        .unwrap();
+    let refused = RtcCall::join(gina_client.clone(), plain, CallIntent::Audio)
+        .await
+        .err()
+        .expect("a call in a room without encryption");
+    assert_eq!(
+        refused.message,
+        "Calls are only available in encrypted rooms for now."
+    );
+
+    let (gina_call, mut gina_updates) =
+        RtcCall::join(gina_client.clone(), gina_room, CallIntent::Audio)
+            .await
+            .unwrap();
+    let (hank_call, mut hank_updates) =
+        RtcCall::join(hank_client.clone(), hank_room.clone(), CallIntent::Audio)
+            .await
+            .unwrap();
+    let hank_identity = hank_call.identity();
+    let mut seen = Vec::new();
+    let present = |identity: String, wanted: bool| {
+        move |seen: &[CallUpdate]| {
+            seen.iter()
+                .rev()
+                .find_map(|update| match update {
+                    CallUpdate::Participants(list) => {
+                        Some(list.iter().any(|p| p.identity == identity))
+                    }
+                    _ => None,
+                })
+                .is_some_and(|found| found == wanted)
+                .then_some(())
+        }
+    };
+    until(
+        &mut gina_updates,
+        &mut seen,
+        "Hank joining",
+        present(hank_identity.clone(), true),
+    )
+    .await;
+
+    // Hank's membership disappears, as when the server sends his scheduled
+    // leave while he cannot restart it: Gina sees him go, and he comes back.
+    // As in a real call, his own device has seen the membership first.
+    let hank_device = hank_client.device_id().unwrap().to_string();
+    for attempt in 0.. {
+        let members = membership::members(&hank_room, super::now_ms())
+            .await
+            .unwrap();
+        if members
+            .iter()
+            .any(|member| member.participant.device_id == hank_device)
+        {
+            break;
+        }
+        assert!(attempt < 200, "Hank never saw his own membership");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(membership::LEAVE_RESTART + Duration::from_secs(1)).await;
+    let key = membership::state_key(
+        hank_client.user_id().unwrap().as_str(),
+        hank_client.device_id().unwrap().as_str(),
+        hank_room.clone_info().room_version(),
+    );
+    membership::send_leave(&hank_room, &key).await.unwrap();
+    until(
+        &mut gina_updates,
+        &mut seen,
+        "Hank's membership going",
+        present(hank_identity.clone(), false),
+    )
+    .await;
+    until(
+        &mut gina_updates,
+        &mut seen,
+        "Hank joining again",
+        present(hank_identity.clone(), true),
+    )
+    .await;
+
+    // Hank leaves the room: his call ends with that reason.
+    hank_room.leave().await.unwrap();
+    let mut hank_seen = Vec::new();
+    let reason = until(
+        &mut hank_updates,
+        &mut hank_seen,
+        "Hank's call ending",
+        |seen| {
+            seen.iter().find_map(|update| match update {
+                CallUpdate::Ended(reason) => Some(reason.clone()),
+                _ => None,
+            })
+        },
+    )
+    .await;
+    assert_eq!(reason, "You are no longer in this room.");
+
+    hank_call.leave().await;
+    gina_call.leave().await;
+    pair.stop.cancel();
 }

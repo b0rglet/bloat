@@ -7,6 +7,7 @@ import 'event_navigation_backend.dart';
 import 'maintenance_backend.dart';
 import 'media_backend.dart';
 import 'models.dart';
+import 'call_backend.dart';
 import 'room_directory_backend.dart';
 import 'room_management_backend.dart';
 import 'thread_backend.dart';
@@ -465,3 +466,26 @@ SendStatus? _sendStatus(matrix.MessageStatus? value) => switch (value) {
   matrix.MessageStatus.failed => SendStatus.failed,
   null => null,
 };
+
+CallSnapshot toCallSnapshot(matrix.CallState state) => CallSnapshot(
+  connection: switch (state.phase) {
+    matrix.CallPhase.connecting => CallConnection.connecting,
+    matrix.CallPhase.connected => CallConnection.connected,
+    matrix.CallPhase.reconnecting => CallConnection.reconnecting,
+    matrix.CallPhase.ended => CallConnection.ended,
+  },
+  microphone: state.microphone,
+  speaking: state.speaking,
+  participants: List.unmodifiable(
+    state.members.map(
+      (member) => CallParticipantView(
+        userId: member.userId,
+        deviceId: member.deviceId,
+        connected: member.connected,
+        speaking: member.speaking,
+        microphone: member.microphone,
+      ),
+    ),
+  ),
+  endedReason: state.endedReason,
+);

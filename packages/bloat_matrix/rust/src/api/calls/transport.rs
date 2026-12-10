@@ -21,7 +21,15 @@ use url::Url;
 use crate::api::types::{CoreError, CoreErrorKind};
 
 /// The LiveKit authorization service the homeserver advertises.
-pub(crate) async fn livekit_service(client: &Client) -> Result<Url, CoreError> {
+pub(crate) struct LiveKitService {
+    /// Exactly as advertised: memberships name it, and other clients compare
+    /// it with their own as a string.
+    pub(crate) advertised: String,
+    pub(crate) url: Url,
+}
+
+/// The LiveKit authorization service the homeserver advertises.
+pub(crate) async fn livekit_service(client: &Client) -> Result<LiveKitService, CoreError> {
     let transports = client
         .discover_rtc_transports()
         .await
@@ -46,7 +54,10 @@ pub(crate) async fn livekit_service(client: &Client) -> Result<Url, CoreError> {
                 false,
             )
         })?;
-    service_url(&url)
+    Ok(LiveKitService {
+        url: service_url(&url)?,
+        advertised: url,
+    })
 }
 
 /// A service URL Bloat may send an OpenID token to: HTTPS, or HTTP on this
@@ -83,6 +94,9 @@ impl std::fmt::Debug for SfuGrant {
             .finish_non_exhaustive()
     }
 }
+
+/// The largest grant reply read.
+const MAX_GRANT_BYTES: usize = 64 * 1024;
 
 fn http() -> Result<reqwest::Client, CoreError> {
     reqwest::Client::builder()
@@ -189,7 +203,15 @@ pub(crate) async fn request_grant(
             true,
         )
     };
-    let bytes = response.bytes().await.map_err(|_| unreadable())?;
+    // A grant is a URL and a token: a few kilobytes at most.
+    let mut response = response;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| unreadable())? {
+        if bytes.len() + chunk.len() > MAX_GRANT_BYTES {
+            return Err(unreadable());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
     let grant: SfuGrant = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
     let sfu = Url::parse(&grant.url).map_err(|_| {
         CoreError::new(

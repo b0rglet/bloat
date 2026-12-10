@@ -34,8 +34,8 @@ url = "2"
 zeroize = "1"
 
 # Calls: LiveKit's Rust SDK over WebRTC built from source (see
-# docs/calls-plan.md). Only Apple targets have a WebRTC build so far; other
-# platforms report calls as unavailable.
+# docs/calls-plan.md). Only Apple targets have a WebRTC build so far, and
+# only macOS joins calls; other platforms report calls as unavailable.
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 livekit = { version = "=0.13.0", default-features = false, features = ["native", "__rustls-tls"] }
 # Feature-only: LiveKit's transports trust the system's root certificates,
@@ -45,6 +45,11 @@ livekit-reqwest = { package = "reqwest", version = "0.12", default-features = fa
 livekit-tungstenite = { package = "tokio-tungstenite", version = "0.29", default-features = false, features = ["rustls-tls-native-roots"] }
 # LiveKit's HTTP client takes rustls's process-wide provider (see calls/media.rs).
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+
+# Calls ask AVFoundation whether the app may use the microphone (see
+# calls/session.rs); already in the graph through LiveKit at this version.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 
 # Android's TLS verifier needs the JVM; see src/android.rs. Both are already
 # in the graph through reqwest at these versions.

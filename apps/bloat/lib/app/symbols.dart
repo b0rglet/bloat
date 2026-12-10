@@ -17,6 +17,10 @@ enum BloatSymbol {
   more,
   close,
   sidebar,
+  call,
+  leaveCall,
+  microphone,
+  microphoneOff,
 }
 
 class BloatSymbolIcon extends StatelessWidget {
@@ -43,6 +47,10 @@ class BloatSymbolIcon extends StatelessWidget {
       BloatSymbol.more => CupertinoIcons.ellipsis,
       BloatSymbol.close => CupertinoIcons.xmark,
       BloatSymbol.sidebar => CupertinoIcons.sidebar_left,
+      BloatSymbol.call => CupertinoIcons.phone,
+      BloatSymbol.leaveCall => CupertinoIcons.phone_down_fill,
+      BloatSymbol.microphone => CupertinoIcons.mic_fill,
+      BloatSymbol.microphoneOff => CupertinoIcons.mic_slash_fill,
     },
     size: size,
     color: color,

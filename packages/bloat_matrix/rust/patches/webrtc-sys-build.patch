@@ -16,14 +16,14 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +`LK_CUSTOM_WEBRTC` names a directory. Bloat never uses a prebuilt native
 +library, so this copy has no download path:
 +
-+- `webrtc_dir()` returns the directory named by `LK_CUSTOM_WEBRTC_<TARGET>`
-+  (the Rust target, upper case with `_` for `-`, for example
-+  `LK_CUSTOM_WEBRTC_AARCH64_APPLE_DARWIN`), else `LK_CUSTOM_WEBRTC`, else the
-+  target's line in `webrtc-libraries.toml` at the root of the workspace that
-+  vendors this crate (`../../` from its manifest, the same place in a local
-+  checkout and in dnix's copy of the workspace). It fails the build when none
-+  is given or the directory is missing. The variables and the record trigger a
-+  rebuild when they change.
++- `webrtc_dir()` returns the target's line in `webrtc-libraries.toml` at the
++  root of the workspace that vendors this crate (`../../` from its manifest,
++  the same place in a local checkout and in dnix's copy of the workspace).
++  Only a Nix store path is accepted: the build adds each library as a
++  content-addressed path, so the recorded path names its bytes. Upstream's
++  `LK_CUSTOM_WEBRTC` override is removed, so nothing else can stand in. The
++  build fails when the target has no record or the path is missing, and the
++  record triggers a rebuild when it changes.
 +- `download_webrtc()` only succeeds when that directory exists, and otherwise
 +  fails with an error saying prebuilt downloads are disabled. The prebuilt
 +  directory and download URL helpers are removed.
@@ -105,7 +105,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  
      match target_os.as_str() {
          "windows" => "win",
-@@ -76,43 +75,64 @@
+@@ -76,43 +75,50 @@
      var.is_ok() && var.unwrap() == "true"
  }
  
@@ -115,15 +115,10 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 -        return Some(path::PathBuf::from(path));
 -    }
 -    None
+-}
 +// Modified by Bloat: WebRTC is always built from source, per target, and
-+// handed to this crate by path. There is no prebuilt download.
-+
-+/// The variable naming this target's source-built WebRTC, for example
-+/// `LK_CUSTOM_WEBRTC_AARCH64_APPLE_DARWIN`.
-+fn target_variable() -> String {
-+    let target = env::var("TARGET").unwrap();
-+    format!("LK_CUSTOM_WEBRTC_{}", target.replace('-', "_").to_uppercase())
- }
++// recorded by its content-addressed Nix store path. There is no prebuilt
++// download and no other way to name a library.
  
 -/// Location of the downloaded webrtc binaries
 -/// The reason why we don't use OUT_DIR is because we sometimes need to share the same binaries
@@ -137,9 +132,10 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 -        WEBRTC_TAG,
 -        webrtc_triple()
 -    ))
-+/// Bloat's record of source-built libraries: `<target> = "<directory>"`
++/// Bloat's record of source-built libraries: `<target> = "<store path>"`
 +/// lines in `webrtc-libraries.toml` at the root of the workspace that vendors
-+/// this crate (at `vendor/webrtc-sys-build`).
++/// this crate (at `vendor/webrtc-sys-build`). A store path names its bytes,
++/// so only a path in the Nix store is accepted.
 +fn recorded_dir(target: &str) -> Option<path::PathBuf> {
 +    let record =
 +        path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../webrtc-libraries.toml");
@@ -148,7 +144,9 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +    text.lines().find_map(|line| {
 +        let (key, value) = line.split_once('=')?;
 +        let value = value.trim().strip_prefix('"')?.strip_suffix('"')?;
-+        (key.trim() == target && !value.is_empty()).then(|| path::PathBuf::from(value))
++        let name = value.strip_prefix("/nix/store/")?;
++        (key.trim() == target && !name.is_empty() && !name.contains('/') && !name.starts_with('.'))
++            .then(|| path::PathBuf::from(value))
 +    })
  }
  
@@ -158,19 +156,9 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 -        WEBRTC_TAG,
 -        format!("webrtc-{}", webrtc_triple())
 -    )
-+/// The location of the source-built WebRTC for this target: the per-target
-+/// variable, else `LK_CUSTOM_WEBRTC`, else the workspace's record.
++/// The location of the source-built WebRTC for this target: the workspace's
++/// record.
 +pub fn custom_dir() -> Option<path::PathBuf> {
-+    let variable = target_variable();
-+    println!("cargo:rerun-if-env-changed={variable}");
-+    println!("cargo:rerun-if-env-changed=LK_CUSTOM_WEBRTC");
-+    for name in [variable.as_str(), "LK_CUSTOM_WEBRTC"] {
-+        if let Ok(path) = env::var(name) {
-+            if !path.is_empty() {
-+                return Some(path::PathBuf::from(path));
-+            }
-+        }
-+    }
 +    recorded_dir(&env::var("TARGET").unwrap())
  }
  
@@ -189,9 +177,8 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +            path.display()
 +        ),
 +        None => panic!(
-+            "No source-built WebRTC for {target}: record it in webrtc-libraries.toml or set {}. \
-+             Prebuilt downloads are disabled.",
-+            target_variable()
++            "No source-built WebRTC for {target}: build and record it with \
++             `dart tool/webrtc_apple.dart --update {target}`. Prebuilt downloads are disabled."
 +        ),
      }
 -
@@ -199,7 +186,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  }
  
  pub fn webrtc_defines() -> Vec<(String, Option<String>)> {
-@@ -152,7 +172,7 @@
+@@ -152,7 +158,7 @@
  }
  
  pub fn configure_jni_symbols() -> Result<()> {
@@ -208,7 +195,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  
      let toolchain = android_ndk_toolchain().context("Failed to locate Android NDK toolchain")?;
      let toolchain_bin = toolchain.join("bin");
-@@ -196,102 +216,13 @@
+@@ -196,102 +202,13 @@
      Ok(())
  }
  

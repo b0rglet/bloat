@@ -1,4 +1,7 @@
-use crate::api::types::*;
+use crate::api::{
+    calls::{CallMemberState, CallPhase, CallState},
+    types::*,
+};
 pub trait Wire {
     fn write(&self, out: &mut Vec<u8>);
 }
@@ -53,6 +56,28 @@ record!(
     can_initialize
 );
 record!(CoreError, kind, message, retryable);
+impl Wire for CallPhase {
+    fn write(&self, out: &mut Vec<u8>) {
+        (*self as u32).write(out);
+    }
+}
+record!(
+    CallMemberState,
+    user_id,
+    device_id,
+    bloat,
+    connected,
+    speaking,
+    microphone
+);
+record!(
+    CallState,
+    phase,
+    microphone,
+    speaking,
+    members,
+    ended_reason
+);
 record!(
     IncomingNotification,
     room_id,

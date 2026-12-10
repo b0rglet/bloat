@@ -3,12 +3,18 @@
 #![allow(dead_code)]
 #[path = "../../rust/src/api/types.rs"]
 pub mod types;
+#[path = "../../rust/src/api/calls/state.rs"]
+pub mod call_state;
 mod api {
     pub use crate::types;
+    pub mod calls {
+        pub use crate::call_state::*;
+    }
 }
 #[path = "../../rust/src/wire.rs"]
 mod wire;
 use std::io::{self, Write};
+use call_state::*;
 use types::*;
 use wire::Wire;
 
@@ -659,6 +665,39 @@ fn main() -> io::Result<()> {
             timestamp_ms: 9_000_000_002,
         },
     ]
+    .write(&mut bytes);
+    CallState {
+        phase: CallPhase::Reconnecting,
+        microphone: false,
+        speaking: true,
+        members: vec![
+            CallMemberState {
+                user_id: "@b:test".into(),
+                device_id: "BDEVICE".into(),
+                bloat: true,
+                connected: true,
+                speaking: false,
+                microphone: true,
+            },
+            CallMemberState {
+                user_id: "@c:test".into(),
+                device_id: "CDEVICE".into(),
+                bloat: false,
+                connected: false,
+                speaking: true,
+                microphone: false,
+            },
+        ],
+        ended_reason: None,
+    }
+    .write(&mut bytes);
+    CallState {
+        phase: CallPhase::Ended,
+        microphone: true,
+        speaking: false,
+        members: Vec::new(),
+        ended_reason: Some("The call ended.".into()),
+    }
     .write(&mut bytes);
     io::stdout().lock().write_all(&bytes)
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:bloat_matrix/src/client.dart';
 import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/src/models.dart';
 import 'package:bloat_matrix/src/room_feature_wire.dart';
@@ -955,6 +956,37 @@ void main() {
         ['Frist', null, 9000000001],
         ['First', '<b>First</b>', 9000000002],
       ],
+    );
+    final call = readCallState(reader);
+    expect(
+      [
+        call.phase,
+        call.microphone,
+        call.speaking,
+        for (final member in call.members)
+          [
+            member.userId,
+            member.deviceId,
+            member.bloat,
+            member.connected,
+            member.speaking,
+            member.microphone,
+          ],
+        call.endedReason,
+      ],
+      [
+        CallPhase.reconnecting,
+        false,
+        true,
+        ['@b:test', 'BDEVICE', true, true, false, true],
+        ['@c:test', 'CDEVICE', false, false, true, false],
+        null,
+      ],
+    );
+    final ended = readCallState(reader);
+    expect(
+      [ended.phase, ended.microphone, ended.members, ended.endedReason],
+      [CallPhase.ended, true, isEmpty, 'The call ended.'],
     );
     reader.finish();
   });

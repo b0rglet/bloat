@@ -8,9 +8,10 @@
 # Each target becomes /nix/store/<hash>-livekit-webrtc-<target> holding
 # lib/libwebrtc.a, include/, webrtc.ninja, desktop_capture.ninja, args.gn and
 # LICENSE.md, the layout webrtc-sys reads. The path depends only on the bytes,
-# so dnix.json names the expected path per target (LK_CUSTOM_WEBRTC_<TARGET>)
-# and a different build can never stand in for it. tool/webrtc_apple.dart
-# compares, records and roots the results.
+# so rust/webrtc-libraries.toml names the expected path per target and a
+# different build can never stand in for it. Nothing in the result names the
+# work directory, so a clean rebuild anywhere gives the same path.
+# tool/webrtc_apple.dart compares, records and roots the results.
 set -euo pipefail
 
 # Like dnix's apple-rust.sh: nothing from the caller's shell reaches the build
@@ -193,9 +194,29 @@ for target in "$@"; do
     && libtool -static -D -no_warning_for_no_symbols -o "$result/lib/libwebrtc.a" -filelist objects)
 
   python3 "$src/tools_webrtc/libs/generate_licenses.py" --target :webrtc "$out" "$out" >&2
-  cp "$out/LICENSE.md" "$out/args.gn" "$out/obj/webrtc.ninja" "$result/"
+  cp "$out/LICENSE.md" "$out/obj/webrtc.ninja" "$result/"
   cp "$out/obj/modules/desktop_capture/desktop_capture.ninja" "$result/" 2>/dev/null \
     || : > "$result/desktop_capture.ninja"
+  # These record how the library was built; webrtc-sys reads only their
+  # defines. The toolchain and SDK lie outside the work directory, which
+  # differs between builds, so they are named, not given: GN writes the SDK
+  # relative to the build directory, so even its path depends on the work
+  # directory's depth.
+  sed "s|$toolchain|@toolchain@|g" "$out/args.gn" > "$result/args.gn"
+  for file in webrtc.ninja desktop_capture.ninja; do
+    sed -E 's/-isysroot [^ ]+/-isysroot @sdk@/g' "$result/$file" > "$result/$file.tmp"
+    mv "$result/$file.tmp" "$result/$file"
+  done
+  # Paths in them are relative to $src/out/$target, so three steps up leave
+  # the source tree, however deep the work directory is. The one exception
+  # is the toolchain's runtime library, always four steps up at
+  # $work/toolchain, so the same wherever the work directory is.
+  if cat "$result/args.gn" "$result/webrtc.ninja" "$result/desktop_capture.ninja" \
+    | sed -E 's#(\.\./){4}toolchain/#@toolchain@/#g' \
+    | grep -qE "$work|(\.\./){3}"; then
+    echo "webrtc: the result names a path outside its source tree" >&2
+    exit 1
+  fi
   # webrtc-sys includes the source headers; generated ones are not used.
   (cd "$src" && find . -path ./out -prune -o \( -name '*.h' -o -name '*.inc' \) -print \
     | LC_ALL=C sort | cpio -pdm --quiet "$result/include")

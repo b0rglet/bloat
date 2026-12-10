@@ -12,6 +12,7 @@ part 'account_profile.dart';
 part 'client_room_features.dart';
 part 'history.dart';
 part 'archive.dart';
+part 'calls.dart';
 part 'media_transfer.dart';
 
 class MatrixSdk {
@@ -27,6 +28,7 @@ class ChatSession extends NativeHandle {
   ChatSession._(super.id);
 
   final _deviceRemovals = <WeakReference<DeviceRemovalAttempt>>{};
+  final _calls = <WeakReference<MatrixCall>>{};
 
   @override
   void dispose() {
@@ -34,8 +36,39 @@ class ChatSession extends NativeHandle {
       reference.target?.dispose();
     }
     _deviceRemovals.clear();
+    for (final reference in _calls.toList()) {
+      reference.target?.dispose();
+    }
+    _calls.clear();
     super.dispose();
   }
+
+  /// Joins [roomId]'s call with the microphone on and the camera off. The
+  /// call is returned at once, connecting; a join that fails ends it with
+  /// the reason, and leaving it cancels a join still under way. Platforms
+  /// without native calls fail with a reason.
+  Future<MatrixCall> joinCall(String roomId) async {
+    final call = await _call(
+      230,
+      WireWriter()..string(roomId),
+      (r) => MatrixCall._(r.u64(), this),
+    );
+    // As with device removals: a call claimed just before disposal must not
+    // outlive its closed session.
+    if (isReleased(this)) {
+      call.dispose();
+      throw released;
+    }
+    _calls.removeWhere((reference) => reference.target == null);
+    final reference = WeakReference(call);
+    call._registration = reference;
+    _calls.add(reference);
+    return call;
+  }
+
+  /// The users in [roomId]'s call, oldest membership first, as it changes.
+  Stream<List<String>> watchRoomCall(String roomId) =>
+      _watch(234, WireWriter()..string(roomId), (r) => r.list(r.string));
 
   static Future<ChatSession> login({
     required String homeserver,

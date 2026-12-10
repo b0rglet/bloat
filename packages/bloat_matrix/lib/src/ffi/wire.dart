@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 45;
+const nativeAbiVersion = 46;
 
 void validateNativeAbi({
   required int libraryVersion,

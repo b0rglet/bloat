@@ -31,6 +31,8 @@ import 'poll_backend.dart';
 import 'picker_recents.dart';
 import 'sticker_backend.dart';
 import 'time_command.dart';
+import 'call_backend.dart';
+import 'call_coordinator.dart';
 
 class ChatController {
   ChatController(this.backend, {ConversationCache? cache})
@@ -100,6 +102,12 @@ class ChatController {
 
   final ChatBackend backend;
   RoomAvatarCache? get roomAvatars => _account.roomAvatars;
+
+  /// The account's calls, shared with its thread views. Null where the
+  /// backend has no calls.
+  late final CallCoordinator? calls =
+      _parent?.calls ??
+      (backend is CallBackend ? CallCoordinator(backend as CallBackend) : null);
   late final ThreadNamesController threadNames =
       _parent?.threadNames ?? ThreadNamesController(backend);
 
@@ -3093,6 +3101,8 @@ class ChatController {
       conversationCache.forgetAccount(_cacheOwner);
       _account.invalidate();
       selection.removeListener(_refreshInspectorBusy);
+      // Leaves in the background, before the session closes.
+      calls?.dispose();
     }
     // Capture the owners before disposing presentation state. Retried actions
     // must never read a disposed notifier or reopen a detached thread pane.

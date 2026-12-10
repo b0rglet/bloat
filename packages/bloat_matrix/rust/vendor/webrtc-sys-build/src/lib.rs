@@ -76,18 +76,13 @@ pub fn use_debug() -> bool {
 }
 
 // Modified by Bloat: WebRTC is always built from source, per target, and
-// handed to this crate by path. There is no prebuilt download.
+// recorded by its content-addressed Nix store path. There is no prebuilt
+// download and no other way to name a library.
 
-/// The variable naming this target's source-built WebRTC, for example
-/// `LK_CUSTOM_WEBRTC_AARCH64_APPLE_DARWIN`.
-fn target_variable() -> String {
-    let target = env::var("TARGET").unwrap();
-    format!("LK_CUSTOM_WEBRTC_{}", target.replace('-', "_").to_uppercase())
-}
-
-/// Bloat's record of source-built libraries: `<target> = "<directory>"`
+/// Bloat's record of source-built libraries: `<target> = "<store path>"`
 /// lines in `webrtc-libraries.toml` at the root of the workspace that vendors
-/// this crate (at `vendor/webrtc-sys-build`).
+/// this crate (at `vendor/webrtc-sys-build`). A store path names its bytes,
+/// so only a path in the Nix store is accepted.
 fn recorded_dir(target: &str) -> Option<path::PathBuf> {
     let record =
         path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../webrtc-libraries.toml");
@@ -96,23 +91,15 @@ fn recorded_dir(target: &str) -> Option<path::PathBuf> {
     text.lines().find_map(|line| {
         let (key, value) = line.split_once('=')?;
         let value = value.trim().strip_prefix('"')?.strip_suffix('"')?;
-        (key.trim() == target && !value.is_empty()).then(|| path::PathBuf::from(value))
+        let name = value.strip_prefix("/nix/store/")?;
+        (key.trim() == target && !name.is_empty() && !name.contains('/') && !name.starts_with('.'))
+            .then(|| path::PathBuf::from(value))
     })
 }
 
-/// The location of the source-built WebRTC for this target: the per-target
-/// variable, else `LK_CUSTOM_WEBRTC`, else the workspace's record.
+/// The location of the source-built WebRTC for this target: the workspace's
+/// record.
 pub fn custom_dir() -> Option<path::PathBuf> {
-    let variable = target_variable();
-    println!("cargo:rerun-if-env-changed={variable}");
-    println!("cargo:rerun-if-env-changed=LK_CUSTOM_WEBRTC");
-    for name in [variable.as_str(), "LK_CUSTOM_WEBRTC"] {
-        if let Ok(path) = env::var(name) {
-            if !path.is_empty() {
-                return Some(path::PathBuf::from(path));
-            }
-        }
-    }
     recorded_dir(&env::var("TARGET").unwrap())
 }
 
@@ -128,9 +115,8 @@ pub fn webrtc_dir() -> path::PathBuf {
             path.display()
         ),
         None => panic!(
-            "No source-built WebRTC for {target}: record it in webrtc-libraries.toml or set {}. \
-             Prebuilt downloads are disabled.",
-            target_variable()
+            "No source-built WebRTC for {target}: build and record it with \
+             `dart tool/webrtc_apple.dart --update {target}`. Prebuilt downloads are disabled."
         ),
     }
 }

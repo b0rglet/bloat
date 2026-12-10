@@ -1,4 +1,5 @@
 import '../../core/member_directory.dart';
+import '../calls/call_bar.dart';
 import 'member_avatars.dart';
 
 import 'package:glass/glass.dart';
@@ -1180,6 +1181,14 @@ class _ConversationViewState extends State<ConversationView> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (!state.isThread &&
+                            !room.isSpace &&
+                            room.encrypted &&
+                            widget.controller.calls?.canJoin == true)
+                          CallButton(
+                            calls: widget.controller.calls!,
+                            roomId: room.id,
+                          ),
+                        if (!state.isThread &&
                             widget.controller.backend is ReadStateBackend)
                           BloatMenuButton<String>(
                             tooltip: 'Read status',
@@ -1263,6 +1272,18 @@ class _ConversationViewState extends State<ConversationView> {
                 : CupertinoColors.transparent,
             child: Column(
               children: [
+                if (!state.isThread &&
+                    !room.isSpace &&
+                    widget.controller.calls != null)
+                  CallBar(
+                    calls: widget.controller.calls!,
+                    roomId: room.id,
+                    joinable: room.encrypted,
+                    directory: switch (widget.controller.accountBackend) {
+                      final MemberDirectoryBackend source => source.members,
+                      _ => null,
+                    },
+                  ),
                 ValueListenableBuilder<ConnectionStatus>(
                   valueListenable: widget.controller.connection,
                   builder: (context, status, _) =>

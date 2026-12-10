@@ -18,6 +18,7 @@ import '../platform/desktop_services.dart';
 import '../platform/workspace_store.dart';
 import 'account_backend.dart';
 import 'account_lifecycle.dart';
+import 'call_backend.dart';
 import 'chat_backend.dart';
 import 'thread_backend.dart';
 import 'warm_rooms_backend.dart';
@@ -86,7 +87,8 @@ class NativeBackend
         MaintenanceBackend,
         SearchIndexStatusBackend,
         PagedCachedSearchBackend,
-        ThreadCachedSearchBackend {
+        ThreadCachedSearchBackend,
+        CallBackend {
   NativeBackend._(
     this._session,
     this._account,
@@ -135,6 +137,20 @@ class NativeBackend
   );
 
   int? _warmRooms;
+
+  /// Native calls exist on macOS so far; iOS follows once it has been tested
+  /// in the simulator. Timeline views share their account's call instead of
+  /// joining.
+  @override
+  bool get canJoinCalls => !_timelineOnly && Platform.isMacOS;
+
+  @override
+  Stream<List<String>> watchRoomCall(String roomId) =>
+      mapCoreErrors(_session.watchRoomCall(roomId));
+
+  @override
+  Future<JoinedCall> joinCall(String roomId) =>
+      coreCall(() async => _NativeJoinedCall(await _session.joinCall(roomId)));
 
   @override
   Future<void> setWarmRooms(int rooms) async {
@@ -1108,6 +1124,25 @@ class NativeBackend
       _session.dispose();
     }
   }
+}
+
+class _NativeJoinedCall implements JoinedCall {
+  _NativeJoinedCall(this._call);
+  final matrix.MatrixCall _call;
+
+  @override
+  Stream<CallSnapshot> get updates =>
+      mapCoreErrors(_call.watch().map(toCallSnapshot));
+
+  @override
+  Future<void> setMicrophone(bool on) =>
+      coreCall(() => _call.setMicrophone(on));
+
+  @override
+  Future<void> leave() => coreCall(_call.leave);
+
+  @override
+  void dispose() => _call.dispose();
 }
 
 class _NativeDeviceRemovalAttempt implements DeviceRemovalAttempt {

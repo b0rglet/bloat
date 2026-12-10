@@ -2,8 +2,8 @@
 # store paths, so each names exact bytes. Read by the vendored
 # webrtc-sys-build; written by `dart tool/webrtc_apple.dart --update`.
 # A missing path fails the build; `dart tool/webrtc_apple.dart` builds it.
-aarch64-apple-darwin = "/nix/store/mkh7q9g8g92jhkiaryzfp2zfidjbcp2v-livekit-webrtc-aarch64-apple-darwin"
-x86_64-apple-darwin = "/nix/store/dd1iizbmlk2x6x04q7fzbi0kaymvdnmy-livekit-webrtc-x86_64-apple-darwin"
-aarch64-apple-ios = "/nix/store/kbmm9l425vsq4b644jzlhd66w5361vvw-livekit-webrtc-aarch64-apple-ios"
-aarch64-apple-ios-sim = "/nix/store/1kx5gyzlhk5py9l2n1hyf3ybnhm1i2ry-livekit-webrtc-aarch64-apple-ios-sim"
-x86_64-apple-ios = "/nix/store/22j273ffbq1znzizxb18nd5a5lbh099v-livekit-webrtc-x86_64-apple-ios"
+aarch64-apple-darwin = "/nix/store/8frl118ngh2m4nvsm3jh3g17ymi4ywg6-livekit-webrtc-aarch64-apple-darwin"
+x86_64-apple-darwin = "/nix/store/vf6gbc7v3cm0wmax5jqnwwrwjv4liwgq-livekit-webrtc-x86_64-apple-darwin"
+aarch64-apple-ios = "/nix/store/a0g7w88wp953nnzk81jb6mxgf5a0scdq-livekit-webrtc-aarch64-apple-ios"
+aarch64-apple-ios-sim = "/nix/store/arqpkllfcd92cdpsfbdk13qjy387489c-livekit-webrtc-aarch64-apple-ios-sim"
+x86_64-apple-ios = "/nix/store/w1xkdmbhfwi6kp191l68azwksy11m4hp-livekit-webrtc-x86_64-apple-ios"

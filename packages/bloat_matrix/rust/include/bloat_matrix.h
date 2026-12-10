@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v45; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v46; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Replies end with optional image attachment metadata. 216 takes room, target event,
  * and image revision and returns optional thumbnail bytes.
  * Room summaries end with an optional activity timestamp (u64 ms), optional room avatar key,
@@ -34,6 +34,10 @@ extern "C" {
  * sticker preview offered by that catalog (room, media URI) -> optional bytes; 221 sends a
  * sticker (room, pack ID, key, expected media URI, optional thread root).
  * 211 returns local context (room, event, optional thread) -> list of cached results.
+ * 230 joins a room's call (room) -> call handle at once, connecting (macOS only; fails
+ * elsewhere); a failed join ends the call with a reason. On the call
+ * handle: 231 streams call state until it ends, 232 sets the microphone (bool), 233 leaves.
+ * 234 streams the user IDs in a room's call (room).
  * 45 pages latest edits (room, optional thread root, optional cursor).
  * Room policies end with the room IDs a restricted join rule allows.
  * Operation 207: session with empty input -> streaming u32 search index state.

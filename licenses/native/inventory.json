@@ -14,7 +14,7 @@
     "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "b74abfad00ae332039fb5b4197e8396f6f488cfa8ab891b9ade96bf3501f2f10",
+  "cargo_lock_sha256": "a9858bd6a2e77fa99ed65e86e02f9fa53eff89cbd50519fbe0dc4d3a108d5f1e",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
@@ -44,7 +44,7 @@
     "licenses/source-assets/manifest.json": "8d4075f8b03906cda6dd2cf269f39d70519a354d9a9413fd60709cb798a690e1",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
     "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-    "packages/bloat_matrix/rust/Cargo.toml": "d766537f2a11cbce785c0c0d9bd070d70c19e4920b4c896ca1da22d2093c9f90",
+    "packages/bloat_matrix/rust/Cargo.toml": "a6ad3f9d4edb0df9609e513c62a58b4f455c6e11912aa36a066dd17b2b07f36a",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -15166,7 +15166,7 @@
         "path": "packages/bloat_matrix/rust/vendor/webrtc-sys-build",
         "upstream_archive_sha256": "9f7b1ca1aca42ba883ca4f6afadf6ce77f9692b25ac72510e5ead654ef2a0ebb",
         "upstream_url": "https://static.crates.io/crates/webrtc-sys-build/webrtc-sys-build-0.3.22.crate",
-        "source_tree_sha256": "a6f09ab6464903b4d49cb210b2cfc30980e7dc84f4c580ec046309ad0c4f3149"
+        "source_tree_sha256": "2bb968d08f59a47cda39c7b7690271945817ae218582368152815db120e87ded"
       },
       "notices": [
         {

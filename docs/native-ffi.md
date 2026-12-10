@@ -94,6 +94,14 @@ fixed place in the DLL. Otherwise it can move between compilations and change
 the hash; Windows ARM64 failed its rebuild this way until it had the same
 ordering as x64 (F205).
 
+On Apple targets the crate's build script links with small Objective-C stubs
+(`-objc_stubs_small`). WebRTC's Objective-C code calls through selector stubs
+while the core's objc2 calls `objc_msgSend` directly; with the default fast
+stubs the linker gave `objc_msgSend` two GOT entries and chose differently
+from link to link which one the selector stubs load, so two of six
+aarch64-apple-darwin builds did not reproduce the lock. Small stubs branch to
+the one `objc_msgSend` stub instead.
+
 Source builds require Nix on Linux or an Apple Silicon Mac, or Nix in WSL2 on
 a Windows development host. Apple targets also require the exact configured
 Xcode locally. Linux x86_64 and ARM64 map to separate GNU targets and `.so`
@@ -162,9 +170,10 @@ Calls use LiveKit's Rust SDK over LiveKit's WebRTC fork, which Bloat builds
 from source; see the [calls plan](calls-plan.md). `webrtc-sys` would download
 a prebuilt WebRTC, so the vendored `webrtc-sys-build`
 ([`BLOAT-PATCH.md`](../packages/bloat_matrix/rust/vendor/webrtc-sys-build/BLOAT-PATCH.md))
-has no download path: each target reads its library from
-`LK_CUSTOM_WEBRTC_<TARGET>` when set, otherwise from the recorded path below,
-and fails without one. Only Apple targets depend on LiveKit so far.
+has no download path: each target reads its library from the Nix store path
+recorded below, and fails without one. Upstream's `LK_CUSTOM_WEBRTC` override
+is removed, so nothing else can stand in. Only Apple targets depend on LiveKit
+so far.
 
 - [`webrtc/sources.json`](../packages/bloat_matrix/webrtc/sources.json) pins
   every git dependency of `webrtc-sdk/webrtc` at `a6e4448` (the revision
@@ -477,6 +486,22 @@ sends `set_presence=offline`; the change is also sent at once as the account's
 presence, best effort. Operations 172 (reaction details) and 216 (reply image
 thumbnails) are also accepted on timeline views, as thread panes read them
 there.
+
+ABI 46 adds room calls (MatrixRTC with LiveKit; see the
+[calls plan](calls-plan.md)). Operation 230 takes a room ID, joins that room's
+call with the microphone on and the camera off, and returns a call handle at
+once, while the call connects. Only macOS has native calls so far; elsewhere
+it fails with a reason. A join that fails later (the app may not use the
+microphone, another call holds it, the room is not encrypted) ends the call
+with that reason, and leaving or releasing the handle while it connects stops
+the join without leaving a membership behind. On a call handle, operation 231 streams
+`CallState` (phase, own microphone and speaking, the other devices with their
+connection, speaking and microphone, and an optional reason the call ended)
+until the phase is ended; 232 takes a boolean that turns the microphone on or
+off, where off stops capture as well as sending; 233 leaves and replies once
+the membership has ended. Releasing the handle, or the session, leaves in the
+background. Operation 234 streams the user IDs in a room's call, oldest
+membership first. Timeline views accept neither 230 nor 234.
 
 ABI 40 adds operation 223, which takes a room, a read-through event and at
 most 100 event IDs, and returns those that the room's event cache places at

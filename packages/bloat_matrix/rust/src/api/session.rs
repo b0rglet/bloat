@@ -92,6 +92,8 @@ pub struct ChatSession {
     pub(super) room_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     pub(super) search_requests: std::sync::Mutex<HashMap<u32, Arc<tokio::sync::Semaphore>>>,
     pub(super) next_search_id: AtomicU32,
+    /// Joined calls, left before signing out or closing.
+    pub(super) calls: Arc<super::calls::CallRegistry>,
     /// Makes shutdown report the store-close failure that only a Windows
     /// SQLite handle released late can cause, on every test host.
     #[cfg(test)]
@@ -785,6 +787,9 @@ impl ChatSession {
     }
 
     pub async fn logout(&self) -> Result<(), CoreError> {
+        // While the token still works, so others stop seeing this device in
+        // a call.
+        self.calls.leave_all().await;
         if let Err(error) = self.client.logout().await
             && !session_token_is_invalid(&error)
         {
@@ -917,6 +922,7 @@ impl ChatSession {
 
     pub async fn try_shutdown(&self) -> Result<(), CoreError> {
         if !self.view_only {
+            self.calls.leave_all().await;
             let mut guard = self.shutdown_refresh.lock().await;
             let barrier = match guard.take() {
                 Some(guard) => guard,
@@ -1003,6 +1009,7 @@ impl ChatSession {
             room_locks: Arc::new(Mutex::new(HashMap::new())),
             search_requests: std::sync::Mutex::new(HashMap::new()),
             next_search_id: AtomicU32::new(1),
+            calls: Default::default(),
             #[cfg(test)]
             fail_store_close: AtomicBool::new(false),
         })
@@ -1050,6 +1057,7 @@ impl ChatSession {
             room_locks: self.room_locks.clone(),
             search_requests: std::sync::Mutex::new(HashMap::new()),
             next_search_id: AtomicU32::new(1),
+            calls: self.calls.clone(),
             #[cfg(test)]
             fail_store_close: AtomicBool::new(false),
         })

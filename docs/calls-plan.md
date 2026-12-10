@@ -34,7 +34,7 @@ timeline with an explanation.
 
 | Piece | Format Bloat sends | Also read |
 | --- | --- | --- |
-| Membership | `org.matrix.msc3401.call.member` state event per device, with an MSC4140 delayed "leave" that Bloat keeps restarting, so a crashed client drops out | MSC4143 `org.matrix.msc4143.rtc.member` sticky events (MSC4354) |
+| Membership | `org.matrix.msc3401.call.member` state event per device, with an MSC4140 delayed "leave" that Bloat keeps restarting, so a crashed client drops out | — (MSC4143 `org.matrix.msc4143.rtc.member` sticky events, MSC4354, are not read yet) |
 | Transport | `livekit` focus from the homeserver's RTC transports (`Client::discover_rtc_transports`, well-known `org.matrix.msc4143.rtc_foci` or MSC4515) | — |
 | Media token | Matrix OpenID token exchanged at the MatrixRTC authorization service (lk-jwt-service) for a LiveKit JWT | — |
 | Media keys | Per-participant keys over Olm-encrypted to-device messages, as `ToDeviceKeyTransport` in `matrix-js-sdk` does; rotated when someone leaves | — |
@@ -48,9 +48,11 @@ and tested against it, not from memory:
 
 - **Membership content** follows `makeMyMembership`: `application` `m.call`,
   empty `call_id`, `scope` `m.room`, `device_id`, `membershipID`, `expires`
-  (4 hours, refreshed), `m.call.intent`, `focus_active`
+  (4 hours from `created_ts`; ten minutes before it runs out the membership
+  is sent again with another 4 hours, keeping `created_ts`, as
+  `updateExpiryOnJoinedEvent` does), `m.call.intent`, `focus_active`
   (`livekit`/`multi_sfu`) and `foci_preferred` naming this homeserver's
-  service. Bloat adds `capabilities: ["dev.slopbot.bloat.media.v1"]`, which
+  service exactly as it advertises it. Bloat adds `capabilities: ["dev.slopbot.bloat.media.v1"]`, which
   other clients ignore, so Bloat participants can recognise each other.
 - **State key** `_@user:server_DEVICE_m.call`, without the underscore in
   MSC3757/MSC3779 room versions. A membership whose key names another user or
@@ -58,7 +60,21 @@ and tested against it, not from memory:
 - **Delayed leave** (MSC4140): 8 seconds, restarted every 5 seconds, sent
   before the membership. It is used only when the server lists
   `org.matrix.msc4140` in `unstable_features`: the fixture's Tuwunel 1.9.4
-  does not, and applies a "delayed" state event immediately.
+  does not, and applies a "delayed" state event immediately. A server that
+  refuses it still lets the device join, and Bloat keeps trying to schedule
+  one, except when it refuses with `M_FORBIDDEN`: then the room does not let
+  the user join calls, and joining fails with that reason. The restart runs
+  on its own timer, so a slow membership send cannot let the leave fire. If
+  the membership disappears while Bloat is in the call (the server sent the
+  leave while the device slept), Bloat schedules a new leave and joins
+  again, as `MembershipManager` does. The call ends, with a reason, when the user is no
+  longer in the room or the room refuses the membership. Signing out and
+  closing the account leave every call first, while the server still accepts
+  the account's token.
+- **Rooms**: encrypted rooms only for now. Bloat's media is always
+  end-to-end encrypted, and keys go to devices the client follows, which it
+  does for members of encrypted rooms. Element Call sends unencrypted media
+  in unencrypted rooms; Bloat refuses to join those calls with a reason.
 - **Media token**: `POST {livekit_service_url}/sfu/get` with `room`,
   `openid_token` and `device_id`. That route names the LiveKit participant
   `@user:server:DEVICE`, which Element Call uses for state-event memberships;
@@ -68,9 +84,13 @@ and tested against it, not from memory:
   `io.element.call.encryption_keys` to-device messages, ignored when sent in
   the clear or from a device other than the one that encrypted them. A new key
   when anyone leaves, or when someone joins after the 10-second grace period;
-  used locally 1 second after sending. Keys go only to devices their owner
-  cross-signed, Bloat's room-key policy (Element shares call keys with every
-  device in the call).
+  used locally 1 second after it has been sent to everyone it can reach, and
+  by the next 5-second round at the latest, so a device that cannot be
+  reached does not hold the switch up. Keys go only to devices
+  their owner cross-signed, Bloat's room-key policy (Element shares call keys
+  with every device in the call); a device the key could not reach is tried
+  again after 5 seconds, doubling up to 5 minutes. Keys from devices not yet
+  in the call are held for a minute, at most 4 per device and 256 in all.
 - **LiveKit encryption** as Element Call's `MatrixKeyProvider`: per-participant
   keys, a 256-key ring, ratchet window 10, HKDF from the raw key with the
   default salt `LKFrameEncryptionKey`.
@@ -215,27 +235,52 @@ permission prompt.
 
 Each milestone is pushed to a temporary branch once its checks pass.
 
-## Status (2026-12-09)
+## Status (2026-12-10)
 
-- **WebRTC from source:** done for `aarch64-apple-darwin`; recorded in
-  [`webrtc-libraries.toml`](../packages/bloat_matrix/rust/webrtc-libraries.toml).
-  The other four Apple targets build with the same script. A target compiles
-  in about ten minutes on this Mac after a six-minute source copy; the static
-  library is 48 MB and the store path 462 MB with headers.
+- **WebRTC from source:** done for all five Apple targets (macOS arm64 and
+  x86_64, iOS device, and both simulators), recorded in
+  [`webrtc-libraries.toml`](../packages/bloat_matrix/rust/webrtc-libraries.toml)
+  from clean builds. Nothing in a result names its work directory, so
+  `dart tool/webrtc_apple.dart --verify <target>` reproduces the recorded
+  path. A target compiles in about ten minutes on this Mac after a six-minute
+  source copy; the static library is 48 MB and the store path 462 MB with
+  headers.
 - **Local stack:** done (`tool/rtc_fixture.dart`, `tool/test_rtc_fixture.dart`).
 - **Signalling and encrypted media in the core:** `RtcCall` (membership,
-  delayed leave where supported, key exchange and rotation, LiveKit grant)
-  and `CallMedia` (LiveKit room, Element Call-compatible encryption, audio
-  publishing). `dart tool/run_native_call_tests.dart` proves two Bloat devices
-  share membership and keys, and that one device's tone reaches the other
-  only once the MatrixRTC key is applied (silence without it).
-- **Signalling interop with matrix-js-sdk 45:** Bloat and matrix-js-sdk's own
-  `MatrixRTCSession` see each other's membership and decrypt each other's
-  Olm-shared keys in the same call. Media interop with Element Call itself
-  (a browser) is not tested yet.
-- **Not started:** the C ABI and Dart API for calls, the call interface,
-  microphone/camera/screen capture and permissions, video rendering, iOS app
-  integration, media interop with Element Call, backup codecs, several SFUs
+  delayed leave where supported, expiry extension, rejoining a lost
+  membership, key exchange and rotation, LiveKit grant) and `CallMedia`
+  (LiveKit room, Element Call-compatible encryption, audio publishing).
+- **Voice calls in the core and ABI:** `CallSession` joins with the platform
+  microphone and speakers (WebRTC's device module with echo cancellation,
+  noise suppression and gain control), mutes by stopping capture, follows
+  reconnects and reports one state; ABI 46 exposes it (operations 230–234)
+  and the Dart package wraps it as `MatrixCall`. The device module is one per
+  process, so one call at a time uses it: a join waits up to 10 seconds for
+  another call to finish leaving (its membership removed, so a rejoin cannot
+  be overwritten by the old leave), then fails with a reason. A join returns
+  the call at once, connecting; leaving, signing out or closing the account
+  stops it at any point without leaving a membership behind, and a join that
+  fails ends the call with the reason. A join checks the
+  app's microphone access first: refused access fails with where to allow
+  it; while macOS is still asking, a refusal ends the call. Calls are refused
+  in unencrypted rooms and on platforms without native calls (everything but
+  macOS until iOS is tested), each with a reason.
+- **Call interface on macOS:** a call button in the conversation toolbar,
+  and under the header either "N people in the call · Join" or the joined
+  call: who is connected, a ring while speaking, a crossed microphone while
+  muted, the microphone toggle and Leave. One call per account; joining
+  another room's call leaves the current one. The app has the microphone
+  entitlement and usage text on macOS and iOS.
+- **Tests:** `dart tool/run_native_call_tests.dart` proves two Bloat devices
+  share membership and keys; that a tone reaches the other device only once
+  the MatrixRTC key is applied; that two `CallSession`s see each other
+  connect, speak, mute, unmute and leave; that a lost membership is sent
+  again; and that matrix-js-sdk 45's own `MatrixRTCSession` and Bloat see
+  each other's membership and decrypt each other's keys. The tests push
+  synthetic audio, so nothing opens the microphone.
+- **Not started:** camera and screen capture, video rendering, the iOS app
+  in the simulator, ringing in direct chats, push-to-talk, device selection,
+  media interop with Element Call in a browser, backup codecs, several SFUs
   per call, and a delayed-leave test on a server that supports MSC4140.
 
 ## Risks and open questions

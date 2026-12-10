@@ -78,13 +78,16 @@ pub(crate) fn state_key(
     if owned { key } else { format!("_{key}") }
 }
 
-/// This device's membership content, as `makeMyMembership` builds it.
+/// This device's membership content, as `makeMyMembership` builds it. The
+/// membership lasts `expires` from `created_ts`: matrix-js-sdk extends it
+/// by whole `EXPIRES` periods rather than moving `created_ts`.
 pub(crate) fn join_content(
     own: &Participant,
     room_id: &str,
     service_url: &str,
     intent: CallIntent,
     created_ts: Option<u64>,
+    expires: Duration,
 ) -> Value {
     let mut content = json!({
         "application": "m.call",
@@ -92,7 +95,7 @@ pub(crate) fn join_content(
         "scope": "m.room",
         "device_id": own.device_id,
         "membershipID": own.identity(),
-        "expires": EXPIRES.as_millis() as u64,
+        "expires": expires.as_millis() as u64,
         "m.call.intent": intent.as_str(),
         "capabilities": [BLOAT_CAPABILITY],
         "focus_active": { "type": "livekit", "focus_selection": "multi_sfu" },
@@ -360,6 +363,7 @@ mod tests {
             "http://127.0.0.1:1",
             CallIntent::Audio,
             None,
+            EXPIRES,
         );
         let member = parse_member(&event(content), None, 2_000).unwrap();
         assert_eq!(
@@ -376,6 +380,7 @@ mod tests {
             "http://127.0.0.1:1",
             CallIntent::Video,
             Some(500),
+            EXPIRES,
         );
         assert_eq!(
             parse_member(&event(refreshed), None, 2_000)
@@ -384,11 +389,32 @@ mod tests {
                 .created_ts,
             500
         );
+
+        // A membership extended once is still current after the first
+        // period, and only then.
+        let hours = EXPIRES.as_millis() as u64;
+        let extended = join_content(
+            &alice(),
+            "!r:example.org",
+            "http://127.0.0.1:1",
+            CallIntent::Audio,
+            Some(500),
+            EXPIRES * 2,
+        );
+        assert!(parse_member(&event(extended.clone()), None, 500 + hours + 1).is_some());
+        assert!(parse_member(&event(extended), None, 500 + 2 * hours).is_none());
     }
 
     #[test]
     fn left_expired_foreign_and_other_calls_are_not_members() {
-        let joined = join_content(&alice(), "!r:x", "http://s", CallIntent::Audio, None);
+        let joined = join_content(
+            &alice(),
+            "!r:x",
+            "http://s",
+            CallIntent::Audio,
+            None,
+            EXPIRES,
+        );
         assert!(
             parse_member(&event(json!({})), None, 2_000).is_none(),
             "left"

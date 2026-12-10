@@ -22,6 +22,8 @@ const users = [
   'call_dave',
   'call_erin',
   'call_frank',
+  'call_gina',
+  'call_hank',
 ];
 
 Future<String> nodeDirectory() async {

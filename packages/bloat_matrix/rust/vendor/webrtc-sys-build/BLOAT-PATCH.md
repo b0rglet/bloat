@@ -12,14 +12,14 @@ crate locates. Upstream downloads a prebuilt WebRTC from GitHub unless
 `LK_CUSTOM_WEBRTC` names a directory. Bloat never uses a prebuilt native
 library, so this copy has no download path:
 
-- `webrtc_dir()` returns the directory named by `LK_CUSTOM_WEBRTC_<TARGET>`
-  (the Rust target, upper case with `_` for `-`, for example
-  `LK_CUSTOM_WEBRTC_AARCH64_APPLE_DARWIN`), else `LK_CUSTOM_WEBRTC`, else the
-  target's line in `webrtc-libraries.toml` at the root of the workspace that
-  vendors this crate (`../../` from its manifest, the same place in a local
-  checkout and in dnix's copy of the workspace). It fails the build when none
-  is given or the directory is missing. The variables and the record trigger a
-  rebuild when they change.
+- `webrtc_dir()` returns the target's line in `webrtc-libraries.toml` at the
+  root of the workspace that vendors this crate (`../../` from its manifest,
+  the same place in a local checkout and in dnix's copy of the workspace).
+  Only a Nix store path is accepted: the build adds each library as a
+  content-addressed path, so the recorded path names its bytes. Upstream's
+  `LK_CUSTOM_WEBRTC` override is removed, so nothing else can stand in. The
+  build fails when the target has no record or the path is missing, and the
+  record triggers a rebuild when it changes.
 - `download_webrtc()` only succeeds when that directory exists, and otherwise
   fails with an error saying prebuilt downloads are disabled. The prebuilt
   directory and download URL helpers are removed.
