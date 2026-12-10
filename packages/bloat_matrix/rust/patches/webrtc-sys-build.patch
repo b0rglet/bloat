@@ -1,0 +1,317 @@
+diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
+--- a/BLOAT-PATCH.md
++++ b/BLOAT-PATCH.md
+@@ -0,0 +1,34 @@
++# Source-built WebRTC only
++
++Base: the published `webrtc-sys-build` **0.3.22** crate, crates.io archive
++SHA-256 `9f7b1ca1aca42ba883ca4f6afadf6ce77f9692b25ac72510e5ead654ef2a0ebb`.
++Original package metadata, `Cargo.toml.orig` and source are preserved. The
++crate is Apache-2.0 (its package metadata; the archive ships no licence file);
++modified files keep that licence. No upstream repository interaction, issue or
++publication was performed.
++
++`webrtc-sys` compiles LiveKit's C++ bindings against a WebRTC build that this
++crate locates. Upstream downloads a prebuilt WebRTC from GitHub unless
++`LK_CUSTOM_WEBRTC` names a directory. Bloat never uses a prebuilt native
++library, so this copy has no download path:
++
++- `webrtc_dir()` returns the directory named by `LK_CUSTOM_WEBRTC_<TARGET>`
++  (the Rust target, upper case with `_` for `-`, for example
++  `LK_CUSTOM_WEBRTC_AARCH64_APPLE_DARWIN`), else `LK_CUSTOM_WEBRTC`, else the
++  target's line in `webrtc-libraries.toml` at the root of the workspace that
++  vendors this crate (`../../` from its manifest, the same place in a local
++  checkout and in dnix's copy of the workspace). It fails the build when none
++  is given or the directory is missing. The variables and the record trigger a
++  rebuild when they change.
++- `download_webrtc()` only succeeds when that directory exists, and otherwise
++  fails with an error saying prebuilt downloads are disabled. The prebuilt
++  directory and download URL helpers are removed.
++- `target_os()` treats a target with Rust's `sim` ABI as an iOS simulator,
++  not only one whose name ends in `-sim`, so `x86_64-apple-ios` compiles
++  against the simulator SDK as its WebRTC build does.
++- The download-only dependencies (`reqwest`, `zip`, `scratch`, `fs2`) are
++  removed from `Cargo.toml`, so no HTTP client is compiled into build scripts.
++
++Bloat builds the library from hash-pinned sources (see
++`packages/bloat_matrix/webrtc` and `docs/calls-plan.md`). There is no Bloat C
++ABI change.
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -31,27 +31,9 @@
+ [dependencies.anyhow]
+ version = "1.0"
+ 
+-[dependencies.fs2]
+-version = "0.4"
+-
+ [dependencies.regex]
+ version = "1.0"
+ 
+-[dependencies.reqwest]
+-version = "0.12"
+-features = [
+-    "rustls-tls-native-roots",
+-    "blocking",
+-]
+-default-features = false
+-
+-[dependencies.scratch]
+-version = "1.0"
+-
+ [dependencies.semver]
+ version = "1.0"
+ 
+-[dependencies.zip]
+-version = "9.0.4"
+-features = ["deflate-flate2-zlib-rs"]
+-default-features = false
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -12,29 +12,28 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-use std::path::PathBuf;
+ use std::{
+     collections::HashSet,
+     env,
+-    fs::{self, File},
++    fs,
+     io::{self, BufRead, Write},
+     path,
+     process::Command,
+ };
+ 
+ use anyhow::{anyhow, Context, Result};
+-use fs2::FileExt;
+ use regex::Regex;
+-use reqwest::StatusCode;
+ 
+-pub const SCRATH_PATH: &str = "livekit_webrtc";
+ pub const WEBRTC_TAG: &str = "webrtc-a6e4448";
+ pub const IGNORE_DEFINES: [&str; 2] = ["CR_CLANG_REVISION", "CR_XCODE_VERSION"];
+ 
+ pub fn target_os() -> String {
+     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+     let target = env::var("TARGET").unwrap();
+-    let is_simulator = target.ends_with("-sim");
++    // Bloat: x86_64-apple-ios is a simulator target without the `-sim`
++    // suffix; Rust marks every simulator target with the `sim` ABI.
++    let is_simulator = target.ends_with("-sim")
++        || env::var("CARGO_CFG_TARGET_ABI").is_ok_and(|abi| abi == "sim");
+ 
+     match target_os.as_str() {
+         "windows" => "win",
+@@ -76,43 +75,64 @@
+     var.is_ok() && var.unwrap() == "true"
+ }
+ 
+-/// The location of the custom build is defined by the user
+-pub fn custom_dir() -> Option<path::PathBuf> {
+-    if let Ok(path) = env::var("LK_CUSTOM_WEBRTC") {
+-        return Some(path::PathBuf::from(path));
+-    }
+-    None
++// Modified by Bloat: WebRTC is always built from source, per target, and
++// handed to this crate by path. There is no prebuilt download.
++
++/// The variable naming this target's source-built WebRTC, for example
++/// `LK_CUSTOM_WEBRTC_AARCH64_APPLE_DARWIN`.
++fn target_variable() -> String {
++    let target = env::var("TARGET").unwrap();
++    format!("LK_CUSTOM_WEBRTC_{}", target.replace('-', "_").to_uppercase())
+ }
+ 
+-/// Location of the downloaded webrtc binaries
+-/// The reason why we don't use OUT_DIR is because we sometimes need to share the same binaries
+-/// across multiple crates without dependencies constraints
+-/// This also has the benefit of not re-downloading the binaries for each crate
+-pub fn prebuilt_dir() -> path::PathBuf {
+-    let target_dir = scratch::path(SCRATH_PATH);
+-    path::Path::new(&target_dir).join(format!(
+-        "livekit/{}-{}/{}",
+-        webrtc_triple(),
+-        WEBRTC_TAG,
+-        webrtc_triple()
+-    ))
++/// Bloat's record of source-built libraries: `<target> = "<directory>"`
++/// lines in `webrtc-libraries.toml` at the root of the workspace that vendors
++/// this crate (at `vendor/webrtc-sys-build`).
++fn recorded_dir(target: &str) -> Option<path::PathBuf> {
++    let record =
++        path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../webrtc-libraries.toml");
++    println!("cargo:rerun-if-changed={}", record.display());
++    let text = fs::read_to_string(&record).ok()?;
++    text.lines().find_map(|line| {
++        let (key, value) = line.split_once('=')?;
++        let value = value.trim().strip_prefix('"')?.strip_suffix('"')?;
++        (key.trim() == target && !value.is_empty()).then(|| path::PathBuf::from(value))
++    })
+ }
+ 
+-pub fn download_url() -> String {
+-    format!(
+-        "https://github.com/livekit/rust-sdks/releases/download/{}/{}.zip",
+-        WEBRTC_TAG,
+-        format!("webrtc-{}", webrtc_triple())
+-    )
++/// The location of the source-built WebRTC for this target: the per-target
++/// variable, else `LK_CUSTOM_WEBRTC`, else the workspace's record.
++pub fn custom_dir() -> Option<path::PathBuf> {
++    let variable = target_variable();
++    println!("cargo:rerun-if-env-changed={variable}");
++    println!("cargo:rerun-if-env-changed=LK_CUSTOM_WEBRTC");
++    for name in [variable.as_str(), "LK_CUSTOM_WEBRTC"] {
++        if let Ok(path) = env::var(name) {
++            if !path.is_empty() {
++                return Some(path::PathBuf::from(path));
++            }
++        }
++    }
++    recorded_dir(&env::var("TARGET").unwrap())
+ }
+ 
+-/// Used location of libwebrtc depending on whether it's a custom build or not
++/// The source-built WebRTC for this target. Fails the build when none was
++/// supplied, or the recorded one is missing, instead of downloading one.
+ pub fn webrtc_dir() -> path::PathBuf {
+-    if let Some(path) = custom_dir() {
+-        return path;
++    let target = env::var("TARGET").unwrap_or_default();
++    match custom_dir() {
++        Some(path) if path.is_dir() => path,
++        Some(path) => panic!(
++            "The source-built WebRTC for {target} is missing: {}. Build it with \
++             `dart tool/webrtc_apple.dart`. Prebuilt downloads are disabled.",
++            path.display()
++        ),
++        None => panic!(
++            "No source-built WebRTC for {target}: record it in webrtc-libraries.toml or set {}. \
++             Prebuilt downloads are disabled.",
++            target_variable()
++        ),
+     }
+-
+-    prebuilt_dir()
+ }
+ 
+ pub fn webrtc_defines() -> Vec<(String, Option<String>)> {
+@@ -152,7 +172,7 @@
+ }
+ 
+ pub fn configure_jni_symbols() -> Result<()> {
+-    download_webrtc().context("Failed to download WebRTC binaries for JNI configuration")?;
++    download_webrtc().context("Source-built WebRTC is required for JNI configuration")?;
+ 
+     let toolchain = android_ndk_toolchain().context("Failed to locate Android NDK toolchain")?;
+     let toolchain_bin = toolchain.join("bin");
+@@ -196,102 +216,13 @@
+     Ok(())
+ }
+ 
++/// Bloat never downloads WebRTC; see `webrtc_dir`.
+ pub fn download_webrtc() -> Result<()> {
+-    let dir = scratch::path(SCRATH_PATH);
+-    // temporary fix to avoid github workflow issue
+-    fs::create_dir_all(&dir).context("Failed to create scratch_path")?;
+-    let flock = File::create(dir.join(".lock"))
+-        .context("Failed to create lock file for WebRTC download")?;
+-    flock.lock_exclusive().context("Failed to acquire exclusive lock for WebRTC download")?;
+-
+-    let webrtc_dir = webrtc_dir();
+-    if webrtc_dir.exists() {
++    let dir = webrtc_dir();
++    if dir.exists() {
+         return Ok(());
+     }
+-
+-    let mut resp = reqwest::blocking::get(download_url());
+-    for attempt in 1..3 {
+-        let transient = match &resp {
+-            Ok(resp) => {
+-                resp.status().is_server_error() || resp.status() == StatusCode::TOO_MANY_REQUESTS
+-            }
+-            Err(_) => true,
+-        };
+-        if !transient {
+-            break;
+-        }
+-        println!("cargo:warning=webrtc download attempt {} failed, retrying in 5s...", attempt);
+-        std::thread::sleep(std::time::Duration::from_secs(5));
+-        resp = reqwest::blocking::get(download_url());
+-    }
+-    let mut resp = resp.context("Failed to send HTTP request to download WebRTC")?;
+-    if resp.status() != StatusCode::OK {
+-        return Err(anyhow!("failed to download webrtc: {}", resp.status()));
+-    }
+-
+-    let out_dir = env::var("OUT_DIR").unwrap();
+-    let tmp_path = PathBuf::from(out_dir).join("webrtc.zip");
+-    let mut file = fs::File::options()
+-        .write(true)
+-        .read(true)
+-        .create(true)
+-        .open(&tmp_path)
+-        .context("Failed to create temporary file for WebRTC download")?;
+-    resp.copy_to(&mut file).context("Failed to write WebRTC download to temporary file")?;
+-
+-    // Extract into a sibling temp dir, then atomically rename into place so concurrent
+-    // observers see either no `webrtc_dir` or a fully-populated one — never the partially-
+-    // extracted state that made `fs::copy(webrtc_dir/LICENSE.md, …)` in callers flaky.
+-    let tmp_extract = webrtc_dir.parent().unwrap().join(format!(".{}.tmp", webrtc_triple()));
+-    let _ = fs::remove_dir_all(&tmp_extract); // clean up leftover from a crashed build
+-    fs::create_dir_all(&tmp_extract).context("Failed to create temp extraction dir")?;
+-
+-    let mut archive = zip::ZipArchive::new(file).context("Failed to open WebRTC zip archive")?;
+-    archive.extract(&tmp_extract).context("Failed to extract WebRTC archive")?;
+-    drop(archive);
+-
+-    // The zip root is `{triple}/`, so extracted content sits at `tmp_extract/{triple}/`.
+-    fs::rename(tmp_extract.join(webrtc_triple()), &webrtc_dir)
+-        .context("Failed to move extracted WebRTC into place")?;
+-    let _ = fs::remove_dir_all(&tmp_extract);
+-
+-    #[cfg(unix)]
+-    ensure_owner_readable(&webrtc_dir).context("Failed to normalize libwebrtc file permissions")?;
+-
+-    fs::remove_file(&tmp_path).context("Failed to remove temporary WebRTC zip file")?;
+-    Ok(())
+-}
+-
+-#[cfg(unix)]
+-fn ensure_owner_readable(root: &path::Path) -> Result<()> {
+-    use std::os::unix::fs::PermissionsExt;
+-    fn walk(p: &path::Path) -> Result<()> {
+-        let meta = fs::symlink_metadata(p)?;
+-        // Don't try to chmod through symlinks — follow them only via the
+-        // entries we walk into normally. set_permissions on a symlink may
+-        // affect the target on some platforms; just skip.
+-        if meta.file_type().is_symlink() {
+-            return Ok(());
+-        }
+-        let mut perms = meta.permissions();
+-        let mut mode = perms.mode();
+-        mode |= 0o600; // owner read+write
+-        if meta.is_dir() {
+-            mode |= 0o100; // owner traverse
+-        }
+-        perms.set_mode(mode);
+-        // Best-effort: if the file is on a read-only mount or owned by another
+-        // user (shouldn't happen here), we just skip rather than failing the
+-        // build over a permission tweak.
+-        let _ = fs::set_permissions(p, perms);
+-        if meta.is_dir() {
+-            for entry in fs::read_dir(p)? {
+-                walk(&entry?.path())?;
+-            }
+-        }
+-        Ok(())
+-    }
+-    walk(root)
++    Err(anyhow!("source-built WebRTC not found at {}; prebuilt downloads are disabled", dir.display()))
+ }
+ 
+ pub fn android_ndk_toolchain() -> Result<path::PathBuf> {

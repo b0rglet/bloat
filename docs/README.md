@@ -61,6 +61,11 @@ one window and lists the Flutter checks required before adding Linux windows.
 [Android support plan](android-plan.md) describes how to add an Android client
 and records the decisions taken for it. Nothing in it is implemented yet.
 
+[Voice, video and screen sharing plan](calls-plan.md) describes native
+MatrixRTC calls over LiveKit with WebRTC built from source, the formats Bloat
+shares with Element Call, and the milestones. Call signalling and the Apple
+WebRTC build exist; the interface does not yet.
+
 [Historical checkpoints](history/), dated performance/security reviews and
 [benchmark records](benchmarks/) preserve what was observed for a particular
 revision, platform and fixture. A passing record does not establish that every

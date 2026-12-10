@@ -7,6 +7,7 @@ const {createClient} = await import(new URL('index.js', sdkRoot));
 const quiet = {trace(){},debug(){},info(){},warn(){},error(){},getChild(){return this;}};
 let client, crypto, request, verifier, sas, verifyResult, verifyError;
 let storedKey;
+let rtc, rtcKeys=[];
 const mediaFixtures = new Map();
 const wait = async (predicate, seconds=60) => {
   const until = Date.now()+seconds*1000;
@@ -99,6 +100,22 @@ async function command(a){
     return {phase:request?.phase,decimals:sas?.sas.decimal??[],done:!!verifyResult,error:!!verifyError};
   }
   case 'confirm': if(!sas)throw Error('SAS unavailable');await sas.confirm();return true;
+  case 'rtc_join': {
+    // A MatrixRTC room call as Element Call joins it: matrix-js-sdk's own
+    // membership and to-device key management, with a livekit_service_url
+    // transport.
+    const room=await wait(()=>client.getRoom(a.room));
+    rtc=client.matrixRTC.getRoomSession(room);
+    rtcKeys=[];
+    rtc.on('encryption_key_changed',(key,index,membership,identity)=>rtcKeys.push({identity,index,key:Buffer.from(key).toString('base64')}));
+    const identity=`${client.getUserId()}:${client.getDeviceId()}`;
+    rtc.join({userId:client.getUserId(),deviceId:client.getDeviceId(),memberId:identity},[{type:'livekit',livekit_service_url:a.service,livekit_alias:a.room}],{manageMediaKeys:true,callIntent:'audio'});
+    await wait(()=>rtc.isJoined());
+    return {identity};
+  }
+  case 'rtc_members': return (rtc?.memberships??[]).map(m=>({user:m.sender??m.userId,device:m.deviceId}));
+  case 'rtc_keys': return rtcKeys;
+  case 'rtc_leave': return await rtc.leave(5000);
   case 'stop': client?.stopClient();return true;
   default: throw Error('Unknown operation');
   }

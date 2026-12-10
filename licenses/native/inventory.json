@@ -14,19 +14,25 @@
     "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "5bda84c9ace8dcf71435d0172430490a10ff472b69382451dc4f3b13412b85c9",
+  "cargo_lock_sha256": "b74abfad00ae332039fb5b4197e8396f6f488cfa8ab891b9ade96bf3501f2f10",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
     "licenses/native/supplement-provenance.json": "2ed7221548fc1404d4f332453d17411d680ecf1ac529b4272c51738b3b7c96b0",
-    "licenses/native/supplements.json": "206b1b520e1ef7fa9c366c89529ab7caac3f8e18fb4e0689368d3b974243d298",
+    "licenses/native/supplements.json": "62bb90b439fedacc1298875514bf58050b20f0e3d1e00f56a18799318c8f39c9",
     "licenses/native/supplements/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "licenses/native/supplements/MIT.txt": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
     "licenses/native/supplements/MPL-2.0.txt": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
+    "licenses/native/supplements/codespan-LICENSE.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "licenses/native/supplements/datasketches-NOTICE.txt": "624b424b930d7ce49f8856323c6aa5ffbcaa71a474d60bf8f60852f8aa20bcfa",
     "licenses/native/supplements/decancer-LICENSE.txt": "a8ea93b2d0ac0aff3f18b31e5a6b4e6d2af3db30a4185aec5fe6f71c178e0db9",
+    "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
     "licenses/native/supplements/oauth2-LICENSE-MIT.txt": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+    "licenses/native/supplements/objc2-LICENSE.md": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
     "licenses/native/supplements/ownedbytes-AUTHORS.txt": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
     "licenses/native/supplements/ownedbytes-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+    "licenses/native/supplements/pbjson-LICENSE.txt": "791a00933f2ea7e512856361e026998362241c3918d7be948c24d29441033b55",
     "licenses/native/supplements/ruma-LICENSE.txt": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
     "licenses/native/supplements/rustls-platform-verifier-LICENSE-APACHE.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "licenses/native/supplements/rustls-platform-verifier-LICENSE-MIT.txt": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c",
@@ -34,10 +40,11 @@
     "licenses/native/supplements/tantivy-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
     "licenses/source-assets/flutter-sdk-template-assets.txt": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
     "licenses/source-assets/flutter-template-images.txt": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
-    "licenses/source-assets/manifest.json": "04b2494ce3057c3561d40861fe02600a8090645d37a713efe18dd417acbc309f",
+    "licenses/source-assets/livekit-webrtc-LICENSE.md": "7971da0c55ec19bd7cbfe67ba7834414aab18be947b5ca39cc537cb6ec715aee",
+    "licenses/source-assets/manifest.json": "8d4075f8b03906cda6dd2cf269f39d70519a354d9a9413fd60709cb798a690e1",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
     "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-    "packages/bloat_matrix/rust/Cargo.toml": "021274f8f966c35ea35b557215a0a3f04674791893cb42f3870e85ce5d35f8ad",
+    "packages/bloat_matrix/rust/Cargo.toml": "d766537f2a11cbce785c0c0d9bd070d70c19e4920b4c896ca1da22d2093c9f90",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -51,7 +58,7 @@
     "packages/glass/example/web/icons/Icon-maskable-192.png": "d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c",
     "packages/glass/example/web/icons/Icon-maskable-512.png": "6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929",
     "packages/glass/example/windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8",
-    "tool/sdk_patches.dart": "529284b4d9cd8777cc90b4fe097b04aa0f905b569fcd00ddcf1866df77b36fa0"
+    "tool/sdk_patches.dart": "2b4bc46bae533cfaf290322bd9da8a4d4c70d2da870a53c09a91967fc8d737c4"
   },
   "supplement_provenance": {
     "schema": 1,
@@ -1022,6 +1029,36 @@
     },
     {
       "name": "base64",
+      "version": "0.21.7",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/marshallpierce/rust-base64",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567",
+        "url": "https://static.crates.io/crates/base64/base64-0.21.7.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "0dd882e53de11566d50f8e8e2d5a651bcf3fabee4987d70f306233cf39094ba7",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "base64",
       "version": "0.22.1",
       "targets": [
         "aarch64-apple-darwin",
@@ -1370,6 +1407,65 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "block2",
+      "version": "0.6.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5",
+        "url": "https://static.crates.io/crates/block2/block2-0.6.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/b4167b582b2f75f9a1be75495c41b765344fd03c/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt",
+          "provenance": "The MIT license the crate manifest and the upstream LICENSE.md name, as the SPDX license list (v3.29.0) gives it. Upstream supplies no copyright line; the template placeholder is kept rather than invented."
+        }
+      ]
+    },
+    {
+      "name": "bmrng",
+      "version": "0.5.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/oguzbilgener/bmrng",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d54df9073108f1558f90ae6c5bf5ab9c917c4185f5527b280c87a993cbead0ac",
+        "url": "https://static.crates.io/crates/bmrng/bmrng-0.5.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a",
           "origin": "package"
         }
       ]
@@ -1761,6 +1857,28 @@
       ]
     },
     {
+      "name": "cfg_aliases",
+      "version": "0.2.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/katharostech/cfg_aliases",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527",
+        "url": "https://static.crates.io/crates/cfg_aliases/cfg_aliases-0.2.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "31b94860253d8ec7b4529f51901044d3b459d6292d996504a36b1bae3a36a812",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "chacha20",
       "version": "0.10.2",
       "targets": [
@@ -1968,6 +2086,33 @@
           "path": "LICENSE-MIT",
           "sha256": "70c9d40f1f9545c3f133b8a67206e89da850f6468eed072281bb3701514114a9",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "codespan-reporting",
+      "version": "0.11.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/brendanzab/codespan",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "3538270d33cc669650c4b093848450d380def10c331d38c768e34cac80576e6e",
+        "url": "https://static.crates.io/crates/codespan-reporting/codespan-reporting-0.11.1.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/codespan-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/brendanzab/codespan/fd389a13f5bb6d625b71e2e4694b26e127f393f9/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
         }
       ]
     },
@@ -2763,6 +2908,151 @@
       ]
     },
     {
+      "name": "cxx-build",
+      "version": "1.0.130",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/cxx",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "45dc1c88d0fdac57518a9b1f6c4f4fb2aca8f3c30c0d03d7d8518b47ca0bcea6",
+        "url": "https://static.crates.io/crates/cxx-build/cxx-build-1.0.130.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "cxx",
+      "version": "1.0.130",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/cxx",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "23c042a0ba58aaff55299632834d1ea53ceff73d62373f62c9ae60890ad1b942",
+        "url": "https://static.crates.io/crates/cxx/cxx-1.0.130.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "cxxbridge-flags",
+      "version": "1.0.130",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/cxx",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "aa7ed7d30b289e2592cc55bc2ccd89803a63c913e008e6eb59f06cddf45bb52f",
+        "url": "https://static.crates.io/crates/cxxbridge-flags/cxxbridge-flags-1.0.130.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "cxxbridge-macro",
+      "version": "1.0.130",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/cxx",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "0b8c465d22de46b851c04630a5fc749a26005b263632ed2e0d9cc81518ead78d",
+        "url": "https://static.crates.io/crates/cxxbridge-macro/cxxbridge-macro-1.0.130.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "darling",
+      "version": "0.14.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/TedDriggs/darling",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "7b750cb3417fd1b327431a470f388520309479ab0bf5e323505daf0290cd3850",
+        "url": "https://static.crates.io/crates/darling/darling-0.14.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "8ea93490d74a5a1b1af3ff71d786271b3f1e5f0bea79ac16e02ec533cef040d6",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "darling",
       "version": "0.21.3",
       "targets": [
@@ -2784,6 +3074,31 @@
         "kind": "crates.io",
         "archive_sha256": "9cdf337090841a411e2a7f3deb9187445851f91b309c0c0a29e05f74a00a48c0",
         "url": "https://static.crates.io/crates/darling/darling-0.21.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "8ea93490d74a5a1b1af3ff71d786271b3f1e5f0bea79ac16e02ec533cef040d6",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "darling_core",
+      "version": "0.14.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/TedDriggs/darling",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "109c1ca6e6b7f82cc233a97004ea8ed7ca123a9af07a8230878fcfda9b158bf0",
+        "url": "https://static.crates.io/crates/darling_core/darling_core-0.14.4.crate"
       },
       "notices": [
         {
@@ -2826,6 +3141,31 @@
     },
     {
       "name": "darling_macro",
+      "version": "0.14.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/TedDriggs/darling",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a4aab4dbc9f7611d8b55048a3a16d2d010c2c8334e46304b40ac1cc14bf3b48e",
+        "url": "https://static.crates.io/crates/darling_macro/darling_macro-0.14.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "8ea93490d74a5a1b1af3ff71d786271b3f1e5f0bea79ac16e02ec533cef040d6",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "darling_macro",
       "version": "0.21.3",
       "targets": [
         "aarch64-apple-darwin",
@@ -2851,6 +3191,31 @@
         {
           "path": "LICENSE",
           "sha256": "8ea93490d74a5a1b1af3ff71d786271b3f1e5f0bea79ac16e02ec533cef040d6",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "data-encoding",
+      "version": "2.11.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/ia0/data-encoding",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06",
+        "url": "https://static.crates.io/crates/data-encoding/data-encoding-2.11.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "b68ad1a3367b825447089e1f8d6829b97f47a89eb78d2f4ebaef4672f5606186",
           "origin": "package"
         }
       ]
@@ -3104,6 +3469,40 @@
           "path": "LICENSE-MIT",
           "sha256": "231c837c45eb53f108fb48929e488965bc4fcc14e9ea21d35f50e6b99d98685b",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "device-info",
+      "version": "0.1.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a2ca8e71544c1b67dcdbc2699ab258828aff985e5bc8d5f6b486d90d7df2f848",
+        "url": "https://static.crates.io/crates/device-info/device-info-0.1.1.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/db06213ede5227c406116a27b3c08f4f6089b2d9/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/db06213ede5227c406116a27b3c08f4f6089b2d9/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
         }
       ]
     },
@@ -3842,6 +4241,36 @@
       ]
     },
     {
+      "name": "fixedbitset",
+      "version": "0.5.9",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/petgraph/fixedbitset",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175",
+        "url": "https://static.crates.io/crates/fixedbitset/fixedbitset-0.5.9.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "ce592787ff2321feab698a4c612237f4378cc658ebb1d472913e5802cc47afb4",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "flate2",
       "version": "1.1.10",
       "targets": [
@@ -3915,6 +4344,31 @@
     },
     {
       "name": "foldhash",
+      "version": "0.1.5",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib",
+      "repository": "https://github.com/orlp/foldhash",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2",
+        "url": "https://static.crates.io/crates/foldhash/foldhash-0.1.5.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "foldhash",
       "version": "0.2.0",
       "targets": [
         "aarch64-apple-darwin",
@@ -3977,6 +4431,60 @@
           "path": "LICENSE-MIT",
           "sha256": "20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "from_variants",
+      "version": "1.0.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT/Apache-2.0",
+      "repository": "https://github.com/TedDriggs/from_variants",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "4e859c8f2057687618905dbe99fc76e836e0a69738865ef90e46fc214a41bbf2",
+        "url": "https://static.crates.io/crates/from_variants/from_variants-1.0.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "The upstream repository ships no license file at the commit the crate .cargo_vcs_info.json identifies; the manifest declares MIT/Apache-2.0. Bloat uses it under Apache-2.0, whose standard text this is."
+        }
+      ]
+    },
+    {
+      "name": "from_variants_impl",
+      "version": "1.0.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT/Apache-2.0",
+      "repository": "https://github.com/TedDriggs/from_variants",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "55a5e644a80e6d96b2b4910fa7993301d7b7926c045b475b62202b20a36ce69e",
+        "url": "https://static.crates.io/crates/from_variants_impl/from_variants_impl-1.0.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "The upstream repository ships no license file at the commit the crate .cargo_vcs_info.json identifies; the manifest declares MIT/Apache-2.0. Bloat uses it under Apache-2.0, whose standard text this is."
         }
       ]
     },
@@ -4105,6 +4613,36 @@
         "kind": "crates.io",
         "archive_sha256": "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e",
         "url": "https://static.crates.io/crates/futures-core/futures-core-0.3.34.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "futures-io",
+      "version": "0.3.34",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/futures-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed",
+        "url": "https://static.crates.io/crates/futures-io/futures-io-0.3.34.crate"
       },
       "notices": [
         {
@@ -4434,6 +4972,36 @@
       ]
     },
     {
+      "name": "glob",
+      "version": "0.3.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/glob",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b",
+        "url": "https://static.crates.io/crates/glob/glob-0.3.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "growable-bloom-filter",
       "version": "2.1.1",
       "targets": [
@@ -4491,6 +5059,36 @@
         {
           "path": "LICENSE",
           "sha256": "b21623012e6c453d944b0342c515b631cfcbf30704c2621b291526b69c10724d",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "hashbrown",
+      "version": "0.15.5",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/hashbrown",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1",
+        "url": "https://static.crates.io/crates/hashbrown/hashbrown-0.15.5.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2",
           "origin": "package"
         }
       ]
@@ -4599,6 +5197,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "e915669a595b11a200873df8286561881b0e04932f6412a585db6297ba0bc97c",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "heck",
+      "version": "0.5.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/withoutboats/heck",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea",
+        "url": "https://static.crates.io/crates/heck/heck-0.5.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0",
           "origin": "package"
         }
       ]
@@ -6050,6 +6678,36 @@
       ]
     },
     {
+      "name": "lazy_static",
+      "version": "1.5.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang-nursery/lazy-static.rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb",
+        "url": "https://static.crates.io/crates/lazy_static/lazy_static-1.5.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "levenshtein_automata",
       "version": "0.2.1",
       "targets": [
@@ -6117,6 +6775,31 @@
       ]
     },
     {
+      "name": "libloading",
+      "version": "0.8.8",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "ISC",
+      "repository": "https://github.com/nagisa/rust_libloading/",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "07033963ba89ebaf1584d767badaa2e8fcec21aedea6b8c0346d487d49c28667",
+        "url": "https://static.crates.io/crates/libloading/libloading-0.8.8.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "b29f8b01452350c20dd1af16ef83b598fea3053578ccc1c7a0ef40e57be2620f",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "libsqlite3-sys",
       "version": "0.39.1",
       "targets": [
@@ -6143,6 +6826,70 @@
         {
           "path": "LICENSE",
           "sha256": "c10c1f27337546471e5f7e4e97fdd398b35b9d4e126115dcd22de8d8e65abf6f",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "libwebrtc",
+      "version": "0.5.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "43f12fcb6710cb7c0bbe86c016d1bd81a05197a8174dad3a2f8b37c2cbdb1aa0",
+        "url": "https://static.crates.io/crates/libwebrtc/libwebrtc-0.5.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "link-cplusplus",
+      "version": "1.0.12",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/link-cplusplus",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "7f78c730aaa7d0b9336a299029ea49f9ee53b0ed06e9202e8cb7db9bae7b8c82",
+        "url": "https://static.crates.io/crates/link-cplusplus/link-cplusplus-1.0.12.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -6214,6 +6961,322 @@
           "path": "LICENSE",
           "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "livekit-common",
+      "version": "0.2.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "17a7c77b901a1fa806f56df44a469c8fb53dc45a6aa94f732e2bdbb66f72fbc5",
+        "url": "https://static.crates.io/crates/livekit-common/livekit-common-0.2.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit-data-stream",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "812f2bb0c5986d84ced18ca132fea0086762a5f0cde1b896ab8c07ada3e88afc",
+        "url": "https://static.crates.io/crates/livekit-data-stream/livekit-data-stream-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit-datatrack",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "bcfdba64aa97c4c4117a1a3329212614d089453ccb83e8389d9aa0dbdee9d4cb",
+        "url": "https://static.crates.io/crates/livekit-datatrack/livekit-datatrack-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit-net",
+      "version": "0.2.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "f0fb7676f2ea3384495fa6d1c56b77305874da9aaacca27e46be78c9410ac35a",
+        "url": "https://static.crates.io/crates/livekit-net/livekit-net-0.2.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/c0de3bc4c1c129b1e5a420f80bbffa0b4595396c/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/c0de3bc4c1c129b1e5a420f80bbffa0b4595396c/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit-protocol",
+      "version": "0.11.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "ce05f552e3afb7833330d2c46c46fe79efc5ad6192c25aa69a6c01053fdbce65",
+        "url": "https://static.crates.io/crates/livekit-protocol/livekit-protocol-0.11.0.crate"
+      },
+      "notices": [
+        {
+          "path": "protocol/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "package"
+        },
+        {
+          "path": "protocol/NOTICE",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "package"
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit-region",
+      "version": "0.1.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "ffaa2c33e776a13b8cfb17ae9c1825799c4d2f59bb431b68bbc3303c488000fd",
+        "url": "https://static.crates.io/crates/livekit-region/livekit-region-0.1.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/2a6809013a85f75f3bc3e8767213059e7634f59e/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/2a6809013a85f75f3bc3e8767213059e7634f59e/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit-rpc",
+      "version": "0.4.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a1cfd3795724fcf3341159c61c5d4aee0ee0b751fc7b8a70878c5491aa6c3bae",
+        "url": "https://static.crates.io/crates/livekit-rpc/livekit-rpc-0.4.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit-signaling",
+      "version": "0.4.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "16e7ff2edb65ab05f3da9b5e16177627ca79c27a2c64d55ddc8ea4d7319c7556",
+        "url": "https://static.crates.io/crates/livekit-signaling/livekit-signaling-0.4.1.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "livekit",
+      "version": "0.13.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "f165c34523d3ce90c548da82a3cea4f8380524c6758bf9d84b4b4fa3b7e02398",
+        "url": "https://static.crates.io/crates/livekit/livekit-0.13.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
         }
       ]
     },
@@ -7042,6 +8105,36 @@
       ]
     },
     {
+      "name": "multimap",
+      "version": "0.10.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/havarnov/multimap",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084",
+        "url": "https://static.crates.io/crates/multimap/multimap-0.10.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23ce717d2face34a1ae9af6a8c8fbbf488875afee16374d7a10ce79d41e22f37",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "murmurhash32",
       "version": "0.3.1",
       "targets": [
@@ -7099,6 +8192,28 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "f7715d38a3fa1b4ac97c5729740752505a39cb92ee83ab5b102aeb5eaa7cdea4",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "nix",
+      "version": "0.31.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/nix-rust/nix",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7",
+        "url": "https://static.crates.io/crates/nix/nix-0.31.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70",
           "origin": "package"
         }
       ]
@@ -7312,6 +8427,430 @@
       ]
     },
     {
+      "name": "objc2-cloud-kit",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "73ad74d880bb43877038da939b7427bba67e9dd42004a18b809ba7d87cee241c",
+        "url": "https://static.crates.io/crates/objc2-cloud-kit/objc2-cloud-kit-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-core-data",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "0b402a653efbb5e82ce4df10683b6b28027616a2715e90009947d50b8dd298fa",
+        "url": "https://static.crates.io/crates/objc2-core-data/objc2-core-data-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-core-foundation",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536",
+        "url": "https://static.crates.io/crates/objc2-core-foundation/objc2-core-foundation-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-core-graphics",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807",
+        "url": "https://static.crates.io/crates/objc2-core-graphics/objc2-core-graphics-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-core-image",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e5d563b38d2b97209f8e861173de434bd0214cf020e3423a52624cd1d989f006",
+        "url": "https://static.crates.io/crates/objc2-core-image/objc2-core-image-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-core-location",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "ca347214e24bc973fc025fd0d36ebb179ff30536ed1f80252706db19ee452009",
+        "url": "https://static.crates.io/crates/objc2-core-location/objc2-core-location-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-core-text",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d",
+        "url": "https://static.crates.io/crates/objc2-core-text/objc2-core-text-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-encode",
+      "version": "4.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33",
+        "url": "https://static.crates.io/crates/objc2-encode/objc2-encode-4.1.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt",
+          "provenance": "The MIT license the crate manifest and the upstream LICENSE.md name, as the SPDX license list (v3.29.0) gives it. Upstream supplies no copyright line; the template placeholder is kept rather than invented."
+        }
+      ]
+    },
+    {
+      "name": "objc2-foundation",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272",
+        "url": "https://static.crates.io/crates/objc2-foundation/objc2-foundation-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt",
+          "provenance": "The MIT license the crate manifest and the upstream LICENSE.md name, as the SPDX license list (v3.29.0) gives it. Upstream supplies no copyright line; the template placeholder is kept rather than invented."
+        }
+      ]
+    },
+    {
+      "name": "objc2-quartz-core",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f",
+        "url": "https://static.crates.io/crates/objc2-quartz-core/objc2-quartz-core-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-ui-kit",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22",
+        "url": "https://static.crates.io/crates/objc2-ui-kit/objc2-ui-kit-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-user-notifications",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e",
+        "url": "https://static.crates.io/crates/objc2-user-notifications/objc2-user-notifications-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2",
+      "version": "0.6.5",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8",
+        "url": "https://static.crates.io/crates/objc2/objc2-0.6.5.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt",
+          "provenance": "The MIT license the crate manifest and the upstream LICENSE.md name, as the SPDX license list (v3.29.0) gives it. Upstream supplies no copyright line; the template placeholder is kept rather than invented."
+        }
+      ]
+    },
+    {
       "name": "once_cell",
       "version": "1.21.4",
       "targets": [
@@ -7387,7 +8926,10 @@
       "name": "openssl-probe",
       "version": "0.2.2",
       "targets": [
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-unknown-linux-gnu",
+        "x86_64-apple-ios",
         "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
@@ -7437,6 +8979,31 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "f7715d38a3fa1b4ac97c5729740752505a39cb92ee83ab5b102aeb5eaa7cdea4",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "os_info",
+      "version": "3.15.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/stanislav-tkach/os_info",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "9cf20a545b305cf1da722b236b5155c9bb35f1d5ceb28c048bd96ca842f41b5b",
+        "url": "https://static.crates.io/crates/os_info/os_info-3.15.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "44b62aa8f8a212f36d120a4f719438765020731207fd78bf28768032291df836",
           "origin": "package"
         }
       ]
@@ -7595,6 +9162,87 @@
       ]
     },
     {
+      "name": "pbjson-build",
+      "version": "0.9.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/influxdata/pbjson",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "2ed4d5c6ae95e08ac768883c8401cf0e8deb4e6e1d6a4e1fd3d2ec4f0ec63200",
+        "url": "https://static.crates.io/crates/pbjson-build/pbjson-build-0.9.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/pbjson-LICENSE.txt",
+          "sha256": "791a00933f2ea7e512856361e026998362241c3918d7be948c24d29441033b55",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/influxdata/pbjson/48ee5989564e0ace82ad71b87736d3d1b2e0e1cd/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        }
+      ]
+    },
+    {
+      "name": "pbjson-types",
+      "version": "0.9.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/influxdata/pbjson",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a14e2757d877c0f607a82ce1b8560e224370f159d66c5d52eb55ea187ef0350e",
+        "url": "https://static.crates.io/crates/pbjson-types/pbjson-types-0.9.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/pbjson-LICENSE.txt",
+          "sha256": "791a00933f2ea7e512856361e026998362241c3918d7be948c24d29441033b55",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/influxdata/pbjson/48ee5989564e0ace82ad71b87736d3d1b2e0e1cd/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        }
+      ]
+    },
+    {
+      "name": "pbjson",
+      "version": "0.9.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/influxdata/pbjson",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e8edd1efdd8ab23ba9cb9ace3d9987a72663d5d7c9f74fa00b51d6213645cf6c",
+        "url": "https://static.crates.io/crates/pbjson/pbjson-0.9.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/pbjson-LICENSE.txt",
+          "sha256": "791a00933f2ea7e512856361e026998362241c3918d7be948c24d29441033b55",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/influxdata/pbjson/48ee5989564e0ace82ad71b87736d3d1b2e0e1cd/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        }
+      ]
+    },
+    {
       "name": "pbkdf2",
       "version": "0.13.0",
       "targets": [
@@ -7662,6 +9310,41 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "petgraph",
+      "version": "0.8.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/petgraph/petgraph",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "8701b58ea97060d5e5b155d383a69952a60943f0e6dfe30b04c287beb0b27455",
+        "url": "https://static.crates.io/crates/petgraph/petgraph-0.8.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545",
+          "origin": "package"
+        },
+        {
+          "path": "assets/images/LICENSE.md",
+          "sha256": "608fdcbb7daea2541c57228f21fc97deec310b19dafde70b2f4b84a96bf779f8",
           "origin": "package"
         }
       ]
@@ -8141,6 +9824,31 @@
       ]
     },
     {
+      "name": "prost-build",
+      "version": "0.14.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/tokio-rs/prost",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042",
+        "url": "https://static.crates.io/crates/prost-build/prost-build-0.14.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "prost-derive",
       "version": "0.14.4",
       "targets": [
@@ -8162,6 +9870,31 @@
         "kind": "crates.io",
         "archive_sha256": "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf",
         "url": "https://static.crates.io/crates/prost-derive/prost-derive-0.14.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "prost-types",
+      "version": "0.14.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/tokio-rs/prost",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "f94967dc7688f3054c7fac87473ffae4cc4c3904800e2d9f5b857246d8963b0a",
+        "url": "https://static.crates.io/crates/prost-types/prost-types-0.14.4.crate"
       },
       "notices": [
         {
@@ -8383,6 +10116,41 @@
       ]
     },
     {
+      "name": "rand",
+      "version": "0.9.5",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-random/rand",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41",
+        "url": "https://static.crates.io/crates/rand/rand-0.9.5.crate"
+      },
+      "notices": [
+        {
+          "path": "COPYRIGHT",
+          "sha256": "90eb64f0279b0d9432accfa6023ff803bc4965212383697eee27a0f426d5f8d5",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "35242e7a83f69875e6edeff02291e688c97caafe2f8902e4e19b49d3e78b4cab",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "209fbbe0ad52d9235e37badf9cadfe4dbdc87203179c0899e738b39ade42177b",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "rand_chacha",
       "version": "0.3.1",
       "targets": [
@@ -8414,6 +10182,41 @@
         {
           "path": "LICENSE-APACHE",
           "sha256": "aaff376532ea30a0cd5330b9502ad4a4c8bf769c539c87ffe78819d188a18ebf",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "209fbbe0ad52d9235e37badf9cadfe4dbdc87203179c0899e738b39ade42177b",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "rand_chacha",
+      "version": "0.9.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-random/rand",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb",
+        "url": "https://static.crates.io/crates/rand_chacha/rand_chacha-0.9.0.crate"
+      },
+      "notices": [
+        {
+          "path": "COPYRIGHT",
+          "sha256": "90eb64f0279b0d9432accfa6023ff803bc4965212383697eee27a0f426d5f8d5",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "35242e7a83f69875e6edeff02291e688c97caafe2f8902e4e19b49d3e78b4cab",
           "origin": "package"
         },
         {
@@ -8840,6 +10643,36 @@
     },
     {
       "name": "reqwest",
+      "version": "0.12.28",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/seanmonstar/reqwest",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147",
+        "url": "https://static.crates.io/crates/reqwest/reqwest-0.12.28.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "751963a8b88c0e3a9f27e98933079fbcf09b9998b2c13ac49c2e4d58444520d6",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "47d4e1803702728e03d30f8a848ae2249ba274bbd9f8443e803f7924d83cd371",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "reqwest",
       "version": "0.13.5",
       "targets": [
         "aarch64-apple-darwin",
@@ -8932,6 +10765,36 @@
         {
           "path": "LICENSE",
           "sha256": "979d35e1d157289100ba2a7eb13fffe4e7a1b93506c755c4c66890918e467c4e",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "rtrb",
+      "version": "0.3.6",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/mgeier/rtrb",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "342e1478a6e1c839e7405033eabfdc954d4d5dabd39f34e83420a43a95acfb04",
+        "url": "https://static.crates.io/crates/rtrb/rtrb-0.3.6.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -9361,7 +11224,12 @@
       "name": "rustls-native-certs",
       "version": "0.8.5",
       "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR ISC OR MIT",
@@ -9606,6 +11474,36 @@
       ]
     },
     {
+      "name": "ryu",
+      "version": "1.0.22",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0 OR BSL-1.0",
+      "repository": "https://github.com/dtolnay/ryu",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a50f4cf475b65d88e057964e0e9bb1f0aa9bbb2036dc65c64596b42932536984",
+        "url": "https://static.crates.io/crates/ryu/ryu-1.0.22.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-BOOST",
+          "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "safe_arch",
       "version": "0.7.4",
       "targets": [
@@ -9705,6 +11603,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "fb77f0a9c53e473abe5103c8632ef9f0f2874d4fb3f17cb2d8c661aab9cee9d7",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "scratch",
+      "version": "1.0.9",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/scratch",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d68f2ec51b097e4c1a75b681a8bec621909b5e91f15bb7b840c4f2f7b01148b2",
+        "url": "https://static.crates.io/crates/scratch/scratch-1.0.9.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -10089,6 +12017,36 @@
       ]
     },
     {
+      "name": "serde_urlencoded",
+      "version": "0.7.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT/Apache-2.0",
+      "repository": "https://github.com/nox/serde_urlencoded",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd",
+        "url": "https://static.crates.io/crates/serde_urlencoded/serde_urlencoded-0.7.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "b9eb266294324f672cbe945fe8f2e32f85024f0d61a1a7d14382cdde0ac44769",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "serdect",
       "version": "0.4.3",
       "targets": [
@@ -10120,6 +12078,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "2ca9996043628ad4dea1408974e1d92d3932f6acf9db8ffb7faecbfa6d928997",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "sha1",
+      "version": "0.10.7",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/RustCrypto/hashes",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8",
+        "url": "https://static.crates.io/crates/sha1/sha1-0.10.7.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1",
           "origin": "package"
         }
       ]
@@ -10228,6 +12216,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "4455bf75a91154108304cb283e0fea9948c14f13e20d60887cf2552449dea3b1",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "signal-hook-registry",
+      "version": "1.4.9",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/vorner/signal-hook",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34",
+        "url": "https://static.crates.io/crates/signal-hook-registry/signal-hook-registry-1.4.9.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "503558bfefe66ca15e4e3f7955b3cb0ec87fd52f29bf24b336af7bd00e946d5c",
           "origin": "package"
         }
       ]
@@ -10638,6 +12656,31 @@
     },
     {
       "name": "strsim",
+      "version": "0.10.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/dguo/strsim-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "73473c0e59e6d5812c5dfe2a064a6444949f089e20eec9a2e5506596494e4623",
+        "url": "https://static.crates.io/crates/strsim/strsim-0.10.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "1e697ce8d21401fbf1bddd9b5c3fd4c4c79ae1e3bdf51f81761c85e11d5a89cd",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "strsim",
       "version": "0.11.1",
       "targets": [
         "aarch64-apple-darwin",
@@ -10694,6 +12737,36 @@
         {
           "path": "LICENSE",
           "sha256": "d1fc1bc0d155df60b2e7705b6b2ae02a05c96f948e1cec6e2fb86360b09f346b",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "syn",
+      "version": "1.0.109",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/syn",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237",
+        "url": "https://static.crates.io/crates/syn/syn-1.0.109.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -11252,6 +13325,36 @@
       ]
     },
     {
+      "name": "termcolor",
+      "version": "1.4.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Unlicense OR MIT",
+      "repository": "https://github.com/BurntSushi/termcolor",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755",
+        "url": "https://static.crates.io/crates/termcolor/termcolor-1.4.1.crate"
+      },
+      "notices": [
+        {
+          "path": "COPYING",
+          "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "thiserror-impl",
       "version": "1.0.69",
       "targets": [
@@ -11669,6 +13772,31 @@
         {
           "path": "LICENSE",
           "sha256": "253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "tokio-tungstenite",
+      "version": "0.29.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/snapview/tokio-tungstenite",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c",
+        "url": "https://static.crates.io/crates/tokio-tungstenite/tokio-tungstenite-0.29.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "fdd55e2b2da854b0fbdc1e607df7c2ba1e1ebf91ecb77c515511ebeef972bc8f",
           "origin": "package"
         }
       ]
@@ -12133,6 +14261,36 @@
       ]
     },
     {
+      "name": "tungstenite",
+      "version": "0.29.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/snapview/tungstenite-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "6c01152af293afb9c7c2a57e4b559c5620b421f6d133261c60dd2d0cdb38e6b8",
+        "url": "https://static.crates.io/crates/tungstenite/tungstenite-0.29.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "7fea0ee51a4ca5d5cea7464135fd55e8b09caf3a61da3d451ac8a22af95c033f",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "typeid",
       "version": "1.0.3",
       "targets": [
@@ -12488,6 +14646,41 @@
         "kind": "crates.io",
         "archive_sha256": "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8",
         "url": "https://static.crates.io/crates/unicode-segmentation/unicode-segmentation-1.13.3.crate"
+      },
+      "notices": [
+        {
+          "path": "COPYRIGHT",
+          "sha256": "23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "unicode-width",
+      "version": "0.1.14",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/unicode-rs/unicode-width",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af",
+        "url": "https://static.crates.io/crates/unicode-width/unicode-width-0.1.14.crate"
       },
       "notices": [
         {
@@ -12953,6 +15146,86 @@
           "path": "LICENSE-MIT",
           "sha256": "86dd7f026f916daf7511e39951ad8ea8cf55a8db67ae64060dacf829761c18f3",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "webrtc-sys-build",
+      "version": "0.3.22",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "vendored",
+        "path": "packages/bloat_matrix/rust/vendor/webrtc-sys-build",
+        "upstream_archive_sha256": "9f7b1ca1aca42ba883ca4f6afadf6ce77f9692b25ac72510e5ead654ef2a0ebb",
+        "upstream_url": "https://static.crates.io/crates/webrtc-sys-build/webrtc-sys-build-0.3.22.crate",
+        "source_tree_sha256": "a6f09ab6464903b4d49cb210b2cfc30980e7dc84f4c580ec046309ad0c4f3149"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json (vendored with Bloat patches; see its BLOAT-PATCH.md)."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
+        }
+      ]
+    },
+    {
+      "name": "webrtc-sys",
+      "version": "0.4.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/livekit/rust-sdks",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "18083241b90ba273fb00d16629897f0dffb5614b5cc7e0a2f9efe4e628d4799b",
+        "url": "https://static.crates.io/crates/webrtc-sys/webrtc-sys-0.4.0.crate"
+      },
+      "notices": [
+        {
+          "path": "NOTICE.md",
+          "sha256": "d6aea75749fea86fda6bf81453bfb507a005de04d21d8a77ef9625fd19c39cc7",
+          "origin": "package"
+        },
+        {
+          "path": "src/lazy_load_deps_for/LICENSE.txt",
+          "sha256": "670cfb02946c9f4dd2591768127928f2897ce8cc5dc3411469c19e9de152746f",
+          "origin": "package"
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-LICENSE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/LICENSE",
+          "provenance": "Exact repository LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/livekit-rust-sdks-NOTICE.txt",
+          "sha256": "6d0f7c5e0deb284362296c5da110dd353831da2e67ca77cb5abc051b951b0fac",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/livekit/rust-sdks/505e01afc625ccc18dd49ed6542d7afb8e74c772/NOTICE",
+          "provenance": "Exact repository NOTICE from the same commit."
         }
       ]
     },

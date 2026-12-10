@@ -14,10 +14,12 @@ fixture-diagnostics = []
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 futures-util = "0.3"
+getrandom = "0.4"
 http = "1"
 imagesize = { version = "=0.15.0", default-features = false, features = ["gif", "heif", "jpeg", "png", "webp"] }
-matrix-sdk = { version = "=0.19.1", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite", "rustls-aws-lc-rs", "markdown"] }
+matrix-sdk = { version = "=0.19.1", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite", "rustls-aws-lc-rs", "markdown", "experimental-send-custom-to-device"] }
 matrix-sdk-crypto = "=0.19.1"
 matrix-sdk-ui = "=0.19.1"
 mime = "0.3"
@@ -30,6 +32,19 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 tokio-util = "0.7"
 url = "2"
 zeroize = "1"
+
+# Calls: LiveKit's Rust SDK over WebRTC built from source (see
+# docs/calls-plan.md). Only Apple targets have a WebRTC build so far; other
+# platforms report calls as unavailable.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+livekit = { version = "=0.13.0", default-features = false, features = ["native", "__rustls-tls"] }
+# Feature-only: LiveKit's transports trust the system's root certificates,
+# with rustls's provider left to Bloat (aws-lc-rs). Its own TLS features would
+# also compile ring in as a second rustls provider.
+livekit-reqwest = { package = "reqwest", version = "0.12", default-features = false, features = ["rustls-tls-native-roots-no-provider"] }
+livekit-tungstenite = { package = "tokio-tungstenite", version = "0.29", default-features = false, features = ["rustls-tls-native-roots"] }
+# LiveKit's HTTP client takes rustls's process-wide provider (see calls/media.rs).
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 
 # Android's TLS verifier needs the JVM; see src/android.rs. Both are already
 # in the graph through reqwest at these versions.
@@ -66,9 +81,10 @@ matrix-sdk-sqlite = { path = "vendor/matrix-sdk-sqlite" }
 matrix-sdk-search = { path = "vendor/matrix-sdk-search" }
 matrix-sdk-common = { path = "vendor/matrix-sdk-common" }
 eyeball = { path = "vendor/eyeball" }
+webrtc-sys-build = { path = "vendor/webrtc-sys-build" }
 
 [workspace]
-exclude = ["vendor/ruma-common", "vendor/matrix-sdk", "vendor/matrix-sdk-ui", "vendor/matrix-sdk-sqlite", "vendor/matrix-sdk-search"]
+exclude = ["vendor/ruma-common", "vendor/matrix-sdk", "vendor/matrix-sdk-ui", "vendor/matrix-sdk-sqlite", "vendor/matrix-sdk-search", "vendor/webrtc-sys-build"]
 members = ["vendor/matrix-sdk-common", "vendor/eyeball"]
 default-members = ["."]
 resolver = "3"

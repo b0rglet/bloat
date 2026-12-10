@@ -112,6 +112,16 @@
           "sha256": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a"
         }
       ]
+    },
+    {
+      "id": "LiveKit WebRTC",
+      "version": "a6e44487fb2a1bf9d6e741fe25cb21d21d478215",
+      "source_url": "https://github.com/webrtc-sdk/webrtc/tree/a6e44487fb2a1bf9d6e741fe25cb21d21d478215",
+      "license": "BSD-3-Clause AND BSD-2-Clause AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND MIT AND IJG AND Zlib",
+      "license_file": "licenses/source-assets/livekit-webrtc-LICENSE.md",
+      "license_sha256": "7971da0c55ec19bd7cbfe67ba7834414aab18be947b5ca39cc537cb6ec715aee",
+      "description": "WebRTC and the third-party code it links, built from source for Bloat's Apple calls (packages/bloat_matrix/webrtc). The notices are the union of those WebRTC's licence script generated for each Apple target, including the small permissive and public-domain notices (fft, ooura, g711, g722, spl_sqrt_floor) the expression does not name; tool/webrtc_apple.dart keeps them in step with the recorded builds.",
+      "files": []
     }
   ]
 }

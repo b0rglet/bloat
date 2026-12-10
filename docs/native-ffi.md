@@ -156,6 +156,58 @@ dependencies, native service tests and desktop runtime validation separately.
 Cross-compiling the Matrix library or testing the D-Bus protocol does not by
 itself validate the Flutter engine, display server or OS credential service.
 
+### WebRTC for calls (Apple targets)
+
+Calls use LiveKit's Rust SDK over LiveKit's WebRTC fork, which Bloat builds
+from source; see the [calls plan](calls-plan.md). `webrtc-sys` would download
+a prebuilt WebRTC, so the vendored `webrtc-sys-build`
+([`BLOAT-PATCH.md`](../packages/bloat_matrix/rust/vendor/webrtc-sys-build/BLOAT-PATCH.md))
+has no download path: each target reads its library from
+`LK_CUSTOM_WEBRTC_<TARGET>` when set, otherwise from the recorded path below,
+and fails without one. Only Apple targets depend on LiveKit so far.
+
+- [`webrtc/sources.json`](../packages/bloat_matrix/webrtc/sources.json) pins
+  every git dependency of `webrtc-sdk/webrtc` at `a6e4448` (the revision
+  `webrtc-sys` 0.4.0 expects) by hash, including the macOS and iOS ones.
+  [`webrtc/default.nix`](../packages/bloat_matrix/webrtc/default.nix) unpacks
+  them, applies LiveKit's patches from the hash-locked `webrtc-sys` crate, and
+  builds GN at the revision WebRTC's DEPS names. Chromium's downloaded clang,
+  sysroots and hooks are not used.
+- [`webrtc/build-apple.sh`](../packages/bloat_matrix/webrtc/build-apple.sh)
+  compiles one or more Apple targets outside the sandbox, as dnix's Apple Rust
+  build does: nixpkgs' LLVM 23 clang and tools against the pinned Xcode's SDK
+  and linker (this Chromium passes flags Apple's clang 21 rejects), and no
+  software H.264/H.265 codec (VideoToolbox provides them). It produces
+  `lib/libwebrtc.a`, the headers, GN's define files and the target's
+  third-party notices, and adds them to the Nix store as a content-addressed
+  path, so the path names the bytes.
+- [`rust/webrtc-libraries.toml`](../packages/bloat_matrix/rust/webrtc-libraries.toml)
+  records that path per target. The patched crate reads it relative to its own
+  source, so local Cargo builds from any directory and dnix's Apple build
+  agree; a missing path fails the build with the command to run.
+- [`licenses/source-assets/livekit-webrtc-LICENSE.md`](../licenses/source-assets/livekit-webrtc-LICENSE.md)
+  is the union of every recorded target's notices, listed in the source asset
+  manifest so the app's licence page includes them.
+
+```sh
+dart tool/webrtc_apple.dart                 # build any missing recorded library
+dart tool/webrtc_apple.dart --verify TARGET # rebuild; require the same path
+dart tool/webrtc_apple.dart --update TARGET # record a new build
+dart tool/webrtc_apple.dart --notices       # rewrite the merged notices
+```
+
+`--update` also rewrites the merged notices and their manifest checksum once
+every Apple target is recorded; the other modes fail if the notices no longer
+match the recorded builds. Rerun `dart tool/native_licenses.dart --generate`
+afterwards.
+
+Results are kept from garbage collection by roots in `.tools/webrtc-roots`.
+Each Apple target is a large C++ build. To regenerate `sources.json` for
+another WebRTC revision, list the dependencies with `gclient2nix eval` (with
+`checkout_mac` and `checkout_ios` set) and hash them in parallel under unique
+names; nurl's own prefetches share one placeholder output path and run one at
+a time.
+
 ## HTTP transport
 
 Account requests and the bounded media downloader share the user agent,

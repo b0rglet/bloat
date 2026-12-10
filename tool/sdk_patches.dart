@@ -38,6 +38,10 @@ const sdkPackages = {
     '0.19.1',
     '2c19e7636e14fd01ce07856e3ed1bd116a00fa05661ea4b9b88f8970bb4b291d',
   ),
+  'webrtc-sys-build': (
+    '0.3.22',
+    '9f7b1ca1aca42ba883ca4f6afadf6ce77f9692b25ac72510e5ead654ef2a0ebb',
+  ),
 };
 Directory? defaultCargoHome({
   required Map<String, String> environment,

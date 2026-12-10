@@ -6,6 +6,7 @@
       project = dnix.lib.package { src = self; config = ./dnix.json; };
       windows = [ "x86_64-pc-windows-msvc" "aarch64-pc-windows-msvc" ];
       android = [ "aarch64-linux-android" "x86_64-linux-android" ];
+      webrtcFor = system: import ./webrtc { pkgs = dnix.inputs.nixpkgs.legacyPackages.${system}; };
     in project // {
       packages = builtins.mapAttrs (system: packages:
         let
@@ -52,6 +53,26 @@
                   replaced));
           });
         in packages // overrides // { inherit all; default = all; }
+          // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+            webrtc-source = (webrtcFor system).source;
+          }
       ) project.packages;
+      # LiveKit's WebRTC for the Apple targets, compiled with the pinned Xcode
+      # outside the sandbox; see webrtc/build-apple.sh.
+      devShells = builtins.mapAttrs (system: shells:
+        let
+          pkgs = dnix.inputs.nixpkgs.legacyPackages.${system};
+          webrtc = webrtcFor system;
+          build = pkgs.writeShellScriptBin "webrtc-apple-build" ''
+            exec ${./webrtc/build-apple.sh} "$@"
+          '';
+        in shells // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+          webrtc-apple = pkgs.mkShellNoCC {
+            packages = webrtc.tools ++ [ build ];
+            WEBRTC_SOURCE = webrtc.source;
+            WEBRTC_SETTINGS = shells.apple.DNIX_SETTINGS;
+          };
+        }
+      ) project.devShells;
     };
 }

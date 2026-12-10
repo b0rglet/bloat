@@ -96,7 +96,7 @@ pub(super) fn normalize_homeserver(input: &str) -> Result<Url, CoreError> {
     Ok(url)
 }
 
-fn is_loopback_url(url: &Url) -> bool {
+pub(super) fn is_loopback_url(url: &Url) -> bool {
     match url.host() {
         Some(url::Host::Domain("localhost")) => true,
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),

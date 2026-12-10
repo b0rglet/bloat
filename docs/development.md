@@ -1568,6 +1568,67 @@ avoid printing credentials into automated logs. These accounts and data are
 separate from each disposable test run. There is no login agent or auto-start
 service; `stop` retains data for the next `serve`.
 
+## Disposable MatrixRTC backend
+
+[`rtc_fixture.dart`](../tool/rtc_fixture.dart) starts a call backend for tests:
+a disposable Tuwunel fixture, a LiveKit SFU and the MatrixRTC authorization
+service (lk-jwt-service), from the nixpkgs pinned through dnix
+(LiveKit 1.13.10, lk-jwt-service 0.9.0, `lk` 2.18.8). `LocalRtcStack.start()`
+returns once all three answer; `stop()` ends them and deletes the run directory.
+Each run has a random LiveKit API key and secret in a 0600 file there.
+
+Every listener binds 127.0.0.1: the SFU uses one loopback UDP port and no
+ICE/TCP, which LiveKit would bind on all interfaces. The homeserver advertises
+the authorization service as a `livekit` transport through MSC4143's
+`rtc/transports` endpoint and `org.matrix.msc4143.rtc_foci` in its client
+well-known.
+
+The authorization service validates OpenID tokens with an `https` request to
+`/_matrix/federation/v1/openid/userinfo` on the token's server name. Tuwunel
+serves that endpoint with federation disabled. The fixture's server name is
+therefore `127.0.0.1:<port>`, the port of a Dart TLS front that forwards only
+that path. On macOS the service's verifier trusts only the OS store, so the
+fixture sets `LIVEKIT_INSECURE_SKIP_VERIFY_TLS` rather than changing Keychain
+trust. Proxy variables point every non-loopback request at a closed port.
+
+```sh
+dart test tool/test_rtc_fixture.dart
+```
+
+The check runs headless in about ten seconds. Two users exchange OpenID tokens
+for LiveKit grants, and the SFU admits both, as `lk` and the server API confirm.
+The SFU rejects a grant with a bad signature, and the service rejects a forged
+or unknown token. Tuwunel 1.9.4 does not implement MSC4140 delayed events. It
+ignores `org.matrix.msc4140.delay` and applies the state event immediately, so
+clients must check `unstable_features` before relying on a delayed leave.
+Tuwunel also lacks the homeserver-proxied MSC4195 endpoints. The authorization
+service therefore runs in its deprecated standalone mode, and clients call it
+directly: `/sfu/get` for state-event memberships, as Bloat sends them, or
+`/get_token` for MSC4143 sticky-event memberships.
+
+### Native call tests
+
+```sh
+dart tool/run_native_call_tests.dart
+```
+
+This starts the backend above, registers six disposable accounts and runs the
+ignored `calls_fixture_` tests in `bloat_core`, passing the password on the
+test's standard input. Two Bloat devices join a room call, get grants for the
+same LiveKit room under their `@user:server:DEVICE` identities, see each other
+as Bloat participants and exchange Olm-encrypted media keys; when one leaves,
+the other sees the call empty and replaces its key. On Apple hosts a second
+pair also connects to the SFU: a tone one device sends stays silent at the
+other until the sender's MatrixRTC key is applied, then arrives decrypted. A
+third test joins matrix-js-sdk (the library Element Call uses, driven through
+`tool/matrix_js_client.mjs`; set it up with `dart tool/setup_matrix_interop.dart`)
+to the same call: each side sees the other's membership and decrypts the
+other's key, and Bloat sees the call empty when matrix-js-sdk leaves. Media is
+synthetic: no test opens the microphone, camera or screen, so nothing prompts.
+The Apple tests need the source-built WebRTC recorded in
+`packages/bloat_matrix/rust/webrtc-libraries.toml`; see
+[Native build and ABI](native-ffi.md).
+
 ## Remaining milestone 0 work
 
 This heading is retained for existing links. The

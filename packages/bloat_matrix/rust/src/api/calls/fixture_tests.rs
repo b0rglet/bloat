@@ -1,0 +1,693 @@
+//! Call signalling between two Bloat devices on the disposable MatrixRTC
+//! stack. Run with `dart tool/run_native_call_tests.dart`.
+
+use std::time::Duration;
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use matrix_sdk::{
+    Client,
+    config::SyncSettings,
+    ruma::{
+        OwnedRoomId,
+        api::client::{room::create_room, uiaa},
+        events::{InitialStateEvent, StateEventType, room::encryption::RoomEncryptionEventContent},
+    },
+};
+use serde_json::Value;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio_util::sync::CancellationToken;
+
+use super::{CallIntent, CallUpdate, MediaKey, RtcCall, membership};
+use crate::api::ChatSession;
+
+struct Fixture {
+    server: String,
+    livekit: String,
+    password: String,
+}
+
+/// The fixture's settings; the password is read from standard input once per
+/// test process.
+fn fixture() -> &'static Fixture {
+    static FIXTURE: std::sync::OnceLock<Fixture> = std::sync::OnceLock::new();
+    FIXTURE.get_or_init(read_fixture)
+}
+
+fn read_fixture() -> Fixture {
+    let server = std::env::var("BLOAT_TEST_SERVER").expect("local test server URL");
+    let livekit = std::env::var("BLOAT_TEST_LIVEKIT_URL").expect("local LiveKit URL");
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .expect("private fixture pipe");
+    let credentials: Value = serde_json::from_str(&line).expect("fixture credentials");
+    Fixture {
+        server,
+        livekit,
+        password: credentials["password"]
+            .as_str()
+            .expect("password")
+            .to_owned(),
+    }
+}
+
+async fn sign_in(fixture: &Fixture, name: &str, dir: &tempfile::TempDir) -> ChatSession {
+    let session = ChatSession::login(
+        fixture.server.clone(),
+        name.to_owned(),
+        fixture.password.clone(),
+        dir.path().to_str().unwrap().to_owned(),
+        "bloat-local-test-key-not-a-real-account-secret".to_owned(),
+    )
+    .await
+    .unwrap();
+    session.client.sync_once(settings()).await.unwrap();
+    // Bloat shares keys with cross-signed devices only.
+    if let Err(error) = session
+        .client
+        .encryption()
+        .bootstrap_cross_signing(None)
+        .await
+    {
+        let response = error.as_uiaa_response().expect("password UIAA challenge");
+        let mut auth = uiaa::Password::new(
+            uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(
+                session.client.user_id().unwrap().to_string(),
+            )),
+            fixture.password.clone(),
+        );
+        auth.session = response.session.clone();
+        session
+            .client
+            .encryption()
+            .bootstrap_cross_signing(Some(uiaa::AuthData::Password(auth)))
+            .await
+            .unwrap();
+    }
+    session
+}
+
+fn settings() -> SyncSettings {
+    SyncSettings::default().timeout(Duration::from_millis(50))
+}
+
+/// Keeps `client` syncing until the token is cancelled, as the app does.
+fn keep_syncing(client: Client, stop: CancellationToken) {
+    tokio::spawn(async move {
+        while !stop.is_cancelled() {
+            if client.sync_once(settings()).await.is_err() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+    });
+}
+
+/// Reads updates until `done` finds what it waits for.
+async fn until<T>(
+    updates: &mut UnboundedReceiver<CallUpdate>,
+    seen: &mut Vec<CallUpdate>,
+    what: &str,
+    mut done: impl FnMut(&[CallUpdate]) -> Option<T>,
+) -> T {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        loop {
+            if let Some(found) = done(seen) {
+                return found;
+            }
+            seen.push(updates.recv().await.expect("call updates"));
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {what}; saw {seen:#?}"))
+}
+
+fn own_keys(seen: &[CallUpdate]) -> Vec<MediaKey> {
+    seen.iter()
+        .filter_map(|update| match update {
+            CallUpdate::OwnKey(key) => Some(key.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn remote_key<'a>(seen: &'a [CallUpdate], identity: &str) -> Option<&'a MediaKey> {
+    seen.iter().rev().find_map(|update| match update {
+        CallUpdate::RemoteKey {
+            identity: from,
+            key,
+        } if from == identity => Some(key),
+        _ => None,
+    })
+}
+
+fn claims(jwt: &str) -> Value {
+    let payload = jwt.split('.').nth(1).expect("JWT payload");
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+}
+
+async fn encrypted_room(alice: &Client, bob: &Client) -> OwnedRoomId {
+    let mut request = create_room::v3::Request::new();
+    request.invite = vec![bob.user_id().unwrap().to_owned()];
+    request.initial_state = vec![
+        InitialStateEvent::with_empty_state_key(
+            RoomEncryptionEventContent::with_recommended_defaults(),
+        )
+        .to_raw_any(),
+    ];
+    // As Element creates rooms: everyone may join calls.
+    request.power_level_content_override = Some(
+        matrix_sdk::ruma::serde::Raw::new(&serde_json::json!({
+            "events": { membership::MEMBER_EVENT_TYPE: 0 },
+        }))
+        .unwrap()
+        .cast_unchecked(),
+    );
+    let room_id = alice
+        .create_room(request)
+        .await
+        .unwrap()
+        .room_id()
+        .to_owned();
+    bob.join_room_by_id(&room_id).await.unwrap();
+    room_id
+}
+
+/// Two signed-in, cross-signed devices in an encrypted room that lets
+/// everyone join calls, both syncing until `stop` is cancelled.
+struct Pair {
+    _sessions: (ChatSession, ChatSession),
+    _dirs: (tempfile::TempDir, tempfile::TempDir),
+    clients: (Client, Client),
+    rooms: (matrix_sdk::Room, matrix_sdk::Room),
+    stop: CancellationToken,
+}
+
+async fn pair(first: &str, second: &str) -> Pair {
+    let fixture = fixture();
+    let (alice_dir, bob_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let alice = sign_in(fixture, first, &alice_dir).await;
+    let bob = sign_in(fixture, second, &bob_dir).await;
+    let (alice_client, bob_client) = ((*alice.client).clone(), (*bob.client).clone());
+    let room_id = encrypted_room(&alice_client, &bob_client).await;
+    let stop = CancellationToken::new();
+    keep_syncing(alice_client.clone(), stop.clone());
+    keep_syncing(bob_client.clone(), stop.clone());
+    // Each must know the other's cross-signed device before sharing keys.
+    for (client, other) in [(&alice_client, &bob_client), (&bob_client, &alice_client)] {
+        client
+            .encryption()
+            .request_user_identity(other.user_id().unwrap())
+            .await
+            .unwrap();
+    }
+    let wait_for_room = |client: Client| {
+        let room_id = room_id.clone();
+        async move {
+            for _ in 0..200 {
+                if let Some(room) = client.get_room(&room_id)
+                    && room.state() == matrix_sdk::RoomState::Joined
+                {
+                    return room;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("room never joined");
+        }
+    };
+    let alice_room = wait_for_room(alice_client.clone()).await;
+    let bob_room = wait_for_room(bob_client.clone()).await;
+    Pair {
+        _sessions: (alice, bob),
+        _dirs: (alice_dir, bob_dir),
+        clients: (alice_client, bob_client),
+        rooms: (alice_room, bob_room),
+        stop,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
+async fn calls_fixture_two_bloat_devices_share_membership_and_keys() {
+    let fixture = fixture();
+    let pair = pair("call_alice", "call_bob").await;
+    let (alice_client, bob_client) = pair.clients.clone();
+    let (alice_room, bob_room) = pair.rooms.clone();
+    let stop = pair.stop.clone();
+
+    assert!(
+        !membership::supports_delayed_events(&alice_client).await,
+        "the fixture's Tuwunel has no MSC4140; the leave must not be scheduled"
+    );
+
+    let (alice_call, mut alice_updates) =
+        RtcCall::join(alice_client.clone(), alice_room.clone(), CallIntent::Audio)
+            .await
+            .unwrap();
+    let (bob_call, mut bob_updates) =
+        RtcCall::join(bob_client.clone(), bob_room.clone(), CallIntent::Video)
+            .await
+            .unwrap();
+    let alice_identity = alice_call.identity();
+    let bob_identity = bob_call.identity();
+    assert_eq!(
+        alice_identity,
+        format!(
+            "{}:{}",
+            alice_client.user_id().unwrap(),
+            alice_client.device_id().unwrap()
+        )
+    );
+
+    // Both get grants for the same LiveKit room, as themselves.
+    let (alice_url, alice_jwt) = alice_call.sfu();
+    let (bob_url, bob_jwt) = bob_call.sfu();
+    assert_eq!(alice_url, fixture.livekit);
+    assert_eq!(bob_url, fixture.livekit);
+    let (alice_claims, bob_claims) = (claims(alice_jwt), claims(bob_jwt));
+    assert_eq!(alice_claims["sub"], alice_identity.as_str());
+    assert_eq!(bob_claims["sub"], bob_identity.as_str());
+    assert_eq!(alice_claims["video"]["room"], bob_claims["video"]["room"]);
+
+    // Each sees the other as a Bloat participant and gets the other's key.
+    let (mut alice_seen, mut bob_seen) = (Vec::new(), Vec::new());
+    let sees = |identity: String| {
+        move |seen: &[CallUpdate]| {
+            seen.iter().rev().find_map(|update| match update {
+                CallUpdate::Participants(list) => list
+                    .iter()
+                    .find(|p| p.identity == identity)
+                    .map(|p| (p.bloat, p.intent.clone())),
+                _ => None,
+            })
+        }
+    };
+    assert_eq!(
+        until(
+            &mut alice_updates,
+            &mut alice_seen,
+            "Bob's membership",
+            sees(bob_identity.clone())
+        )
+        .await,
+        (true, Some("video".to_owned()))
+    );
+    assert_eq!(
+        until(
+            &mut bob_updates,
+            &mut bob_seen,
+            "Alice's membership",
+            sees(alice_identity.clone())
+        )
+        .await,
+        (true, Some("audio".to_owned()))
+    );
+    let from_bob = until(&mut alice_updates, &mut alice_seen, "Bob's key", |seen| {
+        remote_key(seen, &bob_identity).cloned()
+    })
+    .await;
+    let from_alice = until(&mut bob_updates, &mut bob_seen, "Alice's key", |seen| {
+        remote_key(seen, &alice_identity).cloned()
+    })
+    .await;
+    assert!(
+        own_keys(&bob_seen).contains(&from_bob),
+        "Alice got Bob's own key"
+    );
+    assert!(
+        own_keys(&alice_seen).contains(&from_alice),
+        "Bob got Alice's own key"
+    );
+
+    // When Bob leaves, Alice sees the call empty and replaces her key.
+    let before = own_keys(&alice_seen).last().unwrap().index;
+    bob_call.leave().await;
+    until(&mut alice_updates, &mut alice_seen, "Bob leaving", |seen| {
+        matches!(seen.last(), Some(CallUpdate::Participants(list)) if list.is_empty()).then_some(())
+    })
+    .await;
+    let rotated = until(&mut alice_updates, &mut alice_seen, "a new key", |seen| {
+        own_keys(seen)
+            .into_iter()
+            .find(|key| key.index == keys_next(before))
+    })
+    .await;
+    assert_ne!(rotated.key, own_keys(&alice_seen)[0].key);
+
+    // Bob's membership state is empty after leaving.
+    let key = membership::state_key(
+        bob_client.user_id().unwrap().as_str(),
+        bob_client.device_id().unwrap().as_str(),
+        bob_room.clone_info().room_version(),
+    );
+    let mut content = Value::Null;
+    for _ in 0..100 {
+        if let Some(matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState::Sync(raw)) =
+            bob_room
+                .get_state_event(StateEventType::from(membership::MEMBER_EVENT_TYPE), &key)
+                .await
+                .unwrap()
+        {
+            content = raw.deserialize_as::<Value>().unwrap()["content"].clone();
+            if content == serde_json::json!({}) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(content, serde_json::json!({}));
+
+    alice_call.leave().await;
+    stop.cancel();
+}
+
+fn keys_next(index: u8) -> u8 {
+    super::keys::next_index(Some(index))
+}
+
+/// Root mean square of one frame's samples.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn rms(samples: &[i16]) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+    (sum / samples.len() as f64).sqrt()
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
+async fn calls_fixture_encrypted_audio_reaches_the_other_bloat_device() {
+    use futures_util::StreamExt as _;
+    use livekit::{RoomEvent, track::RemoteTrack, webrtc::audio_stream::native::NativeAudioStream};
+
+    use super::media::{self, CallMedia};
+
+    let pair = pair("call_carol", "call_dave").await;
+    let (carol_client, dave_client) = pair.clients.clone();
+    let (carol_room, dave_room) = pair.rooms.clone();
+    let (carol_call, mut carol_updates) =
+        RtcCall::join(carol_client, carol_room, CallIntent::Audio)
+            .await
+            .unwrap();
+    let (dave_call, mut dave_updates) = RtcCall::join(dave_client, dave_room, CallIntent::Audio)
+        .await
+        .unwrap();
+    let carol_identity = carol_call.identity();
+
+    let (url, jwt) = carol_call.sfu();
+    let (mut carol_media, _carol_events) =
+        CallMedia::connect(url, jwt, &carol_identity).await.unwrap();
+    let (url, jwt) = dave_call.sfu();
+    let (mut dave_media, mut dave_events) = CallMedia::connect(url, jwt, &dave_call.identity())
+        .await
+        .unwrap();
+
+    // Carol speaks: a 440 Hz tone, encrypted with her MatrixRTC key.
+    let source = media::audio_source();
+    carol_media.publish_audio(&source).await.unwrap();
+    let speaking = pair.stop.child_token();
+    tokio::spawn({
+        let source = source.clone();
+        let speaking = speaking.clone();
+        async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(10));
+            let mut frame = 0;
+            while !speaking.is_cancelled() {
+                tick.tick().await;
+                let _ = source.capture_frame(&media::tone(440.0, frame)).await;
+                frame += 1;
+            }
+        }
+    });
+
+    // Dave subscribes to Carol's track but holds back her key: her frames
+    // arrive and stay undecryptable, so he hears silence.
+    let mut held: Vec<CallUpdate> = Vec::new();
+    let mut frames = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            while let Ok(update) = carol_updates.try_recv() {
+                carol_media.apply(&update);
+            }
+            while let Ok(update) = dave_updates.try_recv() {
+                match update {
+                    CallUpdate::RemoteKey { .. } => held.push(update),
+                    other => dave_media.apply(&other),
+                }
+            }
+            if let Ok(Some(RoomEvent::TrackSubscribed {
+                track: RemoteTrack::Audio(track),
+                participant,
+                ..
+            })) = tokio::time::timeout(Duration::from_millis(50), dave_events.recv()).await
+                && participant.identity().as_str() == carol_identity
+            {
+                return NativeAudioStream::new(track.rtc_track(), media::SAMPLE_RATE as i32, 1);
+            }
+        }
+    })
+    .await
+    .expect("Dave never subscribed to Carol's track");
+    let mut silent = 0;
+    let mut loud = 0;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        while let Ok(update) = dave_updates.try_recv() {
+            held.push(update);
+        }
+        if let Ok(Some(frame)) =
+            tokio::time::timeout(Duration::from_millis(50), frames.next()).await
+        {
+            if rms(&frame.data) > 1_000.0 {
+                loud += 1
+            } else {
+                silent += 1
+            }
+        }
+    }
+    assert!(
+        held.iter().any(|update| matches!(update, CallUpdate::RemoteKey { identity, .. } if *identity == carol_identity)),
+        "Carol's key reached Dave"
+    );
+    assert!(
+        silent > 50 && loud == 0,
+        "without the key Dave heard {loud} loud and {silent} silent frames"
+    );
+
+    // With Carol's MatrixRTC key, Dave hears her tone.
+    for update in held.drain(..) {
+        dave_media.apply(&update);
+    }
+    let heard = tokio::time::timeout(Duration::from_secs(30), async {
+        let mut loud_frames = 0;
+        loop {
+            while let Ok(update) = dave_updates.try_recv() {
+                dave_media.apply(&update);
+            }
+            if let Ok(Some(frame)) =
+                tokio::time::timeout(Duration::from_millis(50), frames.next()).await
+                && rms(&frame.data) > 1_000.0
+            {
+                loud_frames += 1;
+                if loud_frames >= 50 {
+                    return loud_frames;
+                }
+            }
+        }
+    })
+    .await;
+    speaking.cancel();
+    assert!(
+        heard.is_ok(),
+        "Dave never heard Carol's tone after applying her key"
+    );
+
+    carol_media.close().await;
+    dave_media.close().await;
+    carol_call.leave().await;
+    dave_call.leave().await;
+    pair.stop.cancel();
+}
+
+/// matrix-js-sdk (what Element Call runs on) as an independent participant,
+/// driven through tool/matrix_js_client.mjs's JSON-line protocol.
+struct JsClient {
+    child: std::process::Child,
+    input: std::process::ChildStdin,
+    output: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+    next: u64,
+}
+
+impl JsClient {
+    fn start() -> Self {
+        let node = std::env::var("BLOAT_TEST_JS_NODE").expect("Node for the JS client");
+        let script = std::env::var("BLOAT_TEST_JS_CLIENT").expect("JS client script");
+        let mut child = std::process::Command::new(node)
+            .arg(script)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("JS client");
+        let input = child.stdin.take().unwrap();
+        let output = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+        Self {
+            child,
+            input,
+            output,
+            next: 0,
+        }
+    }
+
+    /// Runs one operation; the JS client answers each in order.
+    fn call(&mut self, mut operation: Value) -> Value {
+        use std::io::Write as _;
+        self.next += 1;
+        operation["id"] = serde_json::json!(self.next);
+        let op = operation["op"].clone();
+        tokio::task::block_in_place(|| {
+            writeln!(self.input, "{operation}").unwrap();
+            loop {
+                let line = self.output.next().expect("JS client output").unwrap();
+                let Ok(reply) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if reply["id"] == serde_json::json!(self.next) {
+                    assert!(reply.get("error").is_none(), "JS {op} failed: {reply}");
+                    return reply["result"].clone();
+                }
+            }
+        })
+    }
+}
+
+impl Drop for JsClient {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
+async fn calls_fixture_matrix_js_sdk_and_bloat_exchange_membership_and_keys() {
+    use base64::engine::general_purpose::STANDARD;
+
+    let fixture = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let bloat = sign_in(fixture, "call_erin", &dir).await;
+    let client = (*bloat.client).clone();
+    let mut js = JsClient::start();
+    let login = js.call(serde_json::json!({
+        "op": "login", "server": fixture.server, "user": "call_frank", "password": fixture.password,
+    }));
+    js.call(serde_json::json!({
+        "op": "bootstrap", "password": fixture.password, "passphrase": "bloat-local-test-passphrase",
+    }));
+    let js_user = matrix_sdk::ruma::OwnedUserId::try_from(login["user"].as_str().unwrap()).unwrap();
+    let js_identity = format!("{}:{}", js_user, login["device"].as_str().unwrap());
+
+    // Bloat's room, as Bloat creates group rooms: everyone may join calls.
+    let mut request = create_room::v3::Request::new();
+    request.invite = vec![js_user.clone()];
+    request.initial_state = vec![
+        InitialStateEvent::with_empty_state_key(
+            RoomEncryptionEventContent::with_recommended_defaults(),
+        )
+        .to_raw_any(),
+    ];
+    request.power_level_content_override = Some(
+        matrix_sdk::ruma::serde::Raw::new(&serde_json::json!({
+            "events": { membership::MEMBER_EVENT_TYPE: 0 },
+        }))
+        .unwrap()
+        .cast_unchecked(),
+    );
+    let room_id = client
+        .create_room(request)
+        .await
+        .unwrap()
+        .room_id()
+        .to_owned();
+    js.call(serde_json::json!({ "op": "join_room", "room": room_id }));
+    let stop = CancellationToken::new();
+    keep_syncing(client.clone(), stop.clone());
+    client
+        .encryption()
+        .request_user_identity(&js_user)
+        .await
+        .unwrap();
+    let room = client.get_room(&room_id).unwrap();
+
+    let (call, mut updates) = RtcCall::join(client.clone(), room, CallIntent::Audio)
+        .await
+        .unwrap();
+    let bloat_identity = call.identity();
+    let service = super::transport::livekit_service(&client).await.unwrap();
+    let joined = js.call(serde_json::json!({
+        "op": "rtc_join", "room": room_id, "service": service.as_str(),
+    }));
+    assert_eq!(joined["identity"], js_identity.as_str());
+
+    // Bloat sees matrix-js-sdk's membership (not a Bloat one) and its key.
+    let mut seen = Vec::new();
+    let js_member = until(&mut updates, &mut seen, "the JS membership", |seen| {
+        seen.iter().rev().find_map(|update| match update {
+            CallUpdate::Participants(list) => list
+                .iter()
+                .find(|p| p.identity == js_identity)
+                .map(|p| (p.bloat, p.intent.clone())),
+            _ => None,
+        })
+    })
+    .await;
+    assert_eq!(js_member, (false, Some("audio".to_owned())));
+    let from_js = until(&mut updates, &mut seen, "the JS key", |seen| {
+        remote_key(seen, &js_identity).cloned()
+    })
+    .await;
+
+    // matrix-js-sdk sees Bloat's membership, decrypts Bloat's key, and the key
+    // it reports for itself is the one Bloat received.
+    let own = own_keys(&seen);
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let keys = loop {
+        let keys = js.call(serde_json::json!({ "op": "rtc_keys" }));
+        let has = |identity: &str, key: &MediaKey| {
+            keys.as_array().unwrap().iter().any(|entry| {
+                entry["identity"] == identity
+                    && entry["index"] == u64::from(key.index)
+                    && entry["key"] == STANDARD.encode(key.key)
+            })
+        };
+        if own.iter().any(|key| has(&bloat_identity, key)) && has(&js_identity, &from_js) {
+            break keys;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "matrix-js-sdk keys: {keys}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert!(!keys.as_array().unwrap().is_empty());
+    let members = js.call(serde_json::json!({ "op": "rtc_members" }));
+    assert!(
+        members
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["user"] == client.user_id().unwrap().as_str()
+                && m["device"] == client.device_id().unwrap().as_str()),
+        "matrix-js-sdk members: {members}"
+    );
+
+    // When matrix-js-sdk leaves, Bloat sees the call empty.
+    js.call(serde_json::json!({ "op": "rtc_leave" }));
+    until(&mut updates, &mut seen, "the JS member leaving", |seen| {
+        matches!(seen.last(), Some(CallUpdate::Participants(list)) if list.is_empty()).then_some(())
+    })
+    .await;
+
+    call.leave().await;
+    js.call(serde_json::json!({ "op": "stop" }));
+    stop.cancel();
+}

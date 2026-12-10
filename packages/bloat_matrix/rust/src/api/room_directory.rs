@@ -249,6 +249,9 @@ impl ChatSession {
             creation.room_type = Some(matrix_sdk::ruma::room::RoomType::Space);
             request.creation_content = Some(Raw::new(&creation).expect("valid Space creation"));
         }
+        if !space {
+            request.power_level_content_override = Some(call_power_levels().cast_unchecked());
+        }
         if encrypted && !space {
             request.initial_state = vec![Raw::from_json_string(serde_json::json!({
             "type":"m.room.encryption", "state_key":"", "content":{"algorithm":"m.megolm.v1.aes-sha2"}
@@ -363,6 +366,26 @@ fn member_page(
     } else {
         None
     })
+}
+
+/// Lets every member join the room's calls, as Element's room creation does.
+/// Servers replace the default `events` map with an override's rather than
+/// merging it, so the defaults are restated.
+pub(super) fn call_power_levels() -> Raw<serde_json::Value> {
+    Raw::new(&serde_json::json!({
+        "events": {
+            "m.room.name": 50,
+            "m.room.power_levels": 100,
+            "m.room.history_visibility": 100,
+            "m.room.canonical_alias": 50,
+            "m.room.avatar": 50,
+            "m.room.tombstone": 100,
+            "m.room.server_acl": 100,
+            "m.room.encryption": 100,
+            super::calls::membership::MEMBER_EVENT_TYPE: 0,
+        },
+    }))
+    .expect("static power levels")
 }
 
 #[cfg(test)]

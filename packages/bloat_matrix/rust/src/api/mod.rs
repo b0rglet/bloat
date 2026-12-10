@@ -1,6 +1,7 @@
 pub mod account_profile;
 pub mod archive;
 pub mod auth;
+pub mod calls;
 mod client_setup;
 mod errors;
 pub mod history;
