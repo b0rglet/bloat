@@ -962,6 +962,8 @@ void main() {
       [
         call.phase,
         call.microphone,
+        call.camera,
+        call.screen,
         call.speaking,
         for (final member in call.members)
           [
@@ -971,22 +973,47 @@ void main() {
             member.connected,
             member.speaking,
             member.microphone,
+            member.camera,
+            member.screen,
           ],
+        call.notice,
         call.endedReason,
       ],
       [
         CallPhase.reconnecting,
         false,
         true,
-        ['@b:test', 'BDEVICE', true, true, false, true],
-        ['@c:test', 'CDEVICE', false, false, true, false],
+        ScreenShare.preview,
+        true,
+        ['@b:test', 'BDEVICE', true, true, false, true, true, false],
+        ['@c:test', 'CDEVICE', false, false, true, false, false, true],
+        'Your camera stopped.',
         null,
       ],
     );
     final ended = readCallState(reader);
     expect(
-      [ended.phase, ended.microphone, ended.members, ended.endedReason],
-      [CallPhase.ended, true, isEmpty, 'The call ended.'],
+      [
+        ended.phase,
+        ended.microphone,
+        ended.camera,
+        ended.screen,
+        ended.members,
+        ended.endedReason,
+      ],
+      [
+        CallPhase.ended,
+        true,
+        false,
+        ScreenShare.off,
+        isEmpty,
+        'The call ended.',
+      ],
+    );
+    final size = readVideoSize(reader);
+    expect(
+      [size.width, size.height, size.rotation, size.aspectRatio],
+      [1280, 720, 90, 720 / 1280],
     );
     reader.finish();
   });

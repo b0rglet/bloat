@@ -149,8 +149,13 @@ class NativeBackend
       mapCoreErrors(_session.watchRoomCall(roomId));
 
   @override
-  Future<JoinedCall> joinCall(String roomId) =>
-      coreCall(() async => _NativeJoinedCall(await _session.joinCall(roomId)));
+  Future<JoinedCall> joinCall(String roomId) => coreCall(
+    () async => _NativeJoinedCall(
+      await _session.joinCall(roomId),
+      _account.userId,
+      _account.deviceId,
+    ),
+  );
 
   @override
   Future<void> setWarmRooms(int rooms) async {
@@ -1127,8 +1132,9 @@ class NativeBackend
 }
 
 class _NativeJoinedCall implements JoinedCall {
-  _NativeJoinedCall(this._call);
+  _NativeJoinedCall(this._call, this._userId, this._deviceId);
   final matrix.MatrixCall _call;
+  final String _userId, _deviceId;
 
   @override
   Stream<CallSnapshot> get updates =>
@@ -1137,6 +1143,54 @@ class _NativeJoinedCall implements JoinedCall {
   @override
   Future<void> setMicrophone(bool on) =>
       coreCall(() => _call.setMicrophone(on));
+
+  @override
+  Future<void> setCamera(bool on) => coreCall(() => _call.setCamera(on));
+
+  @override
+  Stream<CallVideoSize> showVideo({
+    required String userId,
+    required String deviceId,
+    required CallVideoSource source,
+    required int sinkAddress,
+  }) => mapCoreErrors(
+    _call
+        .showVideo(
+          userId: userId,
+          deviceId: deviceId,
+          source: switch (source) {
+            CallVideoSource.camera => matrix.VideoSource.camera,
+            CallVideoSource.screen => matrix.VideoSource.screen,
+          },
+          sinkAddress: sinkAddress,
+        )
+        .map((size) => CallVideoSize(size.width, size.height, size.rotation)),
+  );
+
+  @override
+  Stream<CallVideoSize> showOwnCamera(int sinkAddress) => showVideo(
+    userId: _userId,
+    deviceId: _deviceId,
+    source: CallVideoSource.camera,
+    sinkAddress: sinkAddress,
+  );
+
+  @override
+  Future<bool> previewScreen() => coreCall(_call.previewScreen);
+
+  @override
+  Future<void> shareScreen() => coreCall(_call.shareScreen);
+
+  @override
+  Future<void> stopScreen() => coreCall(_call.stopScreen);
+
+  @override
+  Stream<CallVideoSize> showOwnScreen(int sinkAddress) => showVideo(
+    userId: _userId,
+    deviceId: _deviceId,
+    source: CallVideoSource.screen,
+    sinkAddress: sinkAddress,
+  );
 
   @override
   Future<void> leave() => coreCall(_call.leave);

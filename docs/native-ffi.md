@@ -102,6 +102,16 @@ from link to link which one the selector stubs load, so two of six
 aarch64-apple-darwin builds did not reproduce the lock. Small stubs branch to
 the one `objc_msgSend` stub instead.
 
+The build script also links the clang runtime's stack probe objects
+(`chkstk_darwin.S.o` and `chkstk_darwin2.S.o`, extracted from the
+`libclang_rt` archive of the pinned Xcode) directly. C code from zstd, aws-lc
+and webrtc-sys calls `___chkstk_darwin` for large stack frames; libSystem
+exports it and the clang runtime that webrtc-sys links defines it too, and
+the linker took one or the other in about one link in twenty, also with
+`-u ___chkstk_darwin`. Objects on the command line always win, and 100
+relinks of the same inputs were then identical. Apple's clang ignores
+`-fstack-clash-protection`, and `-fno-stack-check` would drop the probes.
+
 Source builds require Nix on Linux or an Apple Silicon Mac, or Nix in WSL2 on
 a Windows development host. Apple targets also require the exact configured
 Xcode locally. Linux x86_64 and ARM64 map to separate GNU targets and `.so`
@@ -502,6 +512,32 @@ off, where off stops capture as well as sending; 233 leaves and replies once
 the membership has ended. Releasing the handle, or the session, leaves in the
 background. Operation 234 streams the user IDs in a room's call, oldest
 membership first. Timeline views accept neither 230 nor 234.
+
+ABI 47 adds camera video and screen sharing. `CallState` is now the phase,
+the microphone and camera flags, a `u32` screen sharing state (0 off, 1
+previewed on this device only, 2 shared), the speaking flag, the members,
+an optional notice (something to tell the user that did not end the call,
+such as the camera stopping on its own) and the optional reason it ended.
+Each member ends with camera and screen flags. Operation 237 takes a `u32` action on a call
+handle: 1 shows macOS's screen sharing picker and previews what was picked,
+replying whether something was (macOS 14 and later; earlier versions fail
+with a reason), 2 shares the preview, 0 stops.
+On a call handle, operation 235 takes a boolean that turns the camera on or
+off (on asks macOS for camera access the first time; off stops capture).
+Operation 236 shows a device's video: it takes a user ID, a device ID, a
+`u32` source (0 camera, 1 screen) and the `u64` address of a sink block,
+and streams the frame size (`u32` width, height and clockwise rotation in
+degrees) whenever it changes, until the video or the call ends. The app's
+own user and device show this device's camera as it is sent. The sink block
+is 40 bytes, 8-byte aligned: a `u64` version (1), a context pointer, and the
+C functions `retain(context)`, `release(context)` and
+`push(context, CVPixelBufferRef)`. The core retains the context when the
+request arrives and releases it before the stream's terminal message, after
+which nothing is pushed; `push` borrows the buffer for the call, from any
+thread. desktop_services' `DesktopVideoTexture` makes such blocks for
+Flutter textures, so frames go from VideoToolbox or the camera to the
+screen without passing through Dart. A block address the app did not make
+is undefined behaviour, as with any pointer.
 
 ABI 40 adds operation 223, which takes a room, a read-through event and at
 most 100 event IDs, and returns those that the room's event cache places at

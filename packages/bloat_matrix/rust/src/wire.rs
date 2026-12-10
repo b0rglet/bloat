@@ -1,5 +1,5 @@
 use crate::api::{
-    calls::{CallMemberState, CallPhase, CallState},
+    calls::{CallMemberState, CallPhase, CallState, ScreenShare, VideoSize},
     types::*,
 };
 pub trait Wire {
@@ -61,6 +61,11 @@ impl Wire for CallPhase {
         (*self as u32).write(out);
     }
 }
+impl Wire for ScreenShare {
+    fn write(&self, out: &mut Vec<u8>) {
+        (*self as u32).write(out);
+    }
+}
 record!(
     CallMemberState,
     user_id,
@@ -68,16 +73,22 @@ record!(
     bloat,
     connected,
     speaking,
-    microphone
+    microphone,
+    camera,
+    screen
 );
 record!(
     CallState,
     phase,
     microphone,
+    camera,
+    screen,
     speaking,
     members,
+    notice,
     ended_reason
 );
+record!(VideoSize, width, height, rotation);
 record!(
     IncomingNotification,
     room_id,

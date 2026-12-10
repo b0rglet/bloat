@@ -270,18 +270,45 @@ Each milestone is pushed to a temporary branch once its checks pass.
   call: who is connected, a ring while speaking, a crossed microphone while
   muted, the microphone toggle and Leave. One call per account; joining
   another room's call leaves the current one. The app has the microphone
-  entitlement and usage text on macOS and iOS.
+  and camera entitlements and usage text on macOS and iOS.
+- **Camera video on macOS:** the camera toggle captures the default camera
+  through AVFoundation at 720p30 as NV12 `CVPixelBuffer`s that go to WebRTC
+  without a copy, published as VP8 with simulcast so every client decodes
+  it. Off stops capture, so the camera light goes out. Remote video reaches
+  a Flutter texture as VideoToolbox decoded it, or converted once to NV12
+  from a pool when a software decoder made it; a stage above the
+  conversation shows a tile per camera, this device's mirrored. Access is
+  asked from the toggle the first time; a refusal says where to allow it. A
+  camera that stops sending (taken by another app, or unplugged) is turned
+  off with a notice saying so. A view that ends while its tile still shows,
+  as after a reconnect gives a video a new track, asks for it again.
+- **Screen sharing on macOS:** the share button opens macOS's own picker
+  (macOS 14 and later), which grants capture of only the picked window, app
+  or display without the Screen Recording permission. ScreenCaptureKit
+  captures it at up to 1080p30 as NV12 `CVPixelBuffer`s that go to WebRTC
+  without a copy; the stage previews it on this device only, with Share and
+  Cancel, and only Share publishes it (VP8, no simulcast, sharpness over
+  smoothness). While nothing on screen changes, the last frame is sent
+  again every 250 ms, so new viewers see it. Stopping from macOS's menu bar,
+  or closing every shared window, ends it with a notice. macOS offers Bloat
+  as a place to share to only while a pick or capture is under way.
 - **Tests:** `dart tool/run_native_call_tests.dart` proves two Bloat devices
   share membership and keys; that a tone reaches the other device only once
   the MatrixRTC key is applied; that two `CallSession`s see each other
   connect, speak, mute, unmute and leave; that a lost membership is sent
   again; and that matrix-js-sdk 45's own `MatrixRTCSession` and Bloat see
-  each other's membership and decrypt each other's keys. The tests push
-  synthetic audio, so nothing opens the microphone.
-- **Not started:** camera and screen capture, video rendering, the iOS app
-  in the simulator, ringing in direct chats, push-to-talk, device selection,
-  media interop with Element Call in a browser, backup codecs, several SFUs
-  per call, and a delayed-leave test on a server that supports MSC4140.
+  each other's membership and decrypt each other's keys; and that a pushed
+  camera reaches the other device, decrypted and decoded at its size and
+  brightness, and this device's own view, both ending when the camera goes
+  off; and that a pushed screen is previewed only on its own device, then
+  reaches the other device once shared, and both views end when it stops.
+  The tests push synthetic audio and video, so nothing opens the
+  microphone, camera or picker.
+- **Not started:** Bloat-only hardware codecs and higher screen rates, the
+  iOS app in the simulator, ringing in direct chats, push-to-talk, device
+  selection, media interop with Element Call in a browser, backup codecs,
+  several SFUs per call, and a delayed-leave test on a server that supports
+  MSC4140.
 
 ## Risks and open questions
 

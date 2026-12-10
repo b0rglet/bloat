@@ -475,6 +475,12 @@ CallSnapshot toCallSnapshot(matrix.CallState state) => CallSnapshot(
     matrix.CallPhase.ended => CallConnection.ended,
   },
   microphone: state.microphone,
+  camera: state.camera,
+  screen: switch (state.screen) {
+    matrix.ScreenShare.off => CallScreenShare.off,
+    matrix.ScreenShare.preview => CallScreenShare.preview,
+    matrix.ScreenShare.sharing => CallScreenShare.sharing,
+  },
   speaking: state.speaking,
   participants: List.unmodifiable(
     state.members.map(
@@ -484,8 +490,11 @@ CallSnapshot toCallSnapshot(matrix.CallState state) => CallSnapshot(
         connected: member.connected,
         speaking: member.speaking,
         microphone: member.microphone,
+        camera: member.camera,
+        screen: member.screen,
       ),
     ),
   ),
+  notice: state.notice,
   endedReason: state.endedReason,
 );

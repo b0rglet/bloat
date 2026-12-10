@@ -22,6 +22,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private let storage = DesktopStorageNative()
   private var credentialsFactory: DesktopCredentialsFactory?
   private var mediaFactory: DesktopMediaFactory?
+  private var videoTextures: DesktopVideoTextures?
   private let dropGate = DesktopDropGate()
   private var container: AttachmentDropView?
   private weak var contentHost: DesktopContentHost?
@@ -58,6 +59,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     let mediaFactory = DesktopMediaFactory(messenger: registrar.messenger)
     instance.mediaFactory = mediaFactory
     registrar.register(mediaFactory, withId: DesktopMediaFactory.viewType)
+    instance.videoTextures = DesktopVideoTextures(registrar: registrar)
     let channel = FlutterMethodChannel(name: "dev.slopbot.desktop_services/methods", binaryMessenger: registrar.messenger)
     channel.setMethodCallHandler { [weak instance] call, result in
       guard let instance = instance else { result(FlutterError(code: "notReady", message: "Desktop engine detached.", details: nil)); return }
@@ -684,7 +686,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     heldResponse = nil; holdNextResponse = false
     #endif
     for observer in observers { NotificationCenter.default.removeObserver(observer) }; observers.removeAll()
-    cancelBrowser(); credentialsFactory?.dispose(); mediaFactory?.dispose(); dropGate.bind(nil); files.dispose(); container?.receiveFiles = nil; container?.acceptsFiles = nil
+    cancelBrowser(); credentialsFactory?.dispose(); mediaFactory?.dispose(); videoTextures?.dispose(); dropGate.bind(nil); files.dispose(); container?.receiveFiles = nil; container?.acceptsFiles = nil
     if let window = window { contentHost?.restore(in: window) }
     contentHost = nil
     container = nil
@@ -700,5 +702,6 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     browser?.cancel()
     credentialsFactory?.dispose()
     mediaFactory?.dispose()
+    videoTextures?.dispose()
   }
 }

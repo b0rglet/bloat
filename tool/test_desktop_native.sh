@@ -34,6 +34,11 @@ xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_se
 # Generated silence/video only; prohibited activation, hidden view and muted playback.
 .tools/desktop-services/test-media
 
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopVideoFrames.swift \
+  packages/desktop_services/test/native_video.swift -o .tools/desktop-services/test-video
+# Synthetic pixel buffers pushed through the sink block as the Rust core does.
+.tools/desktop-services/test-video
+
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopClipboardImage.swift \
   packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopFileTransfer.swift \
   packages/desktop_services/test/native_files.swift -o .tools/desktop-services/test-files

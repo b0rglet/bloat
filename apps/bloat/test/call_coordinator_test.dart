@@ -15,6 +15,25 @@ class FakeJoinedCall implements JoinedCall {
   int leaves = 0;
   int disposals = 0;
   Completer<void>? leaveGate;
+  final camera = <bool>[];
+  Completer<void>? cameraGate;
+  bool failCamera = false;
+
+  /// Screen changes asked for: preview, share or stop.
+  final screen = <String>[];
+  Completer<bool>? pick;
+
+  /// Each video shown: who, which, the sink, and its sizes.
+  final shown =
+      <
+        ({
+          String? user,
+          String? device,
+          CallVideoSource source,
+          int sink,
+          StreamController<CallVideoSize> sizes,
+        })
+      >[];
 
   @override
   Stream<CallSnapshot> get updates => controller.stream;
@@ -27,6 +46,58 @@ class FakeJoinedCall implements JoinedCall {
       throw const ChatFailure('Could not turn off the microphone.');
     }
   }
+
+  @override
+  Future<void> setCamera(bool on) async {
+    camera.add(on);
+    await cameraGate?.future;
+    if (failCamera) throw const ChatFailure('Could not turn on the camera.');
+  }
+
+  Stream<CallVideoSize> _show(
+    String? user,
+    String? device,
+    CallVideoSource source,
+    int sink,
+  ) {
+    final sizes = StreamController<CallVideoSize>();
+    shown.add((
+      user: user,
+      device: device,
+      source: source,
+      sink: sink,
+      sizes: sizes,
+    ));
+    return sizes.stream;
+  }
+
+  @override
+  Stream<CallVideoSize> showVideo({
+    required String userId,
+    required String deviceId,
+    required CallVideoSource source,
+    required int sinkAddress,
+  }) => _show(userId, deviceId, source, sinkAddress);
+
+  @override
+  Stream<CallVideoSize> showOwnCamera(int sinkAddress) =>
+      _show(null, null, CallVideoSource.camera, sinkAddress);
+
+  @override
+  Future<bool> previewScreen() async {
+    screen.add('preview');
+    return await pick?.future ?? true;
+  }
+
+  @override
+  Future<void> shareScreen() async => screen.add('share');
+
+  @override
+  Future<void> stopScreen() async => screen.add('stop');
+
+  @override
+  Stream<CallVideoSize> showOwnScreen(int sinkAddress) =>
+      _show(null, null, CallVideoSource.screen, sinkAddress);
 
   @override
   Future<void> leave() async {
@@ -111,6 +182,105 @@ void main() {
     expect(calls.active.value?.changingMicrophone, isFalse);
     expect(calls.failure.value?.roomId, '!a:test');
     expect(calls.failure.value?.message, 'Could not turn off the microphone.');
+  });
+
+  test('the camera changes once at a time and reports failures', () async {
+    await calls.join('!a:test');
+    final call = backend.calls.single;
+    call.cameraGate = Completer<void>();
+    final change = calls.setCamera(true);
+    expect(calls.active.value?.changingCamera, isTrue);
+    await calls.setCamera(true);
+    expect(call.camera, [true], reason: 'a second change waits');
+    call.failCamera = true;
+    call.cameraGate!.complete();
+    await change;
+    expect(calls.active.value?.changingCamera, isFalse);
+    expect(calls.failure.value?.message, 'Could not turn on the camera.');
+  });
+
+  test('screen changes run one at a time', () async {
+    await calls.join('!a:test');
+    final call = backend.calls.single;
+    call.pick = Completer<bool>();
+    final picking = calls.previewScreen();
+    expect(calls.active.value?.changingScreen, isTrue);
+    await calls.stopScreen();
+    expect(call.screen, ['preview'], reason: 'the picker is open');
+    call.pick!.complete(false);
+    await picking;
+    expect(calls.active.value?.changingScreen, isFalse);
+    expect(calls.failure.value, isNull, reason: 'cancelling is no failure');
+    await calls.shareScreen();
+    await calls.stopScreen();
+    expect(call.screen, ['preview', 'share', 'stop']);
+  });
+
+  test('a notice from the call is shown once', () async {
+    await calls.join('!a:test');
+    final call = backend.calls.single;
+    const notice = 'Your camera stopped sending video.';
+    call.controller.add(
+      const CallSnapshot(
+        connection: CallConnection.connected,
+        microphone: true,
+        speaking: false,
+        participants: [],
+        notice: notice,
+      ),
+    );
+    await pumpEventQueue();
+    expect(calls.failure.value?.message, notice);
+    calls.dismissFailure();
+    call.controller.add(
+      const CallSnapshot(
+        connection: CallConnection.connected,
+        microphone: false,
+        speaking: false,
+        participants: [],
+        notice: notice,
+      ),
+    );
+    await pumpEventQueue();
+    expect(calls.failure.value, isNull, reason: 'the same notice again');
+  });
+
+  test('videos are shown from the current call only', () async {
+    const participant = CallParticipantView(
+      userId: '@b:test',
+      deviceId: 'B',
+      connected: true,
+      speaking: false,
+      microphone: true,
+      camera: true,
+    );
+    expect(
+      await calls.showVideo(participant, CallVideoSource.camera, 8).toList(),
+      isEmpty,
+      reason: 'no call yet',
+    );
+    await calls.join('!a:test');
+    final call = backend.calls.single;
+    final sizes = <CallVideoSize>[];
+    final remote = calls
+        .showVideo(participant, CallVideoSource.camera, 16)
+        .listen(sizes.add);
+    final own = calls.showOwnCamera(24).listen((_) {});
+    expect(
+      [
+        for (final shown in call.shown)
+          (shown.user, shown.device, shown.source, shown.sink),
+      ],
+      [
+        ('@b:test', 'B', CallVideoSource.camera, 16),
+        (null, null, CallVideoSource.camera, 24),
+      ],
+    );
+    call.shown.first.sizes.add(const CallVideoSize(1280, 720));
+    await pumpEventQueue();
+    expect(sizes.single.aspectRatio, 1280 / 720);
+    await remote.cancel();
+    await own.cancel();
   });
 
   test('leaving clears the call at once and releases it', () async {

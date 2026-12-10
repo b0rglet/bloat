@@ -13,7 +13,7 @@
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu"
   ],
-  "cargo_lock_sha256": "a9858bd6a2e77fa99ed65e86e02f9fa53eff89cbd50519fbe0dc4d3a108d5f1e",
+  "cargo_lock_sha256": "96d20fc528fb4ed658aec749aa26e41314209f121c879e501298df49f051bfd7",
   "licenses": [
     {
       "packages": [
@@ -549,17 +549,22 @@
     {
       "packages": [
         "block2 0.6.2",
+        "dispatch2 0.3.1",
         "objc2 0.6.5",
+        "objc2-av-foundation 0.3.2",
         "objc2-cloud-kit 0.3.2",
         "objc2-core-data 0.3.2",
         "objc2-core-foundation 0.3.2",
         "objc2-core-graphics 0.3.2",
         "objc2-core-image 0.3.2",
         "objc2-core-location 0.3.2",
+        "objc2-core-media 0.3.2",
         "objc2-core-text 0.3.2",
+        "objc2-core-video 0.3.2",
         "objc2-encode 4.1.0",
         "objc2-foundation 0.3.2",
         "objc2-quartz-core 0.3.2",
+        "objc2-screen-capture-kit 0.3.2",
         "objc2-ui-kit 0.3.2",
         "objc2-user-notifications 0.3.2"
       ],
@@ -705,6 +710,7 @@
         "cmov 0.5.4",
         "ctutils 0.4.6",
         "datasketches 0.2.0",
+        "dispatch2 0.3.1",
         "from_variants 1.0.2",
         "from_variants_impl 1.0.2",
         "htmlescape 0.3.1",
@@ -722,14 +728,18 @@
         "matrix-sdk-sqlite 0.19.1",
         "matrix-sdk-store-encryption 0.19.1",
         "matrix-sdk-ui 0.19.1",
+        "objc2-av-foundation 0.3.2",
         "objc2-cloud-kit 0.3.2",
         "objc2-core-data 0.3.2",
         "objc2-core-foundation 0.3.2",
         "objc2-core-graphics 0.3.2",
         "objc2-core-image 0.3.2",
         "objc2-core-location 0.3.2",
+        "objc2-core-media 0.3.2",
         "objc2-core-text 0.3.2",
+        "objc2-core-video 0.3.2",
         "objc2-quartz-core 0.3.2",
+        "objc2-screen-capture-kit 0.3.2",
         "objc2-ui-kit 0.3.2",
         "objc2-user-notifications 0.3.2",
         "serdect 0.4.3",
@@ -1009,6 +1019,32 @@
         "digest 0.11.3"
       ],
       "text": "Copyright (c) 2017-2025 RustCrypto Developers\nCopyright (c) 2017 Artyom Pavlov\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n"
+    },
+    {
+      "packages": [
+        "dispatch2 0.3.1",
+        "objc2-av-foundation 0.3.2",
+        "objc2-cloud-kit 0.3.2",
+        "objc2-core-data 0.3.2",
+        "objc2-core-foundation 0.3.2",
+        "objc2-core-graphics 0.3.2",
+        "objc2-core-image 0.3.2",
+        "objc2-core-location 0.3.2",
+        "objc2-core-media 0.3.2",
+        "objc2-core-text 0.3.2",
+        "objc2-core-video 0.3.2",
+        "objc2-quartz-core 0.3.2",
+        "objc2-screen-capture-kit 0.3.2",
+        "objc2-ui-kit 0.3.2",
+        "objc2-user-notifications 0.3.2"
+      ],
+      "text": "Supplemental license provenance\n\nSource: https://www.apache.org/licenses/LICENSE-2.0.txt\nApache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to.\n"
+    },
+    {
+      "packages": [
+        "dispatch2 0.3.1"
+      ],
+      "text": "Supplemental license provenance\n\nSource: https://raw.githubusercontent.com/madsmtm/objc2/8852b424193ca41602281b3d7540d7c8ed51e49a/LICENSE.md\nExact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented.\n"
     },
     {
       "packages": [
@@ -1735,34 +1771,23 @@
     },
     {
       "packages": [
+        "objc2-av-foundation 0.3.2",
         "objc2-cloud-kit 0.3.2",
         "objc2-core-data 0.3.2",
         "objc2-core-foundation 0.3.2",
         "objc2-core-graphics 0.3.2",
         "objc2-core-image 0.3.2",
         "objc2-core-location 0.3.2",
+        "objc2-core-media 0.3.2",
         "objc2-core-text 0.3.2",
+        "objc2-core-video 0.3.2",
         "objc2-foundation 0.3.2",
         "objc2-quartz-core 0.3.2",
+        "objc2-screen-capture-kit 0.3.2",
         "objc2-ui-kit 0.3.2",
         "objc2-user-notifications 0.3.2"
       ],
       "text": "Supplemental license provenance\n\nSource: https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md\nExact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented.\n"
-    },
-    {
-      "packages": [
-        "objc2-cloud-kit 0.3.2",
-        "objc2-core-data 0.3.2",
-        "objc2-core-foundation 0.3.2",
-        "objc2-core-graphics 0.3.2",
-        "objc2-core-image 0.3.2",
-        "objc2-core-location 0.3.2",
-        "objc2-core-text 0.3.2",
-        "objc2-quartz-core 0.3.2",
-        "objc2-ui-kit 0.3.2",
-        "objc2-user-notifications 0.3.2"
-      ],
-      "text": "Supplemental license provenance\n\nSource: https://www.apache.org/licenses/LICENSE-2.0.txt\nApache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to.\n"
     },
     {
       "packages": [

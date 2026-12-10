@@ -14,12 +14,12 @@
     "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "a9858bd6a2e77fa99ed65e86e02f9fa53eff89cbd50519fbe0dc4d3a108d5f1e",
+  "cargo_lock_sha256": "96d20fc528fb4ed658aec749aa26e41314209f121c879e501298df49f051bfd7",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
     "licenses/native/supplement-provenance.json": "2ed7221548fc1404d4f332453d17411d680ecf1ac529b4272c51738b3b7c96b0",
-    "licenses/native/supplements.json": "62bb90b439fedacc1298875514bf58050b20f0e3d1e00f56a18799318c8f39c9",
+    "licenses/native/supplements.json": "846b3099018c3e929e34077c72e235d7179264b231bd0d1ddf2bf2ea662ae1ec",
     "licenses/native/supplements/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "licenses/native/supplements/MIT.txt": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
     "licenses/native/supplements/MPL-2.0.txt": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
@@ -44,7 +44,7 @@
     "licenses/source-assets/manifest.json": "8d4075f8b03906cda6dd2cf269f39d70519a354d9a9413fd60709cb798a690e1",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
     "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-    "packages/bloat_matrix/rust/Cargo.toml": "a6ad3f9d4edb0df9609e513c62a58b4f455c6e11912aa36a066dd17b2b07f36a",
+    "packages/bloat_matrix/rust/Cargo.toml": "3a99d9fa83db291dd4346a82c21dae04bf4c429e0b0b1a3f7ff199a6fed36b6b",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -3575,6 +3575,37 @@
           "path": "LICENSE-MIT",
           "sha256": "af59cea35d7f5e2777a713b8d155d65efa2c339eb43f3c14e868c6ac8506edad",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "dispatch2",
+      "version": "0.3.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38",
+        "url": "https://static.crates.io/crates/dispatch2/dispatch2-0.3.1.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/8852b424193ca41602281b3d7540d7c8ed51e49a/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
         }
       ]
     },
@@ -8427,6 +8458,37 @@
       ]
     },
     {
+      "name": "objc2-av-foundation",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0",
+        "url": "https://static.crates.io/crates/objc2-av-foundation/objc2-av-foundation-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
       "name": "objc2-cloud-kit",
       "version": "0.3.2",
       "targets": [
@@ -8621,6 +8683,37 @@
       ]
     },
     {
+      "name": "objc2-core-media",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d",
+        "url": "https://static.crates.io/crates/objc2-core-media/objc2-core-media-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
       "name": "objc2-core-text",
       "version": "0.3.2",
       "targets": [
@@ -8634,6 +8727,37 @@
         "kind": "crates.io",
         "archive_sha256": "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d",
         "url": "https://static.crates.io/crates/objc2-core-text/objc2-core-text-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-core-video",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6",
+        "url": "https://static.crates.io/crates/objc2-core-video/objc2-core-video-0.3.2.crate"
       },
       "notices": [
         {
@@ -8734,6 +8858,37 @@
         "kind": "crates.io",
         "archive_sha256": "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f",
         "url": "https://static.crates.io/crates/objc2-quartz-core/objc2-quartz-core-0.3.2.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/objc2-LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+          "provenance": "Exact repository LICENSE.md from the upstream commit identified by the published crate .cargo_vcs_info.json. It names the licenses by link and ships no license text or copyright line; none has been invented."
+        },
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "provenance": "Apache-2.0, one of the Zlib OR Apache-2.0 OR MIT choices the crate manifest and the upstream LICENSE.md offer; the standard text that LICENSE.md links to."
+        }
+      ]
+    },
+    {
+      "name": "objc2-screen-capture-kit",
+      "version": "0.3.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "license_expression": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/madsmtm/objc2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "74b7c5390f477482f001bc354d6571a70db7e4f8d5288e860c45521fbce11394",
+        "url": "https://static.crates.io/crates/objc2-screen-capture-kit/objc2-screen-capture-kit-0.3.2.crate"
       },
       "notices": [
         {

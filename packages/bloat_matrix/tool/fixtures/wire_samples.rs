@@ -669,6 +669,8 @@ fn main() -> io::Result<()> {
     CallState {
         phase: CallPhase::Reconnecting,
         microphone: false,
+        camera: true,
+        screen: ScreenShare::Preview,
         speaking: true,
         members: vec![
             CallMemberState {
@@ -678,6 +680,8 @@ fn main() -> io::Result<()> {
                 connected: true,
                 speaking: false,
                 microphone: true,
+                camera: true,
+                screen: false,
             },
             CallMemberState {
                 user_id: "@c:test".into(),
@@ -686,17 +690,29 @@ fn main() -> io::Result<()> {
                 connected: false,
                 speaking: true,
                 microphone: false,
+                camera: false,
+                screen: true,
             },
         ],
+        notice: Some("Your camera stopped.".into()),
         ended_reason: None,
     }
     .write(&mut bytes);
     CallState {
         phase: CallPhase::Ended,
         microphone: true,
+        camera: false,
+        screen: ScreenShare::Off,
         speaking: false,
         members: Vec::new(),
+        notice: None,
         ended_reason: Some("The call ended.".into()),
+    }
+    .write(&mut bytes);
+    VideoSize {
+        width: 1280,
+        height: 720,
+        rotation: 90,
     }
     .write(&mut bytes);
     io::stdout().lock().write_all(&bytes)

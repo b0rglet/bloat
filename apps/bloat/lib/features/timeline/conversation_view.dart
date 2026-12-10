@@ -1,5 +1,7 @@
 import '../../core/member_directory.dart';
 import '../calls/call_bar.dart';
+import '../../core/call_backend.dart';
+import '../calls/call_video.dart';
 import 'member_avatars.dart';
 
 import 'package:glass/glass.dart';
@@ -18,6 +20,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
 import '../../app/mobile_side_navigation.dart';
+import '../../platform/call_video_textures.dart';
 import '../../platform/mobile_platform.dart';
 
 import '../../core/chat_controller.dart';
@@ -56,6 +59,7 @@ class ConversationView extends StatefulWidget {
     this.alignShortHistoryToTop = false,
     this.mobileHeader,
     this.mobileOrigin,
+    this.callVideoTextures = const DesktopCallVideoTextures(),
   });
   final ChatController controller;
   final TimelineState state;
@@ -64,6 +68,9 @@ class ConversationView extends StatefulWidget {
   final Widget? Function(bool visible)? mobileOrigin;
   final VoidCallback? onCloseThread, onSearch;
   final bool visible, showHeader, alignShortHistoryToTop;
+
+  /// Where call videos are shown; the platform's textures by default.
+  final CallVideoTextures callVideoTextures;
 
   @override
   State<ConversationView> createState() => _ConversationViewState();
@@ -1279,6 +1286,18 @@ class _ConversationViewState extends State<ConversationView> {
                     calls: widget.controller.calls!,
                     roomId: room.id,
                     joinable: room.encrypted,
+                    directory: switch (widget.controller.accountBackend) {
+                      final MemberDirectoryBackend source => source.members,
+                      _ => null,
+                    },
+                  ),
+                if (!state.isThread &&
+                    !room.isSpace &&
+                    widget.controller.calls != null)
+                  CallStage(
+                    calls: widget.controller.calls!,
+                    roomId: room.id,
+                    textures: widget.callVideoTextures,
                     directory: switch (widget.controller.accountBackend) {
                       final MemberDirectoryBackend source => source.members,
                       _ => null,

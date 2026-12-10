@@ -12,6 +12,8 @@ class ActiveCall {
     required this.roomId,
     required this.snapshot,
     this.changingMicrophone = false,
+    this.changingCamera = false,
+    this.changingScreen = false,
   });
 
   final String roomId;
@@ -20,12 +22,24 @@ class ActiveCall {
   /// A microphone change has been asked for and has not finished.
   final bool changingMicrophone;
 
-  ActiveCall copyWith({CallSnapshot? snapshot, bool? changingMicrophone}) =>
-      ActiveCall(
-        roomId: roomId,
-        snapshot: snapshot ?? this.snapshot,
-        changingMicrophone: changingMicrophone ?? this.changingMicrophone,
-      );
+  /// A camera change has been asked for and has not finished.
+  final bool changingCamera;
+
+  /// A screen sharing change (including the picker) has not finished.
+  final bool changingScreen;
+
+  ActiveCall copyWith({
+    CallSnapshot? snapshot,
+    bool? changingMicrophone,
+    bool? changingCamera,
+    bool? changingScreen,
+  }) => ActiveCall(
+    roomId: roomId,
+    snapshot: snapshot ?? this.snapshot,
+    changingMicrophone: changingMicrophone ?? this.changingMicrophone,
+    changingCamera: changingCamera ?? this.changingCamera,
+    changingScreen: changingScreen ?? this.changingScreen,
+  );
 }
 
 /// Why a call could not be joined or changed, or ended unasked.
@@ -110,6 +124,10 @@ class CallCoordinator {
         if (snapshot.connection == CallConnection.ended) {
           _ended(roomId, snapshot.endedReason);
         } else {
+          final notice = snapshot.notice;
+          if (notice != null && notice != active.value?.snapshot.notice) {
+            failure.value = CallFailure(roomId, notice);
+          }
           active.value = active.value?.copyWith(snapshot: snapshot);
         }
       },
@@ -152,6 +170,96 @@ class CallCoordinator {
       }
     }
   }
+
+  /// Turns the camera on or off; one change at a time.
+  Future<void> setCamera(bool on) async {
+    final call = _call, current = active.value;
+    if (call == null || current == null || current.changingCamera) return;
+    final generation = _generation;
+    active.value = current.copyWith(changingCamera: true);
+    try {
+      await call.setCamera(on);
+    } catch (error) {
+      if (generation == _generation && !_disposed) {
+        failure.value = CallFailure(
+          current.roomId,
+          _describe(
+            error,
+            on
+                ? 'Could not turn on the camera.'
+                : 'Could not turn off the camera.',
+          ),
+        );
+      }
+    } finally {
+      if (generation == _generation && !_disposed) {
+        active.value = active.value?.copyWith(changingCamera: false);
+      }
+    }
+  }
+
+  /// Picks a window or display in the system's picker and previews it on
+  /// this device only.
+  Future<void> previewScreen() => _changeScreen(
+    (call) => call.previewScreen(),
+    'Could not share your screen.',
+  );
+
+  /// Sends the previewed screen to the call.
+  Future<void> shareScreen() => _changeScreen(
+    (call) => call.shareScreen(),
+    'Could not share your screen.',
+  );
+
+  /// Stops sharing or previewing the screen.
+  Future<void> stopScreen() => _changeScreen(
+    (call) => call.stopScreen(),
+    'Could not stop sharing your screen.',
+  );
+
+  Future<void> _changeScreen(
+    Future<void> Function(JoinedCall call) change,
+    String fallback,
+  ) async {
+    final call = _call, current = active.value;
+    if (call == null || current == null || current.changingScreen) return;
+    final generation = _generation;
+    active.value = current.copyWith(changingScreen: true);
+    try {
+      await change(call);
+    } catch (error) {
+      if (generation == _generation && !_disposed) {
+        failure.value = CallFailure(current.roomId, _describe(error, fallback));
+      }
+    } finally {
+      if (generation == _generation && !_disposed) {
+        active.value = active.value?.copyWith(changingScreen: false);
+      }
+    }
+  }
+
+  /// Shows this device's previewed or shared screen.
+  Stream<CallVideoSize> showOwnScreen(int sinkAddress) =>
+      _call?.showOwnScreen(sinkAddress) ?? const Stream.empty();
+
+  /// Shows a participant's video of the current call in the texture whose
+  /// sink is at [sinkAddress]; ends at once without a call.
+  Stream<CallVideoSize> showVideo(
+    CallParticipantView participant,
+    CallVideoSource source,
+    int sinkAddress,
+  ) =>
+      _call?.showVideo(
+        userId: participant.userId,
+        deviceId: participant.deviceId,
+        source: source,
+        sinkAddress: sinkAddress,
+      ) ??
+      const Stream.empty();
+
+  /// Shows this device's camera in the current call, as it is sent.
+  Stream<CallVideoSize> showOwnCamera(int sinkAddress) =>
+      _call?.showOwnCamera(sinkAddress) ?? const Stream.empty();
 
   /// Leaves the current call. The interface shows it left at once; the
   /// membership ends in the background.

@@ -21,6 +21,10 @@ enum BloatSymbol {
   leaveCall,
   microphone,
   microphoneOff,
+  camera,
+  cameraOff,
+  shareScreen,
+  stopSharingScreen,
 }
 
 class BloatSymbolIcon extends StatelessWidget {
@@ -51,6 +55,10 @@ class BloatSymbolIcon extends StatelessWidget {
       BloatSymbol.leaveCall => CupertinoIcons.phone_down_fill,
       BloatSymbol.microphone => CupertinoIcons.mic_fill,
       BloatSymbol.microphoneOff => CupertinoIcons.mic_slash_fill,
+      BloatSymbol.camera => CupertinoIcons.video_camera_solid,
+      BloatSymbol.cameraOff => CupertinoIcons.video_camera,
+      BloatSymbol.shareScreen => CupertinoIcons.rectangle_on_rectangle,
+      BloatSymbol.stopSharingScreen => CupertinoIcons.xmark_rectangle,
     },
     size: size,
     color: color,

@@ -67,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 46;
+const ABI_VERSION: u32 = 47;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -382,6 +382,22 @@ pub(crate) fn refusing_sink<T: Wire + Send>() -> (StreamSink<T>, CancellationTok
     });
     (flow.sink(), cancel)
 }
+/// A sink for crate tests that takes up to `capacity` items without
+/// acknowledgement and keeps none of them.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn accepting_sink<T: Wire + Send>(capacity: usize) -> StreamSink<T> {
+    unsafe extern "C" fn open_port(_: i64, _: *mut CObject) -> bool {
+        true
+    }
+    Arc::new(Flow {
+        id: 1,
+        port: 1,
+        post: open_port,
+        cancel: CancellationToken::new(),
+        capacity: Arc::new(Semaphore::new(capacity)),
+    })
+    .sink()
+}
 struct Reader {
     bytes: Vec<u8>,
     offset: usize,
@@ -522,6 +538,21 @@ async fn dispatch(
             r.end()?;
             call(handle)?.leave().await;
             flow.result(());
+        }
+        235 => {
+            let on = r.boolean()?;
+            reply!(call(handle)?.set_camera(on).await?);
+        }
+        237 => {
+            let action = r.u32()?;
+            r.end()?;
+            let call = call(handle)?;
+            match action {
+                0 => flow.result(call.stop_screen().await?),
+                1 => flow.result(call.preview_screen().await?),
+                2 => flow.result(call.share_screen().await?),
+                _ => return Err(error("Unknown screen sharing action.")),
+            }
         }
         175 => {
             let room = r.string()?;
@@ -1303,6 +1334,23 @@ async fn dispatch_stream(
             r.end()?;
             session(handle)?.watch_room_call(room, flow.sink()).await?;
         }
+        236 => {
+            let user = r.string()?;
+            let device = r.string()?;
+            let source = match r.u32()? {
+                0 => crate::api::calls::VideoSource::Camera,
+                1 => crate::api::calls::VideoSource::Screen,
+                _ => return Err(error("Unknown video source.")),
+            };
+            let address = r.u64()?;
+            r.end()?;
+            let call = call(handle)?;
+            // SAFETY: the app passes a sink block it keeps alive until this
+            // stream has ended (see the header).
+            let sink = unsafe { crate::api::calls::VideoSink::attach(address)? };
+            call.show_video(user, device, source, sink, flow.sink())
+                .await?;
+        }
         72 => {
             r.end()?;
             session(handle)?
@@ -1624,7 +1672,7 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 46);
+        assert_eq!(bloat_abi_version(), 47);
         assert!(
             include_str!("../include/bloat_matrix.h")
                 .contains(&format!("Desktop ABI v{};", bloat_abi_version()))

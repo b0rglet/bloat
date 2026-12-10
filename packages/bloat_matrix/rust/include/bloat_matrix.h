@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v46; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v47; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Replies end with optional image attachment metadata. 216 takes room, target event,
  * and image revision and returns optional thumbnail bytes.
  * Room summaries end with an optional activity timestamp (u64 ms), optional room avatar key,
@@ -38,6 +38,16 @@ extern "C" {
  * elsewhere); a failed join ends the call with a reason. On the call
  * handle: 231 streams call state until it ends, 232 sets the microphone (bool), 233 leaves.
  * 234 streams the user IDs in a room's call (room).
+ * Call state is phase, microphone, camera, screen (u32 0 off, 1 preview, 2 sharing),
+ * speaking, members, optional notice, optional ended reason; a member ends with camera and
+ * screen flags. 237 changes screen sharing
+ * (u32 0 stop, 1 pick and preview -> bool picked, 2 share the preview). 235 turns the camera on or off (bool).
+ * 236 shows a device's video (user, device, u32 source 0 camera 1 screen, u64 sink address)
+ * and streams its frame sizes (u32 width, height, clockwise rotation in degrees) until it
+ * ends. The sink is 40 bytes, 8-byte aligned: u64 version 1, context, retain(context),
+ * release(context), push(context, CVPixelBufferRef borrowed for the call). It is retained
+ * at the request and released before the stream's terminal message; nothing is pushed
+ * after it.
  * 45 pages latest edits (room, optional thread root, optional cursor).
  * Room policies end with the room IDs a restricted join rule allows.
  * Operation 207: session with empty input -> streaming u32 search index state.

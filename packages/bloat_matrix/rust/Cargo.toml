@@ -46,10 +46,21 @@ livekit-tungstenite = { package = "tokio-tungstenite", version = "0.29", default
 # LiveKit's HTTP client takes rustls's process-wide provider (see calls/media.rs).
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 
-# Calls ask AVFoundation whether the app may use the microphone (see
-# calls/session.rs); already in the graph through LiveKit at this version.
+# Calls ask AVFoundation whether the app may use the microphone and camera,
+# capture the camera and, through ScreenCaptureKit's picker, a window or
+# display, and hand video frames to the app as CVPixelBuffers (see
+# calls/camera.rs, calls/screen.rs and calls/video.rs). objc2, block2, dispatch2 and
+# objc2-core-foundation are already in the graph at these versions.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+block2 = { version = "=0.6.2", default-features = false, features = ["std"] }
+dispatch2 = { version = "=0.3.1", default-features = false, features = ["std", "objc2"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSDictionary", "NSError", "NSString", "NSValue"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMTime"] }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
+objc2-av-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat"] }
+objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "block2", "dispatch2", "objc2-core-foundation", "objc2-core-media", "SCContentSharingPicker", "SCStream"] }
 
 # Android's TLS verifier needs the JVM; see src/android.rs. Both are already
 # in the graph through reqwest at these versions.

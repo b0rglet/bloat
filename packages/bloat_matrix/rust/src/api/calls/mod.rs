@@ -2,6 +2,8 @@
 //! The media itself (LiveKit and WebRTC) attaches to a joined [`RtcCall`].
 //! See docs/calls-plan.md.
 
+#[cfg(target_os = "macos")]
+mod camera;
 pub(crate) mod keys;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod media;
@@ -15,9 +17,13 @@ mod session;
 mod session;
 pub mod state;
 pub(crate) mod transport;
+#[cfg(target_os = "macos")]
+pub mod video;
 
 #[cfg(test)]
 mod fixture_tests;
+#[cfg(target_os = "macos")]
+mod screen;
 
 use std::{
     collections::HashMap,
@@ -44,8 +50,12 @@ use tokio_util::sync::CancellationToken;
 pub use keys::MediaKey;
 pub use membership::CallIntent;
 pub use room::CallRegistry;
-pub use session::{CallAudio, CallSession};
-pub use state::{CallMemberState, CallPhase, CallState};
+#[cfg(not(target_os = "macos"))]
+pub use session::VideoSink;
+pub use session::{CallAudio, CallSession, CallVideo};
+pub use state::{CallMemberState, CallPhase, CallState, ScreenShare, VideoSize, VideoSource};
+#[cfg(target_os = "macos")]
+pub use video::VideoSink;
 
 use self::{
     keys::{KeyPlan, OutboundKey, Participant},

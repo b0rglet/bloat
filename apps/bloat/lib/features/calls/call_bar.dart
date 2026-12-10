@@ -216,6 +216,10 @@ class _JoinedCall extends StatelessWidget {
       CallConnection.connected || CallConnection.ended => null,
     };
     final microphone = snapshot.microphone;
+    final camera = snapshot.camera;
+    final connecting = snapshot.connection == CallConnection.connecting;
+    // A reconnect republishes the camera; changing it then can race that.
+    final settled = snapshot.connection == CallConnection.connected;
     return Row(
       children: [
         Expanded(
@@ -254,11 +258,44 @@ class _JoinedCall extends StatelessWidget {
                 ),
         ),
         BloatIconButton(
+          key: const ValueKey('conversation-call-screen'),
+          tooltip: switch (snapshot.screen) {
+            CallScreenShare.off => 'Share screen',
+            CallScreenShare.preview => 'Cancel screen sharing',
+            CallScreenShare.sharing => 'Stop sharing screen',
+          },
+          onPressed: call.changingScreen || !settled
+              ? null
+              : () => unawaited(
+                  snapshot.screen == CallScreenShare.off
+                      ? calls.previewScreen()
+                      : calls.stopScreen(),
+                ),
+          icon: BloatSymbolIcon(
+            snapshot.screen == CallScreenShare.off
+                ? BloatSymbol.shareScreen
+                : BloatSymbol.stopSharingScreen,
+            size: 15,
+            color: snapshot.screen == CallScreenShare.sharing
+                ? colors.error
+                : null,
+          ),
+        ),
+        BloatIconButton(
+          key: const ValueKey('conversation-call-camera'),
+          tooltip: camera ? 'Turn off camera' : 'Turn on camera',
+          onPressed: call.changingCamera || !settled
+              ? null
+              : () => unawaited(calls.setCamera(!camera)),
+          icon: BloatSymbolIcon(
+            camera ? BloatSymbol.camera : BloatSymbol.cameraOff,
+            size: 15,
+          ),
+        ),
+        BloatIconButton(
           key: const ValueKey('conversation-call-microphone'),
           tooltip: microphone ? 'Turn off microphone' : 'Turn on microphone',
-          onPressed:
-              call.changingMicrophone ||
-                  snapshot.connection == CallConnection.connecting
+          onPressed: call.changingMicrophone || connecting
               ? null
               : () => unawaited(calls.setMicrophone(!microphone)),
           icon: BloatSymbolIcon(

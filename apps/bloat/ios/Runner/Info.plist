@@ -73,6 +73,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Bloat uses your camera in calls when you turn it on, and stops recording when you turn it off.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Bloat uses your microphone in calls you join, and stops recording while you are muted.</string>
 </dict>

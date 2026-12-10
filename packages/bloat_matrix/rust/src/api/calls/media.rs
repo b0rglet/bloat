@@ -12,18 +12,24 @@ use livekit::{
         E2eeOptions, EncryptionType,
         key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProviderOptions},
     },
-    id::ParticipantIdentity,
-    options::TrackPublishOptions,
-    track::{LocalAudioTrack, LocalTrack, TrackSource},
+    id::{ParticipantIdentity, TrackSid},
+    options::{TrackPublishOptions, VideoCodec, VideoEncoding},
+    track::{LocalAudioTrack, LocalTrack, LocalVideoTrack, TrackSource},
     webrtc::{
         audio_source::{AudioSourceOptions, RtcAudioSource, native::NativeAudioSource},
-        prelude::AudioFrame,
+        prelude::{AudioFrame, RtcVideoSource},
+        video_source::native::NativeVideoSource,
     },
 };
 use tokio::sync::mpsc;
 
 use super::{CallUpdate, MediaKey};
 use crate::api::types::{CoreError, CoreErrorKind};
+
+/// The top camera layer's bitrate: 720p at 30 fps.
+const CAMERA_BITRATE: u64 = 1_700_000;
+/// A shared screen's bitrate: up to 1080p at 30 fps, mostly text and edges.
+const SCREEN_BITRATE: u64 = 3_000_000;
 
 /// 48 kHz mono, 10 ms frames: WebRTC's native audio frame.
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -156,6 +162,72 @@ impl CallMedia {
             })?;
         self.encrypt_local_tracks();
         Ok(track)
+    }
+
+    /// Publishes this device's camera, encrypted with the current key. VP8
+    /// with simulcast, which every client decodes, until Bloat-only codecs
+    /// have a fallback (docs/calls-plan.md).
+    pub async fn publish_camera(
+        &self,
+        source: NativeVideoSource,
+    ) -> Result<LocalVideoTrack, CoreError> {
+        let track = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(source));
+        let options = TrackPublishOptions {
+            source: TrackSource::Camera,
+            video_codec: VideoCodec::VP8,
+            simulcast: true,
+            video_encoding: Some(VideoEncoding {
+                max_bitrate: CAMERA_BITRATE,
+                max_framerate: 30.0,
+            }),
+            ..TrackPublishOptions::default()
+        };
+        self.room
+            .local_participant()
+            .publish_track(LocalTrack::Video(track.clone()), options)
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not send your camera to the call.",
+                    true,
+                )
+            })?;
+        self.encrypt_local_tracks();
+        Ok(track)
+    }
+
+    /// Publishes this device's shared screen, encrypted with the current
+    /// key: VP8 at full resolution, keeping it sharp over keeping it smooth.
+    pub async fn publish_screen(&self, track: LocalVideoTrack) -> Result<(), CoreError> {
+        let options = TrackPublishOptions {
+            source: TrackSource::Screenshare,
+            video_codec: VideoCodec::VP8,
+            simulcast: false,
+            video_encoding: Some(VideoEncoding {
+                max_bitrate: SCREEN_BITRATE,
+                max_framerate: 30.0,
+            }),
+            ..TrackPublishOptions::default()
+        };
+        self.room
+            .local_participant()
+            .publish_track(LocalTrack::Video(track), options)
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not share your screen with the call.",
+                    true,
+                )
+            })?;
+        self.encrypt_local_tracks();
+        Ok(())
+    }
+
+    /// Stops sending a track this device published.
+    pub async fn unpublish(&self, sid: &TrackSid) {
+        let _ = self.room.local_participant().unpublish_track(sid).await;
     }
 
     pub fn room(&self) -> &Room {

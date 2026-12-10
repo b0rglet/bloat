@@ -183,6 +183,19 @@ bounds and teardown. It does not replace packaged-app visual or physical-audio
 acceptance. Flutter channel tests cover source replacement, hidden-pane release,
 errors and platform gating.
 
+`DesktopVideoTexture` (macOS) is a Flutter texture that native code fills with
+`CVPixelBuffer`s, so video frames never pass through Dart. `create()` returns
+its texture ID, for a `Texture` widget, and the address of a sink block to hand
+to the producer: 40 bytes, 8-byte aligned, holding a `UInt64` version (1), a
+context and the C functions `retain(context)`, `release(context)` and
+`push(context, CVPixelBufferRef)`. `push` borrows the buffer for the call and
+may come from any thread; frames that arrive together notify Flutter once, on
+the main thread. `dispose()` unregisters the texture and ignores later pushes,
+while a producer's retained reference keeps the block valid until it releases
+it. Other platforms report `unsupported`. The headless native video check
+drives a block as a producer does (cross-thread pushes, coalescing, close and
+release) with synthetic pixel buffers.
+
 One file panel and one browser session remain allowed per engine. Their anchors
 are captured when the operation starts; closing/unbinding its window cancels
 the pending replies and its panel/browser session without changing another

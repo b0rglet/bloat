@@ -7,3 +7,4 @@ export 'src/credential_fields.dart';
 export 'src/media_player.dart';
 export 'src/models.dart';
 export 'src/services.dart';
+export 'src/video_texture.dart';

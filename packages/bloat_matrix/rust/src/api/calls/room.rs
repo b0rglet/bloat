@@ -10,7 +10,7 @@ use std::{
 use matrix_sdk::ruma::{events::AnySyncStateEvent, serde::Raw};
 use tokio::sync::Notify;
 
-use super::{CallAudio, CallIntent, CallSession, MEMBER_POLL, membership, now_ms};
+use super::{CallAudio, CallIntent, CallSession, CallVideo, MEMBER_POLL, membership, now_ms};
 use crate::{
     api::{
         ChatSession,
@@ -63,6 +63,7 @@ impl ChatSession {
                 room,
                 CallIntent::Audio,
                 CallAudio::Platform,
+                CallVideo::Platform,
                 &self.stop,
             )
             .await?,
