@@ -235,7 +235,7 @@ permission prompt.
 
 Each milestone is pushed to a temporary branch once its checks pass.
 
-## Status (2026-12-10)
+## Status (2026-12-11)
 
 - **WebRTC from source:** done for all five Apple targets (macOS arm64 and
   x86_64, iOS device, and both simulators), recorded in
@@ -264,7 +264,7 @@ Each milestone is pushed to a temporary branch once its checks pass.
   app's microphone access first: refused access fails with where to allow
   it; while macOS is still asking, a refusal ends the call. Calls are refused
   in unencrypted rooms and on platforms without native calls (everything but
-  macOS until iOS is tested), each with a reason.
+  macOS and iOS), each with a reason.
 - **Call interface on macOS:** a call button in the conversation toolbar,
   and under the header either "N people in the call · Join" or the joined
   call: who is connected, a ring while speaking, a crossed microphone while
@@ -292,6 +292,17 @@ Each milestone is pushed to a temporary branch once its checks pass.
   again every 250 ms, so new viewers see it. Stopping from macOS's menu bar,
   or closing every shared window, ends it with a notice. macOS offers Bloat
   as a place to share to only while a pick or capture is under way.
+- **iOS:** the same call session runs on iOS: voice through WebRTC's iOS
+  device module after the microphone check, and other people's camera and
+  screen in a Flutter texture (the plugin's iOS target shares the macOS
+  frame code). The phone header has a call button in encrypted rooms, and
+  the call bar and stage sit under it; the header stays while this device
+  is in the room's call. Turning the camera on fails with "Camera video is
+  not available on iOS yet" and sharing the screen with "Screen sharing is
+  not available on iOS yet" (it needs a ReplayKit extension), both before
+  anything is asked. The native call tests pass in an iOS simulator with
+  synthetic media; the iOS microphone path has not run, since the
+  simulator's input is this Mac's microphone, behind a macOS prompt.
 - **Tests:** `dart tool/run_native_call_tests.dart` proves two Bloat devices
   share membership and keys; that a tone reaches the other device only once
   the MatrixRTC key is applied; that two `CallSession`s see each other
@@ -304,9 +315,12 @@ Each milestone is pushed to a temporary branch once its checks pass.
   reaches the other device once shared, and both views end when it stops.
   The tests push synthetic audio and video, so nothing opens the
   microphone, camera or picker.
-- **Not started:** Bloat-only hardware codecs and higher screen rates, the
-  iOS app in the simulator, ringing in direct chats, push-to-talk, device
-  selection, media interop with Element Call in a browser, backup codecs,
+- **Not started:** Bloat-only hardware codecs and higher screen rates, a
+  call in the iOS app itself (the iOS microphone path), keeping a call
+  going while Bloat is in the background on iOS (the audio background mode,
+  and CallKit), the iOS camera and screen sharing, ringing in direct chats, push-to-talk, device selection,
+  media interop with Element Call in a browser (its Chromium and app are
+  downloaded and checked, waiting for approval to run), backup codecs,
   several SFUs per call, and a delayed-leave test on a server that supports
   MSC4140.
 

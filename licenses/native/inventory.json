@@ -44,7 +44,7 @@
     "licenses/source-assets/manifest.json": "8d4075f8b03906cda6dd2cf269f39d70519a354d9a9413fd60709cb798a690e1",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
     "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-    "packages/bloat_matrix/rust/Cargo.toml": "3a99d9fa83db291dd4346a82c21dae04bf4c429e0b0b1a3f7ff199a6fed36b6b",
+    "packages/bloat_matrix/rust/Cargo.toml": "bbbeed6e2935ce2804e2e9147252002f39d553fc85f229870b0d5cf2b8119fac",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -3583,7 +3583,10 @@
       "version": "0.3.1",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/madsmtm/objc2",
@@ -8462,7 +8465,10 @@
       "version": "0.3.2",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/madsmtm/objc2",
@@ -8687,7 +8693,10 @@
       "version": "0.3.2",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/madsmtm/objc2",
@@ -8750,7 +8759,10 @@
       "version": "0.3.2",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/madsmtm/objc2",

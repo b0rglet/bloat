@@ -35,7 +35,7 @@ zeroize = "1"
 
 # Calls: LiveKit's Rust SDK over WebRTC built from source (see
 # docs/calls-plan.md). Only Apple targets have a WebRTC build so far, and
-# only macOS joins calls; other platforms report calls as unavailable.
+# only macOS and iOS join calls; other platforms report calls as unavailable.
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 livekit = { version = "=0.13.0", default-features = false, features = ["native", "__rustls-tls"] }
 # Feature-only: LiveKit's transports trust the system's root certificates,
@@ -47,11 +47,10 @@ livekit-tungstenite = { package = "tokio-tungstenite", version = "0.29", default
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 
 # Calls ask AVFoundation whether the app may use the microphone and camera,
-# capture the camera and, through ScreenCaptureKit's picker, a window or
-# display, and hand video frames to the app as CVPixelBuffers (see
-# calls/camera.rs, calls/screen.rs and calls/video.rs). objc2, block2, dispatch2 and
-# objc2-core-foundation are already in the graph at these versions.
-[target.'cfg(target_os = "macos")'.dependencies]
+# capture the camera (macOS so far) and hand video frames to the app as
+# CVPixelBuffers (see calls/camera.rs and calls/video.rs). objc2, block2,
+# dispatch2 and objc2-core-foundation are already in the graph at these
+# versions.
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 block2 = { version = "=0.6.2", default-features = false, features = ["std"] }
 dispatch2 = { version = "=0.3.1", default-features = false, features = ["std", "objc2"] }
@@ -60,6 +59,9 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
 objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMTime"] }
 objc2-core-video = { version = "=0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
 objc2-av-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat"] }
+
+# Screen sharing (calls/screen.rs) is macOS only; iOS would need ReplayKit.
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "block2", "dispatch2", "objc2-core-foundation", "objc2-core-media", "SCContentSharingPicker", "SCStream"] }
 
 # Android's TLS verifier needs the JVM; see src/android.rs. Both are already

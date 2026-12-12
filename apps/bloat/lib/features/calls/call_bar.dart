@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../app/glass_widgets.dart';
+import '../../app/mobile_side_navigation.dart';
 import '../../app/native_widgets.dart';
 import '../../app/symbols.dart';
 import '../../core/call_backend.dart';
@@ -29,6 +30,32 @@ class CallButton extends StatelessWidget {
           size: 16,
           color: here ? BloatTheme.of(context).colors.error : null,
         ),
+      );
+    },
+  );
+}
+
+/// Joins or leaves a room's call from the mobile conversation header.
+class MobileCallButton extends StatelessWidget {
+  const MobileCallButton({
+    super.key,
+    required this.calls,
+    required this.roomId,
+  });
+
+  final CallCoordinator calls;
+  final String roomId;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ActiveCall?>(
+    valueListenable: calls.active,
+    builder: (context, active, _) {
+      final here = active?.roomId == roomId;
+      return MobileToolbarButton(
+        key: const ValueKey('mobile-conversation-call'),
+        icon: here ? CupertinoIcons.phone_down_fill : CupertinoIcons.phone,
+        label: here ? 'Leave call' : 'Join call',
+        onPressed: () => unawaited(here ? calls.leave() : calls.join(roomId)),
       );
     },
   );

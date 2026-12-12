@@ -44,6 +44,32 @@ void main() {
     await settle(tester);
   }
 
+  genericTestWidgets('the mobile header button joins and then leaves', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      BloatApplication(
+        theme: bloatTheme(Brightness.dark),
+        home: CupertinoPageScaffold(
+          child: Center(
+            child: MobileCallButton(calls: calls, roomId: '!a:test'),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    final button = find.byKey(const ValueKey('mobile-conversation-call'));
+    expect(find.bySemanticsLabel('Join call'), findsOneWidget);
+    await tester.tap(button);
+    await settle(tester);
+    expect(backend.joins, ['!a:test']);
+    expect(find.bySemanticsLabel('Leave call'), findsOneWidget);
+    await tester.tap(button);
+    await settle(tester);
+    expect(backend.calls.single.leaves, 1);
+    expect(find.bySemanticsLabel('Join call'), findsOneWidget);
+  });
+
   genericTestWidgets('a room nobody is calling shows no bar', (tester) async {
     await show(tester);
     expect(find.byKey(const ValueKey('conversation-call-bar')), findsNothing);

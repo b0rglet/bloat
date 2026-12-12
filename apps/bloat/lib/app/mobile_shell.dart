@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/read_state.dart';
 import '../core/room_directory_backend.dart';
 import '../core/room_list_filter.dart';
+import '../features/calls/call_bar.dart';
 import '../features/rooms/mobile_spaces.dart';
 import '../features/rooms/room_avatar.dart';
 import '../features/search/mobile_search_button.dart';
@@ -1101,6 +1102,12 @@ class _MobileConversationState extends State<_MobileConversation> {
                 ),
               ),
         actions: [
+          if (room != null &&
+              invite == null &&
+              !room.isSpace &&
+              room.encrypted &&
+              widget.controller.calls?.canJoin == true)
+            MobileCallButton(calls: widget.controller.calls!, roomId: room.id),
           if (canSearch && !widget.searchInRail)
             MobileSearchButton(controller: widget.controller),
           if (headerThreads)

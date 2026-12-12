@@ -2,27 +2,29 @@
 //! The media itself (LiveKit and WebRTC) attaches to a joined [`RtcCall`].
 //! See docs/calls-plan.md.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod camera;
 pub(crate) mod keys;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod media;
 pub(crate) mod membership;
 mod room;
-// iOS joins calls once that has been tested in the simulator.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod session;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 #[path = "unavailable.rs"]
 mod session;
 pub mod state;
 pub(crate) mod transport;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod video;
 
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(target_os = "macos")]
+mod screen;
+#[cfg(target_os = "ios")]
+#[path = "screen_unavailable.rs"]
 mod screen;
 
 use std::{
@@ -50,11 +52,11 @@ use tokio_util::sync::CancellationToken;
 pub use keys::MediaKey;
 pub use membership::CallIntent;
 pub use room::CallRegistry;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub use session::VideoSink;
 pub use session::{CallAudio, CallSession, CallVideo};
 pub use state::{CallMemberState, CallPhase, CallState, ScreenShare, VideoSize, VideoSource};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use video::VideoSink;
 
 use self::{

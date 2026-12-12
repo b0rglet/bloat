@@ -384,7 +384,7 @@ pub(crate) fn refusing_sink<T: Wire + Send>() -> (StreamSink<T>, CancellationTok
 }
 /// A sink for crate tests that takes up to `capacity` items without
 /// acknowledgement and keeps none of them.
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "ios")))]
 pub(crate) fn accepting_sink<T: Wire + Send>(capacity: usize) -> StreamSink<T> {
     unsafe extern "C" fn open_port(_: i64, _: *mut CObject) -> bool {
         true

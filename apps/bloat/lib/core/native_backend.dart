@@ -142,7 +142,8 @@ class NativeBackend
   /// in the simulator. Timeline views share their account's call instead of
   /// joining.
   @override
-  bool get canJoinCalls => !_timelineOnly && Platform.isMacOS;
+  bool get canJoinCalls =>
+      !_timelineOnly && (Platform.isMacOS || Platform.isIOS);
 
   @override
   Stream<List<String>> watchRoomCall(String roomId) =>

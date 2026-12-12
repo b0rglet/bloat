@@ -696,7 +696,7 @@ async fn calls_fixture_matrix_js_sdk_and_bloat_exchange_membership_and_keys() {
 }
 
 /// Waits until `state` satisfies `done`.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 async fn until_state(
     state: &mut tokio::sync::watch::Receiver<super::CallState>,
     what: &str,
@@ -712,7 +712,7 @@ async fn until_state(
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
 async fn calls_fixture_call_sessions_follow_each_other() {
@@ -988,7 +988,7 @@ async fn calls_fixture_memberships_are_restored_and_end_with_the_room() {
 
 /// Pushed video for a call: `camera`, and a screen source nothing pushes
 /// to.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn pushed_video(
     camera: livekit::webrtc::video_source::native::NativeVideoSource,
 ) -> super::CallVideo {
@@ -999,7 +999,7 @@ fn pushed_video(
 }
 
 /// A pushed camera source, as tests use in place of the Mac's camera.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn test_video_source() -> livekit::webrtc::video_source::native::NativeVideoSource {
     use livekit::webrtc::video_source::{VideoResolution, native::NativeVideoSource};
     NativeVideoSource::new(
@@ -1011,16 +1011,16 @@ fn test_video_source() -> livekit::webrtc::video_source::native::NativeVideoSour
     )
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 const VIDEO_WIDTH: u32 = 640;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 const VIDEO_HEIGHT: u32 = 360;
 /// The brightness of every pushed pixel, well clear of black.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 const VIDEO_LUMA: u8 = 180;
 
 /// What a test video sink has received, as an app's texture would.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[derive(Default)]
 struct Shown {
     references: std::sync::atomic::AtomicI64,
@@ -1032,7 +1032,7 @@ struct Shown {
 }
 
 /// A sink block laid out as the app lays it out (see video.rs).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[repr(C)]
 struct TestSinkBlock {
     version: u64,
@@ -1042,7 +1042,7 @@ struct TestSinkBlock {
     push: unsafe extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void),
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 unsafe extern "C" fn test_retain(context: *mut std::ffi::c_void) {
     let shown = unsafe { &*(context as *const Shown) };
     shown
@@ -1050,7 +1050,7 @@ unsafe extern "C" fn test_retain(context: *mut std::ffi::c_void) {
         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 unsafe extern "C" fn test_release(context: *mut std::ffi::c_void) {
     let shown = unsafe { &*(context as *const Shown) };
     shown
@@ -1058,7 +1058,7 @@ unsafe extern "C" fn test_release(context: *mut std::ffi::c_void) {
         .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 unsafe extern "C" fn test_push(context: *mut std::ffi::c_void, buffer: *mut std::ffi::c_void) {
     use objc2_core_video::{
         CVPixelBuffer, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRowOfPlane,
@@ -1099,7 +1099,7 @@ unsafe extern "C" fn test_push(context: *mut std::ffi::c_void, buffer: *mut std:
 }
 
 /// A sink block for `shown`, and its address as the app passes it.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn test_sink(shown: &std::sync::Arc<Shown>) -> (Box<TestSinkBlock>, u64) {
     let block = Box::new(TestSinkBlock {
         version: 1,
@@ -1112,7 +1112,7 @@ fn test_sink(shown: &std::sync::Arc<Shown>) -> (Box<TestSinkBlock>, u64) {
     (block, address)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 async fn until_shown(shown: &Shown, what: &str, done: impl Fn(&Shown) -> bool) {
     let found = tokio::time::timeout(Duration::from_secs(60), async {
         while !done(shown) {
@@ -1129,7 +1129,7 @@ async fn until_shown(shown: &Shown, what: &str, done: impl Fn(&Shown) -> bool) {
     );
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
 async fn calls_fixture_camera_video_reaches_the_other_device() {
@@ -1305,7 +1305,7 @@ async fn calls_fixture_camera_video_reaches_the_other_device() {
 }
 
 /// Pushes bright grey frames into `source` at 30 fps until `stop`.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn film(source: livekit::webrtc::video_source::native::NativeVideoSource, stop: CancellationToken) {
     use livekit::webrtc::{
         prelude::{VideoFrame, VideoRotation},
@@ -1331,7 +1331,7 @@ fn film(source: livekit::webrtc::video_source::native::NativeVideoSource, stop: 
     });
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the disposable MatrixRTC stack: dart tool/run_native_call_tests.dart"]
 async fn calls_fixture_a_screen_is_previewed_then_shared() {

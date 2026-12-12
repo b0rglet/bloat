@@ -177,7 +177,12 @@ impl CallSession {
 
     /// Turns this device's camera on or off. On asks for camera access first
     /// if macOS never has; off stops capture, so the camera light goes out.
+    /// iOS cannot turn it on yet.
     pub async fn set_camera(&self, on: bool) -> Result<(), CoreError> {
+        #[cfg(target_os = "ios")]
+        if on && self.platform_video {
+            return Err(camera::unsupported());
+        }
         if on && self.platform_video && camera::ask(Device::Camera).await == Access::Refused {
             return Err(camera::camera_refused());
         }

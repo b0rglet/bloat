@@ -1610,9 +1610,10 @@ directly: `/sfu/get` for state-event memberships, as Bloat sends them, or
 
 ```sh
 dart tool/run_native_call_tests.dart
+dart tool/run_native_call_tests.dart --ios-simulator SIMULATOR_UDID
 ```
 
-This starts the backend above, registers six disposable accounts and runs the
+This starts the backend above, registers twelve disposable accounts and runs the
 ignored `calls_fixture_` tests in `bloat_core`, passing the password on the
 test's standard input. Two Bloat devices join a room call, get grants for the
 same LiveKit room under their `@user:server:DEVICE` identities, see each other
@@ -1628,6 +1629,13 @@ synthetic: no test opens the microphone, camera or screen, so nothing prompts.
 The Apple tests need the source-built WebRTC recorded in
 `packages/bloat_matrix/rust/webrtc-libraries.toml`; see
 [Native build and ABI](native-ffi.md).
+
+With `--ios-simulator`, the same tests are built for the iOS simulator, into
+`.tools/call-tests-ios-sim-target` with line tables only, and run in that
+booted simulator with `simctl spawn`; the simulator shares this Mac's loopback
+network. The matrix-js-sdk test stays on macOS, since its Node client is a
+macOS program. Use a simulator of your own: other work may be using the
+booted ones.
 
 ## Remaining milestone 0 work
 

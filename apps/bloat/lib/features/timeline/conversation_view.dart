@@ -1,6 +1,7 @@
 import '../../core/member_directory.dart';
 import '../calls/call_bar.dart';
 import '../../core/call_backend.dart';
+import '../../core/call_coordinator.dart';
 import '../calls/call_video.dart';
 import 'member_avatars.dart';
 
@@ -992,8 +993,54 @@ class _ConversationViewState extends State<ConversationView> {
     }
   }
 
+  /// This room's call bar and video stage, under its header.
+  List<Widget> _callWidgets() {
+    final calls = widget.controller.calls;
+    final room = widget.state.room;
+    if (calls == null ||
+        room == null ||
+        widget.state.isThread ||
+        room.isSpace) {
+      return const [];
+    }
+    final directory = switch (widget.controller.accountBackend) {
+      final MemberDirectoryBackend source => source.members,
+      _ => null,
+    };
+    return [
+      CallBar(
+        calls: calls,
+        roomId: room.id,
+        joinable: room.encrypted,
+        directory: directory,
+      ),
+      CallStage(
+        calls: calls,
+        roomId: room.id,
+        textures: widget.callVideoTextures,
+        directory: directory,
+      ),
+    ];
+  }
+
   Widget _mobileTimeline(BuildContext context, Widget composer) {
-    final hidden = _headerHidden && !MediaQuery.accessibleNavigationOf(context);
+    final calls = widget.controller.calls;
+    if (calls == null) return _mobileTimelineIn(context, composer, false);
+    // The header stays while this device is in this room's call, so its
+    // controls stay in reach.
+    return ValueListenableBuilder<ActiveCall?>(
+      valueListenable: calls.active,
+      builder: (context, active, _) => _mobileTimelineIn(
+        context,
+        composer,
+        active != null && active.roomId == widget.state.room?.id,
+      ),
+    );
+  }
+
+  Widget _mobileTimelineIn(BuildContext context, Widget composer, bool inCall) {
+    final hidden =
+        _headerHidden && !inCall && !MediaQuery.accessibleNavigationOf(context);
     final inset = MobileThreadNavigation.maybeOf(context)!.bottomInset;
     final heading = AnimatedSlide(
       offset: hidden ? const Offset(0, -1) : Offset.zero,
@@ -1006,7 +1053,11 @@ class _ConversationViewState extends State<ConversationView> {
         child: Column(
           key: _headerKey,
           mainAxisSize: MainAxisSize.min,
-          children: [widget.mobileHeader!, ?widget.mobileOrigin?.call(!hidden)],
+          children: [
+            widget.mobileHeader!,
+            ..._callWidgets(),
+            ?widget.mobileOrigin?.call(!hidden),
+          ],
         ),
       ),
     );
@@ -1279,30 +1330,7 @@ class _ConversationViewState extends State<ConversationView> {
                 : CupertinoColors.transparent,
             child: Column(
               children: [
-                if (!state.isThread &&
-                    !room.isSpace &&
-                    widget.controller.calls != null)
-                  CallBar(
-                    calls: widget.controller.calls!,
-                    roomId: room.id,
-                    joinable: room.encrypted,
-                    directory: switch (widget.controller.accountBackend) {
-                      final MemberDirectoryBackend source => source.members,
-                      _ => null,
-                    },
-                  ),
-                if (!state.isThread &&
-                    !room.isSpace &&
-                    widget.controller.calls != null)
-                  CallStage(
-                    calls: widget.controller.calls!,
-                    roomId: room.id,
-                    textures: widget.callVideoTextures,
-                    directory: switch (widget.controller.accountBackend) {
-                      final MemberDirectoryBackend source => source.members,
-                      _ => null,
-                    },
-                  ),
+                ..._callWidgets(),
                 ValueListenableBuilder<ConnectionStatus>(
                   valueListenable: widget.controller.connection,
                   builder: (context, status, _) =>

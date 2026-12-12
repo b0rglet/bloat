@@ -112,6 +112,17 @@ pub(super) fn camera_refused() -> CoreError {
     )
 }
 
+/// The iOS camera is not tested yet (the simulator has none), so turning it
+/// on fails with this before anything is asked.
+#[cfg(target_os = "ios")]
+pub(super) fn unsupported() -> CoreError {
+    CoreError::new(
+        CoreErrorKind::InvalidInput,
+        "Camera video is not available on iOS yet.",
+        false,
+    )
+}
+
 fn unavailable() -> CoreError {
     CoreError::new(
         CoreErrorKind::InvalidInput,

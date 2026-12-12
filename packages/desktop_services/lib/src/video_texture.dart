@@ -11,14 +11,16 @@ import 'models.dart';
 /// `release(context)`, `push(context, CVPixelBufferRef)`), where `push`
 /// borrows the buffer for the call. The block stays valid until [dispose];
 /// a producer that retained it keeps it alive after that, and frames it
-/// pushes then are ignored. macOS only for now.
+/// pushes then are ignored. macOS and iOS.
 class DesktopVideoTexture {
   DesktopVideoTexture._(this.textureId, this.sinkAddress);
 
   static const channel = MethodChannel('dev.slopbot.desktop_services/video');
 
   static bool get supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   final int textureId;
   final int sinkAddress;

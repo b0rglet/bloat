@@ -17,11 +17,13 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin, FlutterStreamH
   private var displayObserver: NSObjectProtocol?
   private let io = DispatchQueue(label: "desktop_services.ios.files")
   private var sources: [String: SelectedFile] = [:]  // accessed on io
+  private var videoTextures: MobileVideoTextures?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
       name: "dev.slopbot.desktop_services/methods", binaryMessenger: registrar.messenger())
     let plugin = MobileServicesPlugin()
+    plugin.videoTextures = MobileVideoTextures(registrar: registrar)
     registrar.addMethodCallDelegate(plugin, channel: channel)
     FlutterEventChannel(name: "dev.slopbot.desktop_services/events", binaryMessenger: registrar.messenger())
       .setStreamHandler(plugin)
@@ -48,6 +50,10 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin, FlutterStreamH
   private func stopWatchingDisplay() {
     if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
     displayObserver = nil
+  }
+
+  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    videoTextures?.dispose()
   }
 
   deinit { stopWatchingDisplay() }

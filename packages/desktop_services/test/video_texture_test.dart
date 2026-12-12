@@ -77,6 +77,11 @@ void main() {
     );
   });
 
+  test('iOS is supported too', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(DesktopVideoTexture.supported, isTrue);
+  });
+
   test('other platforms are unsupported', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     expect(DesktopVideoTexture.supported, isFalse);

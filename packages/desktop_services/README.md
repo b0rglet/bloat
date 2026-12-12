@@ -183,8 +183,9 @@ bounds and teardown. It does not replace packaged-app visual or physical-audio
 acceptance. Flutter channel tests cover source replacement, hidden-pane release,
 errors and platform gating.
 
-`DesktopVideoTexture` (macOS) is a Flutter texture that native code fills with
-`CVPixelBuffer`s, so video frames never pass through Dart. `create()` returns
+`DesktopVideoTexture` (macOS and iOS, which share the frame code) is a
+Flutter texture that native code fills with `CVPixelBuffer`s, so video frames
+never pass through Dart. `create()` returns
 its texture ID, for a `Texture` widget, and the address of a sink block to hand
 to the producer: 40 bytes, 8-byte aligned, holding a `UInt64` version (1), a
 context and the C functions `retain(context)`, `release(context)` and
