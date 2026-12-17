@@ -258,7 +258,7 @@ teardown and reproducible native builds.
 
 The native library is `bloat_core`, the package is `bloat_matrix`, and the
 exported C symbols use the prefix `bloat_`. The linked codecs and dispatch above
-define the current wire version; the [checkpoint archive](history/native-ffi-checkpoints-20261106.md)
+define the current wire version; the checkpoint archive (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`)
 records earlier ABI changes.
 
 `rust/include/bloat_matrix.h` and `lib/src/ffi/bindings.dart` describe the small
@@ -368,7 +368,7 @@ User-initiated quit takes a bounded path that does not wait for token refresh
 or pending sends. The [quit lifecycle](development.md#quit-latency-2026-11-05)
 is the maintained reference for the deadline, local-save behavior, explicit
 reopen and checked system termination. Earlier quit policies remain in the
-[checkpoint archive](history/native-ffi-checkpoints-20261106.md#abi-ownership).
+checkpoint archive (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 The private `matrix-sdk-sqlite` patch binds each remote media cache format key
 to a versioned hash of the complete SDK media source, including encrypted-file
@@ -731,7 +731,7 @@ Measured hashes, test counts and platform limits belong in dated records under
 For example, the [encrypted notification record](benchmarks/encrypted-notification-relations-macos-arm64-20261106.json)
 records its source revision, checks and coverage limits; it is evidence for that
 change, not a claim about all later commits. Earlier ABI validation is preserved
-in the [checkpoint archive](history/native-ffi-checkpoints-20261106.md#validation-on-macos-arm64).
+in the checkpoint archive (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 ## Private SDK task-lifetime fix
 
@@ -774,7 +774,7 @@ values use the linked implementations and the paired codecs above.
 Current behavior lives in [threads](../packages/bloat_matrix/rust/src/api/threads.rs),
 [session timelines](../packages/bloat_matrix/rust/src/api/session.rs) and
 [verification](../packages/bloat_matrix/rust/src/api/security.rs).
-[Original introduction and validation](history/native-ffi-checkpoints-20261106.md#abi-v6-spaces-threads-and-incoming-verification).
+Original introduction and validation (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 ## ABI v7: cached search, media storage and other devices
 
@@ -782,33 +782,33 @@ See [search](../packages/bloat_matrix/rust/src/api/search.rs),
 [media](../packages/bloat_matrix/rust/src/api/media.rs),
 [devices](../packages/bloat_matrix/rust/src/api/devices.rs) and the
 [current maintenance guide](development.md#cached-search-and-account-maintenance).
-[Original introduction and validation](history/native-ffi-checkpoints-20261106.md#abi-v7-cached-search-media-storage-and-other-devices).
+Original introduction and validation (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 ## ABI v8: room members, mentions and room management
 
 See [room directory](../packages/bloat_matrix/rust/src/api/room_directory.rs),
 [room operations](../packages/bloat_matrix/rust/src/api/rooms.rs) and their
 [public Dart API](../packages/bloat_matrix/lib/src/client.dart).
-[Original introduction and validation](history/native-ffi-checkpoints-20261106.md#abi-v8-room-members-mentions-and-room-management).
+Original introduction and validation (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 ## ABI v10: thread directory and separate room replies
 
 See [thread operations](../packages/bloat_matrix/rust/src/api/threads.rs) and the
 [thread fixture](../tool/test_matrix_threads.dart).
-[Original introduction and validation](history/native-ffi-checkpoints-20261106.md#abi-v10-thread-directory-and-separate-room-replies).
+Original introduction and validation (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 ## ABI v11: durable thread media and SDK thread read counts
 
 See [thread operations](../packages/bloat_matrix/rust/src/api/threads.rs),
 [read-state handling](../packages/bloat_matrix/rust/src/api/read_state.rs) and the
 [encrypted attachments guide](encrypted-attachments.md).
-[Original introduction and validation](history/native-ffi-checkpoints-20261106.md#abi-v11-durable-thread-media-and-sdk-thread-read-counts).
+Original introduction and validation (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 ## ABI v12: paginated room media
 
 See [room media](../packages/bloat_matrix/rust/src/api/media.rs) and its
 [real history fixture](../tool/test_media_history.dart).
-[Original introduction and validation](history/native-ffi-checkpoints-20261106.md#abi-v12-paginated-room-media).
+Original introduction and validation (`docs/history/native-ffi-checkpoints-20261106.md` at `3978249`).
 
 ### Complete history and streamed attachments
 

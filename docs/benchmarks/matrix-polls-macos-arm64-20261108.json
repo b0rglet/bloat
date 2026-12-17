@@ -1,5 +1,5 @@
 {
-  "base_commit": "730c1fdae5808161249706a98d59542eca4badf5",
+  "base_commit": "46ce4acec63d0a151ed22a263ddc8a3ab1a01938",
   "branch": "work/room-polls",
   "scope": "Matrix MSC3381 polls, typed ABI 19, Cupertino/Glass composer and timeline UI, encrypted room/thread voting and SDK-owned queue cancellation.",
   "native_abi": 19,

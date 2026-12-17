@@ -2,7 +2,7 @@
   "recorded_at_utc": "2026-11-07T23:57:09.272823Z",
   "branch": "master",
   "main_parent": "f0b4caa3d255cc55755b245c48c2915295c39f74",
-  "windows_parent": "07e39355f8fb6b81067778348fbaf6e3a1245820",
+  "windows_parent": "b728d1df3907ac762cc8640a257fd73cf7976b52",
   "merge_base": "6fd672c29f389d12167827435817f807d99a1873",
   "source_index_tree_before_validation_record": "6d21dbae30fa9cda0883549257ab3543572da64d",
   "initial_worktrees_clean": true,

@@ -1,17 +1,17 @@
 # Windows follow-up review, 2026-11-22
 
-Both findings are resolved. The [failed sign-in recheck](#independent-recheck-of-0743a96) and the [six-target native rebuild](#six-target-native-rebuild) record the verification. The original findings below describe `02cc89a` and follow up on the [November 21 review](windows-review-20261121.md).
+Both findings are resolved. The [failed sign-in recheck](#independent-recheck-of-98a8625) and the [six-target native rebuild](#six-target-native-rebuild) record the verification. The original findings below describe `c47ccdf` and follow up on the [November 21 review](windows-review-20261121.md).
 
-## Findings at `02cc89a`
+## Findings at `c47ccdf`
 
-**P1 · The native lock rejects both Linux libraries built from this revision.** The branch updates both Windows hashes and retains the three hashes from `master` for the other desktop targets. I cross-compiled both Linux libraries from `02cc89a` on Apple Silicon with the pinned flake. The build hook requires an exact SHA-256 match before Flutter can bundle either library. [Native lock](../packages/bloat_matrix/dnix.lock)
+**P1 · The native lock rejects both Linux libraries built from this revision.** The branch updates both Windows hashes and retains the three hashes from `master` for the other desktop targets. I cross-compiled both Linux libraries from `c47ccdf` on Apple Silicon with the pinned flake. The build hook requires an exact SHA-256 match before Flutter can bundle either library. [Native lock](../packages/bloat_matrix/dnix.lock)
 
 | Target | Committed SHA-256 | SHA-256 from the source build |
 | --- | --- | --- |
 | Linux x86-64 | `0065204956bb1a274a71bdee725776ddcd40a6b28d29a3147c9b747dc8ad9f51` | `1a6490c03a705cba8aa707010877a2169fe92ae4ad043b733d524ff8e8b28474` |
 | Linux ARM64 | `747e1124091d6b5254012aa2ff001b41dd99d59b3f5918576383c467dbc53561` | `32c379facbaf7c6d675f46b3f245e2e1d4b1e284ad545d31442f3c2ac69851aa` |
 
-The earlier Apple Silicon mismatch was measured at `1eb053f`. Its digest at `02cc89a` still needs verification. Rebuild the affected targets on the candidate revision, update the stale entries and run a second independent compilation with the repository verifier for each target. [Rebuild and verification instructions](native-ffi.md)
+The earlier Apple Silicon mismatch was measured at `8df92ba`. Its digest at `c47ccdf` still needs verification. Rebuild the affected targets on the candidate revision, update the stale entries and run a second independent compilation with the repository verifier for each target. [Rebuild and verification instructions](native-ffi.md)
 
 **P2 · Failed sign-in can leave an unregistered store behind on Windows.** If authentication creates a store and fails before account registration, `discardUncommittedStore` retries a Windows sharing violation for five seconds. If a handle is still open, the function returns and the sign-in attempt drops the path. The next login allocates a fresh store ID. A later handle release therefore leaves the old directory on disk. Preserve the original sign-in error and retain ownership of the disposable path until deletion succeeds. On Windows, hold a file open in a failed sign-in's store past the retry deadline, release it, and verify the subsequent cleanup removes that directory while preserving registered stores. [Failed sign-in cleanup](../apps/bloat/lib/core/native_account_opening.dart#L511)
 
@@ -53,11 +53,11 @@ candidate commit and both build results in this review.
 
 - **Linux agent.** Rebuild and independently verify `x86_64-unknown-linux-gnu`
   and `aarch64-unknown-linux-gnu` on the Linux host. The two cross-build digests
-  above are comparison values for `02cc89a`.
+  above are comparison values for `c47ccdf`.
 - **macOS agent.** Rebuild and independently verify `aarch64-apple-darwin` on
-  Apple Silicon. The earlier observed digest belongs to `1eb053f`.
+  Apple Silicon. The earlier observed digest belongs to `8df92ba`.
 
-## Independent recheck of `0743a96`
+## Independent recheck of `98a8625`
 
 **P2 is resolved.** Password and browser sign-in mark only a disposable store,
 before account credentials can be persisted. A failed rename retains the
@@ -85,7 +85,7 @@ only the two Windows entries it was asked to build. The macOS and Linux entries
 therefore still described the previous source. Intel macOS was already declared
 in `dnix.json` and had never had a reference hash.
 
-Starting from `48f7b2c`, the dependency review also identified a stack exhaustion
+Starting from `5b6ae30`, the dependency review also identified a stack exhaustion
 advisory in `url` 2.5.8. The production and vendored test locks now use 2.5.9.
 `cargo audit` reported zero known vulnerabilities in the production lock, four
 unmaintained dependency warnings and the previously reviewed `lru` warning.
@@ -107,9 +107,9 @@ and cross-compiled the other five.
 
 ## Windows tooling verification on x86-64
 
-Windows validation used Flutter 3.50.1 and Dart 3.14.0 at `6a54c61` . Four commits cover
-the 47 Windows platform skips (`dba4172`), portable fixtures and campaign locking
-(`fd124c4`), Windows process ownership (`7e56c6e`), and worker shutdown (`6a54c61`).
+Windows validation used Flutter 3.50.1 and Dart 3.14.0 at `3474427` . Four commits cover
+the 47 Windows platform skips (`022514d`), portable fixtures and campaign locking
+(`abadaa5`), Windows process ownership (`8cbf746`), and worker shutdown (`3474427`).
 
 - The full tooling manifest passed 235 cases with 86 skips. The runner's case names matched
   all 47 approved Windows skips plus the 39 existing skips. All 16 worker cases passed in
@@ -127,8 +127,8 @@ the 47 Windows platform skips (`dba4172`), portable fixtures and campaign lockin
 
 ## Native merge checks for the Windows tooling fixes
 
-The code candidate is `6a54c61d31800e82f93a7da03319df5fc4c783ae` . Compare it with
-`247fea8389d625955014aa027fdd1db57912df71` , the Windows branch tip immediately before
+The code candidate is `3474427d20e21e6f156952032f9fc61595bba11e` . Compare it with
+`fb7a9817303a7c4c686bd11569bce35ac7ba84ec` , the Windows branch tip immediately before
 these changes. Run the following on native macOS and native Linux. Use separate checkouts
 so generated artifacts, build locks, and package state from one revision cannot affect the
 other.
@@ -136,8 +136,8 @@ other.
 ```bash
 git fetch origin master
 runs=$(mktemp -d)
-git worktree add --detach "$runs/base" 247fea8389d625955014aa027fdd1db57912df71
-git worktree add --detach "$runs/candidate" 6a54c61d31800e82f93a7da03319df5fc4c783ae
+git worktree add --detach "$runs/base" fb7a9817303a7c4c686bd11569bce35ac7ba84ec
+git worktree add --detach "$runs/candidate" 3474427d20e21e6f156952032f9fc61595bba11e
 ```
 
 Run both revisions. The block preserves both logs and returns the candidate’s exit status, including when the baseline fails.
@@ -180,12 +180,12 @@ done
   healthy 2 MiB request, and finish repeated close. All 16 candidate cases must pass on
   each of the five runs. The baseline has 12. macOS can fail the blocked stdin flush. Linux
   can complete the flush and then return EOF. Both paths have regression coverage from
-  `648c45e` .
+  `28e6f9c` .
 - **Process and lock ownership on both hosts.** In the POSIX ownership suite, SIGINT and
   SIGTERM must return 130 and 143 respectively. Descendant heartbeats must have stopped
   before a competitor acquires the lock, including when the group leader has already
   exited. On macOS the interactive launch case must also preserve terminal stdin and
-  stdout. These exercise the behavior restored by `4d85c2f` and `8ecda04` .
+  stdout. These exercise the behavior restored by `4d85c2f` and `664a9c9` .
 - **macOS.** Run the launcher, profile restoration and signing tests with the host's real
   `plutil` . Verify the six target spellings, the prebuilt handoff, and Debug restoration
   after an injected failure. On the candidate, run
@@ -222,7 +222,7 @@ and launcher checks on the resolved merge commit on both native hosts.
 
 ## Follow-up after merging the desktop branches
 
-The merge at `841f82c` contains both reviewed branch tips. Revision `13f9c30`
+The merge at `f92c007` contains both reviewed branch tips. Revision `7e5ff0c`
 discards the eagerly requested first reply on worker cancellation. The regression
 exposed the stale reply before the fix and also covers an early stream error.
 All three worker types use a zero-reply child and check the child exit and client
@@ -232,7 +232,7 @@ Apple Silicon macOS and Debian ARM64.
 The campaign retry assertions compare the complete command argument list. A
 temporary mutation that appended an unexpected argument, an argument containing
 a space and an empty argument failed all three retry assertions. The four
-applicable campaign tests passed on Debian at `693bd8f`. The baseline and
+applicable campaign tests passed on Debian at `d8b30ce`. The baseline and
 candidate commands above were also exercised with a failing command in the
 middle of either suite. Both logs were retained in all four pass/fail
 combinations and the final exit status matched the candidate.

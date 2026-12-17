@@ -1,6 +1,6 @@
 {
   "date_utc": "2026-11-08",
-  "source_parent": "730c1fdae5808161249706a98d59542eca4badf5",
+  "source_parent": "46ce4acec63d0a151ed22a263ddc8a3ab1a01938",
   "feature": "Concurrent accounts with grouped or combined navigation and account-qualified Spaces",
   "source_state": "Local working-tree implementation; no commit or push",
   "behavior": [

@@ -1,7 +1,7 @@
 {
   "recordedAtUtc": "2026-11-08T22:58:59.958833Z",
   "scope": "Local architecture cleanup and Linux desktop services; working tree, not a published release",
-  "baseCommit": "c81f823a212ace1fb5fc53ed82a8d0d80dd1e526",
+  "baseCommit": "414ca3efc80e6d056a9cd1db41053ee708e91af9",
   "sourceSha256": {
     "apps/bloat/lib/app/bloat_app.dart": "6e5151f3b727a888e13aefdb97b4dad373e2552a7237a51033ce776b07c66036",
     "apps/bloat/lib/app/preferences_writer.dart": "7e609d8ef1ba9745431a5c8a6f53bdc07ec1e8881a4864b76d0c0ddf7cf634e7",

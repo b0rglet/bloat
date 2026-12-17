@@ -1,7 +1,7 @@
 {
   "date": "2026-11-13",
   "branch": "experiment/macos-27-glass",
-  "base_commit": "580a4e4",
+  "base_commit": "f1abc30",
   "host": "macOS 27.0.1 arm64",
   "analysis": "flutter analyze --no-pub: no issues",
   "tests_passed": {

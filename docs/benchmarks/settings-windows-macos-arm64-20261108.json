@@ -1,6 +1,6 @@
 {
   "recordedAtUtc": "2026-11-08T18:55:10.594617Z",
-  "baseCommit": "c81f823a212ace1fb5fc53ed82a8d0d80dd1e526",
+  "baseCommit": "414ca3efc80e6d056a9cd1db41053ee708e91af9",
   "workingTree": "Uncommitted implementation; exact tested production/fixture source hashes below.",
   "sourceSha256": {
     "apps/bloat/macos/Runner/AppDelegate.swift": "74526036c496d6986e46de89deb283cf3d64bcee4421c78944941ac6877b3933",

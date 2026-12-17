@@ -1,8 +1,8 @@
 # Windows history review — 2026-11-07
 
-Reviewed all seven Windows commits, from `91a3b0d` through `4aa835e`, against
+Reviewed all seven Windows commits, from `91a3b0d` through `0d77c34`, against
 their starting point `6fd672c`. The accumulated change covers 103 files.
-Work and fixes remain in `~/dev/fatrix-windows` on
+Work and fixes remained in a separate checkout on
 `work/windows-native-support`; the original checkout was not changed.
 
 ## Findings and fixes
@@ -10,7 +10,7 @@ Work and fixes remain in `~/dev/fatrix-windows` on
 1. **P1 — Initial window creation disposed startup services.**
    `Win32Window::Create()` called `Destroy()` before creating an HWND, and the
    template's `Destroy()` unconditionally called the derived `OnDestroy()`.
-   Starting in `ac35ac5`, that override stopped the pre-engine startup host.
+   Starting in `931bc0f`, that override stopped the pre-engine startup host.
    The later desktop implementation therefore inherited a disposed router,
    notification gate and shell. Compilation alone could not detect this.
    Cleanup now belongs to `WM_DESTROY`, once per real window. Failed setup
@@ -20,7 +20,7 @@ Work and fixes remain in `~/dev/fatrix-windows` on
    an early return from the message loop.
 
 2. **P2 — Windows service disposal left the event stream open.**
-   The adapter introduced in `6634a57` discarded its event sink without an
+   The adapter introduced in `9868323` discarded its event sink without an
    end-of-stream message. Listeners could remain pending through explicit
    disposal. Disposal now ends the active stream before dropping the sink,
    matching the existing macOS behavior. A new native fixture covers both
@@ -88,7 +88,7 @@ a claim of Windows runtime acceptance.
 
 ## Second review pass — 2026-11-07
 
-Starting from `8b340d2`, this pass revisited the Windows changes and the previous
+Starting from `131245c`, this pass revisited the Windows changes and the previous
 fixes, concentrating on failed notification delivery, virtual-file producers,
 cancelled operations, protected-store transactions and interrupted installation.
 Two additional defects were fixed:
@@ -143,7 +143,7 @@ pass and remain identified by their original validation record.
 
 ## Third review pass — 2026-11-07
 
-Revisited `186a9b6`, including the previous two fixes, notification ordering,
+Revisited `686063d`, including the previous two fixes, notification ordering,
 channel teardown, file workers and COM ownership, startup/quit routing,
 registration/browser handling, CMake dependencies and installation recovery.
 No additional confirmed defect was found, and production code was unchanged.
@@ -172,7 +172,7 @@ acceptance list remain outstanding for both x86_64 and ARM64.
 
 ## Fourth review pass — 2026-11-07
 
-Revisited `b5c4adf`, concentrating on the source-build/WSL boundary, native
+Revisited `2718f20`, concentrating on the source-build/WSL boundary, native
 snapshot byte preservation and Git modes, Windows test assumptions, CMake and
 runtime dependencies, and protected storage. No additional confirmed defect
 was found, and production code was unchanged.

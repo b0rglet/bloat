@@ -1,7 +1,7 @@
 {
   "recorded_at_utc": "2026-11-07T00:51:43.798749Z",
   "branch": "work/windows-native-support",
-  "source_parent_commit": "ac35ac5f9b95c6c5f5921562bc8cd2190727e5bc",
+  "source_parent_commit": "931bc0f6e60cc02438a31b2b31ad28659d812861",
   "source_state": "Local implementation changes identified by the file SHA-256 inventory; this record excludes its own bytes.",
   "host": {
     "os": "macos",

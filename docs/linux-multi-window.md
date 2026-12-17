@@ -17,9 +17,9 @@ They used Flutter's experimental windowing API (`isWindowingEnabled`,
 
 | Commit | Change |
 | --- | --- |
-| `cc43fc5` | Added `apps/bloat/lib/platform/linux_app_windows.dart` and the runner's `dev.slopbot.bloat/windows` channel, which adopted each window into the `GtkApplication` so Ctrl+Q worked there and a quit hid every window. Also added the real-app check `tool/test_linux_app_windows.dart`. |
-| `ee87fc5` | Updated the adapter for Flutter 3.50.1. |
-| `9832a9c` | Added per-window file dialogs. The plugin found a view's GTK window and made the dialog transient for it. |
+| `54ef481` | Added `apps/bloat/lib/platform/linux_app_windows.dart` and the runner's `dev.slopbot.bloat/windows` channel, which adopted each window into the `GtkApplication` so Ctrl+Q worked there and a quit hid every window. Also added the real-app check `tool/test_linux_app_windows.dart`. |
+| `f0ed000` | Updated the adapter for Flutter 3.50.1. |
+| `89a1cea` | Added per-window file dialogs. The plugin found a view's GTK window and made the dialog transient for it. |
 
 All of it was removed on 2026-11-22;
 `git log --diff-filter=D -- apps/bloat/lib/platform/linux_app_windows.dart`
@@ -84,7 +84,7 @@ Upstream reports to check (their status was not checked on 2026-11-22):
 - Drops, window state, focus, appearance and browser sign-in are main-window
   services in `desktop_services` on Linux. A request naming another view fails
   as `unsupported`.
-- File dialogs needed `9832a9c`. Before it, About's **Save MPL source** always
+- File dialogs needed `89a1cea`. Before it, About's **Save MPL source** always
   failed in the separate window.
 
 ## Before adding Linux windows again
@@ -92,7 +92,7 @@ Upstream reports to check (their status was not checked on 2026-11-22):
 1. **Upstream.** Check the reports above and the candidate Flutter release notes
    for Linux windowing changes, including whether windowing is still
    experimental.
-2. **Destroy on close.** On the candidate SDK, restore `cc43fc5` and `9832a9c`,
+2. **Destroy on close.** On the candidate SDK, restore `54ef481` and `89a1cea`,
    then make `close` destroy the window as macOS does. Add a repeated destroy
    cycle (at least 20 open and close cycles of Settings and About) to
    `tool/test_linux_app_windows.dart`. It must pass without a crash on:

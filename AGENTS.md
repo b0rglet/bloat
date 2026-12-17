@@ -1,12 +1,13 @@
 # Bloat working instructions
 
-This project is private. Work in this local checkout. Do not create issues or
-pull requests, post comments, push code, or upload artifacts unless the user
-explicitly authorizes that action. Authorized repository interactions must
-target `git.cypherstack.com/slop9000/bloat`, using the sole remote `origin` at
-`ssh://git@git.cypherstack.com:222/slop9000/bloat.git`. The default branch is
-`master`. Do not use the former GitHub repository or infer a public destination
-from dependency links or project metadata.
+Work in this local checkout. Do not create issues or pull requests, post
+comments, push code, or upload artifacts unless the user explicitly authorizes
+that action. Authorized repository interactions must target
+`github.com/b0rglet/bloat`, using the sole remote `origin` at
+`git@github.com:b0rglet/bloat.git`. The default branch is `master`. Do not use
+the project's earlier homes (the archived `git.cypherstack.com/slop9000/bloat`
+and an older GitHub repository) or infer a destination from dependency links or
+project metadata.
 
 Use the implementation plan in `docs/implementation-plan.md` as guidance.
 Keep the Flutter UI separate from Matrix SDK objects and raw protocol events.

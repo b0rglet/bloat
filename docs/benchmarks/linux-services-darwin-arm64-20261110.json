@@ -1,7 +1,7 @@
 {
   "recordedAtUtc": "2026-11-10T17:46:46.428324Z",
   "scope": "Linux target activation and native protocol/policy checks on macOS; no fresh Linux desktop acceptance",
-  "baseCommit": "f681930142e06f016cd747a7478782ad5f2fda6c",
+  "baseCommit": "1eff8cd2a6a973c13915f7710dc273e22f566081",
   "host": {
     "os": "macos",
     "abi": "macos_arm64"
@@ -75,14 +75,14 @@
         "aarch64-unknown-linux-gnu/libbloat_core.so": "a2355e66bfd3546d854af2bf5b182ad31a0d1dd7e05b3fb33534ba322db881c8"
       }
     },
-    "reusedIndependentBuildsForCommit": "042f6f8",
+    "reusedIndependentBuildsForCommit": "26d9e13",
     "nativeInputsExcludingDnixConfigAndLock": 544,
     "nativeInputManifestSha256": "1822c21542e00395866f55234eea43f0e335044c98e351a122f960ffc145706f",
     "manifestEncoding": "Sorted UTF-8 lines: relative path, two spaces, file SHA-256, LF; dnix.json and dnix.lock separately fingerprinted above",
     "verification": [
       "All five lock hashes match the completed F6 reference and independent source builds.",
       "F6 used separate Apple compilations, distinct Windows build derivations and explicit Nix --rebuild for both Linux architectures.",
-      "The 544 native source/toolchain inputs match the F6 candidate; no Rust or flake source changes occurred after 042f6f8.",
+      "The 544 native source/toolchain inputs match the F6 candidate; no Rust or flake source changes occurred after 26d9e13.",
       "The final local Apple source artifact was reverified through buildVerified against the expanded lock and complete-input cache key."
     ],
     "evidence": [

@@ -1,6 +1,6 @@
 {
   "recorded_at_utc": "2026-11-11T19:59:56Z",
-  "base_commit": "ac4627102b2cf8150206e6e0a2c3c709054a4b91",
+  "base_commit": "83cea1e9b274d74a1884c49b27131a3b5a513d29",
   "scope": "Separate native About window on macOS, using the shared Settings window lifecycle; macOS About access through the system app menu only.",
   "checks": {
     "full_app_tests": {

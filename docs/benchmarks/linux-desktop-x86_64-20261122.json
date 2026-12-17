@@ -1,7 +1,7 @@
 {
   "recordedAtUtc": "2026-11-22T05:37:58.047215Z",
   "scope": "Linux browser sign-in, notification, multi-window and file-export fixes on branch Linux; local working tree, not a published release",
-  "baseCommit": "50ab21f89a7b4d4c3cba400603f42862e970646d",
+  "baseCommit": "f9dc556a4597e604e18d053a36936a8abce4b838",
   "linuxEnvironment": {
     "distribution": "Ubuntu 24.04.5 LTS x86_64",
     "kernel": "7.0.0-43-generic",

@@ -1,7 +1,7 @@
 # Android support plan
 
 A proposal for adding an Android client, written on 2026-11-27 on branch
-`slop/android-support` (cut from the review branch at `3046ed1`). Nothing in
+`slop/android-support` (cut from the review branch at `5fae08c`). Nothing in
 it is implemented yet. Facts were checked against that tree, the pinned dnix
 source and the Windows build host; anything not checked is marked
 **unverified**. The owner accepted the first eight recommended decisions at
@@ -204,7 +204,7 @@ x86_64 emulator): phase 1 is done.
   own, no file writes, no dynamic code loading and no data collection
   ([provenance and notes](../packages/bloat_matrix/android/vendor/README.md)).
   Its licence notice now uses upstream's exact licence files.
-- The base commit `3046ed1` changed vendored Rust without updating
+- The base commit `5fae08c` changed vendored Rust without updating
   `dnix.lock`. The Windows x64 entry was rebuilt for this source; the Apple,
   Linux and Windows ARM64 entries still match the source before it and need
   their own hosts.
@@ -389,8 +389,7 @@ waits for the owner's Firebase project and gateway.
   Dart packages and bundled assets today.
 - New `docs/android.md` and `docs/android-todo.md`, rows in
   [`docs/README.md`](README.md), the platform list in the repository README
-  and [`architecture.md`](architecture.md), and `android` as a platform value
-  in `reviews-and-progress/findings.json`.
+  and [`architecture.md`](architecture.md).
 
 ## Decisions
 

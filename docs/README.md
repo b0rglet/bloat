@@ -63,14 +63,23 @@ and records the decisions taken for it. Nothing in it is implemented yet.
 
 [Voice, video and screen sharing plan](calls-plan.md) describes native
 MatrixRTC calls over LiveKit with WebRTC built from source, the formats Bloat
-shares with Element Call, and the milestones. Call signalling and the Apple
-WebRTC build exist; the interface does not yet.
+shares with Element Call, and the milestones. Its status section records what
+works on macOS and iOS and what has not been tested.
 
-[Historical checkpoints](history/), dated performance/security reviews and
-[benchmark records](benchmarks/) preserve what was observed for a particular
-revision, platform and fixture. A passing record does not establish that every
-later revision passes. Old hashes, counts, API versions and deferred work remain
-part of that evidence; current instructions take precedence when rerunning work.
+Dated performance/security reviews and [benchmark records](benchmarks/)
+preserve what was observed for a particular revision, platform and fixture. A
+passing record does not establish that every later revision passes. Old hashes,
+counts, API versions and deferred work remain part of that evidence; current
+instructions take precedence when rerunning work. The checkpoint archives
+(`docs/history/`) and working review notes (`reviews-and-progress/`) were
+removed from the tree on 2026-12-17. Read them from git history, for example
+`git show 3978249:docs/history/native-ffi-checkpoints-20261106.md`.
+
+The history was rewritten on 2026-12-17 to take local home-directory paths out
+of old records and a personal name out of test data, which gave every commit
+from 2026-11-06 on a new hash. The current docs and records cite the new hashes. Older file versions and the
+removed notes still cite the old ones; [the commit map](commit-map.tsv) pairs
+each old hash with its new one.
 
 ## Maintaining the docs
 

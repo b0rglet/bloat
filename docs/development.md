@@ -1,22 +1,23 @@
 # Developing Bloat
 
-Bloat is private. Work locally, and follow [the repository instructions](../AGENTS.md).
-Authorized remote work targets the private Gitea repository below. Pushes and
-other remote writes require an explicit user request.
+Work locally, and follow [the repository instructions](../AGENTS.md).
+Authorized remote work targets the GitHub repository below. Pushes and other
+remote writes require an explicit user request.
 
 This is the current development guide. Use the [documentation map](README.md)
 for topic ownership and pinned source locations. Older implementation narratives,
-test totals and native hashes are preserved in the
-[checkpoint archive](history/development-checkpoints-20261106.md); they describe
-their original revisions rather than the current checkout.
+test totals and native hashes are preserved in the checkpoint archive, which
+is no longer in the tree: read it with
+`git show 3978249:docs/history/development-checkpoints-20261106.md`. It
+describes its original revisions rather than the current checkout.
 
 ## Repository workflow
 
-The default branch is `master`. The sole remote is `origin`, using SSH on port
-222; the former GitHub repository is no longer used.
+The default branch is `master`. The sole remote is `origin`, on GitHub over
+SSH; the project's earlier repositories are no longer used.
 
 ```sh
-git clone ssh://git@git.cypherstack.com:222/slop9000/bloat.git bloat
+git clone git@github.com:b0rglet/bloat.git bloat
 cd bloat
 fvm install
 fvm flutter pub get --enforce-lockfile
@@ -444,7 +445,7 @@ fixtures still requires its own authorized runtime check.
 
 ## Sidebar regression and limited-sync checks (2026-10-31)
 
-The [historical checkpoint](history/development-checkpoints-20261106.md#sidebar-regression-and-limited-sync-checks-2026-10-31)
+The historical checkpoint (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 preserves the original UI/SDK regressions, failed attempts and measured results.
 Run `dart tool/test_limited_sync_history.dart` for the maintained strict
 limited-sync fixture; use [extended local alpha checks](#extended-local-alpha-checks)
@@ -1337,7 +1338,7 @@ Additional suites have separate entry points and host requirements.
 | Desktop preview capture | From `apps/bloat`, run `flutter test test/desktop_shell_test.dart --dart-define=BLOAT_CAPTURE_PREVIEW=true` |
 
 Historical suite counts and earlier ABI checks are preserved in the
-[checkpoint archive](history/development-checkpoints-20261106.md#early-local-check-checkpoint).
+checkpoint archive (`docs/history/development-checkpoints-20261106.md` at `3978249`).
 
 Storage tests cover restoring a saved Keychain session and decrypting a fixed
 workspace ciphertext produced independently with Swift CryptoKit. The native
@@ -1640,7 +1641,7 @@ booted ones.
 ## Remaining milestone 0 work
 
 This heading is retained for existing links. The
-[original backlog checkpoint](history/development-checkpoints-20261106.md#milestone-0-backlog-checkpoint)
+original backlog checkpoint (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 records the earlier implementation stage and OS observations; it is not the
 current work queue. Use the following maintained references for validation scope:
 
@@ -1717,7 +1718,7 @@ Browser/native-host checks require their stated OS permissions and are separate
 from headless Dart/native API checks. The HTTPS fixtures use disposable trust
 roots scoped to loopback clients; they do not change OS trust. See
 [native transport policy](native-ffi.md) for the implementation contract.
-The [historical provider and navigation record](history/development-checkpoints-20261106.md#event-navigation-and-real-provider-validation-2026-10-30)
+The historical provider and navigation record (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 preserves the earlier Synapse/Keycloak/MAS results and their limitations.
 
 ## Device-removal authentication
@@ -1747,7 +1748,7 @@ and [attachment guide](encrypted-attachments.md).
 `dart tool/test_media_history.dart` exercises historical media with concurrent
 live chat/search and redaction. `dart tool/test_matrix_threads.dart` covers
 thread history, unread reconciliation, durable queues and cancellation.
-The [historical reliability checkpoint](history/development-checkpoints-20261106.md#search-spaces-and-historical-media-reliability)
+The historical reliability checkpoint (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 retains original measurements, failures and retry qualifications.
 
 ## Inspector navigation and thread completion
@@ -1829,20 +1830,20 @@ not claim read exposure. Both room and thread composers support SDK-backed
 attachments. Shared media uses the history workflow described above.
 
 Run `dart tool/test_matrix_threads.dart` for the public-ABI thread workflow.
-The [original inspector checkpoint](history/development-checkpoints-20261106.md#inspector-navigation-and-thread-completion)
+The original inspector checkpoint (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 describes the earlier implementation and acceptance scope, including the
 then-loaded-history-only gallery that was replaced by server-history paging.
 
 ## Thread overview sidebar and neutral message paint
 
-The [historical sidebar checkpoint](history/development-checkpoints-20261106.md#thread-overview-sidebar-and-neutral-message-paint)
+The historical sidebar checkpoint (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 preserves the original interaction changes, regressions, screenshots and
 validation. Current architecture and UI policy are described in
 [Workspace layout](#workspace-layout) and [Current implementation](#current-implementation).
 
 ## Cupertino cleanup and concurrent threads
 
-The [historical concurrent-thread checkpoint](history/development-checkpoints-20261106.md#cupertino-cleanup-and-concurrent-threads)
+The historical concurrent-thread checkpoint (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 records the initial side-pane implementation and its validation. Its statement
 that thread attachments remained future work applies to that earlier revision;
 current room and thread attachment behavior is in the
@@ -1862,7 +1863,7 @@ dart tool/test_bloat_browser.dart
 The browser fixture uses its own app identity and Keychain namespace. See
 [current fixture topology](#dart-only-tooling-migration-2026-11-03) before
 interpreting historical provider results. The
-[original settings and composition checkpoint](history/development-checkpoints-20261106.md#daily-settings-restored-compositions-spaces-and-threads)
+original settings and composition checkpoint (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 preserves the older test counts, native hashes and UI measurements.
 
 ## Members, mentions and room management
@@ -1933,7 +1934,7 @@ production account is involved in these disposable tests.
 
 ### Historical Synapse versions and local federation
 
-The [historical compatibility record](history/development-checkpoints-20261106.md#historical-synapse-versions-and-local-federation)
+The historical compatibility record (`docs/history/development-checkpoints-20261106.md` at `3978249`)
 preserves the Synapse sync/federation results, older native hashes and physical
 sleep/wake limitations. Those results do not certify the replacement Tuwunel
 topology or authorize changing the SDK sync owner.

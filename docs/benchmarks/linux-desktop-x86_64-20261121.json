@@ -1,7 +1,7 @@
 {
   "recordedAtUtc": "2026-11-21T15:46:44.876839Z",
   "scope": "Linux desktop review and Linux service implementation on branch linux-review-20261121; local working tree, not a published release",
-  "baseCommit": "d37b7722d1f89fad5ec5d6826cfeaec5c9d21656",
+  "baseCommit": "b4e7231a8b6bdccff942483033c9c06104439cf7",
   "linuxEnvironment": {
     "distribution": "Ubuntu 24.04.5 LTS x86_64",
     "kernel": "7.0.0-43-generic",

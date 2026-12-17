@@ -1,6 +1,6 @@
 {
   "date": "2026-11-08",
-  "base_commit": "fdfc7f35a4a502871aa63c84b1a9822cf59242b5",
+  "base_commit": "4efc2a4d86361a775bcf4ace00663fad721fbc59",
   "source_state": "Uncommitted Settings implementation on top of base_commit",
   "environment": "macOS ARM64, Flutter 3.47.2 stable, Xcode.app",
   "production_scope": "Native Settings menu and Cmd+, open a single main-window Settings dialog with Appearance and Accounts. Account selection is independent of chat navigation. Existing credential, notification and quit ownership is retained.",

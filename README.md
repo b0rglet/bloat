@@ -7,7 +7,7 @@ and the Matrix Rust SDK.
 - Multiple accounts that stay connected, with grouped or combined chat lists.
 - Customizable Glass themes and native desktop controls.
 
-Bloat is a private development prototype. macOS on Apple Silicon is the initial
+Bloat is a development prototype. macOS on Apple Silicon is the initial
 release target; Linux and Windows support is still being validated.
 
 The first iOS client shares Bloat’s Matrix engine and has a touch interface for

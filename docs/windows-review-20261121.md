@@ -1,6 +1,6 @@
 # Windows branch review, 2026-11-21
 
-Reviewed `1eb053f` against `master` at `ee87fc5`. Hold the merge until the
+Reviewed `8df92ba` against `master` at `f0ed000`. Hold the merge until the
 native build lock and Windows store shutdown are addressed.
 
 | Priority | Finding | Suggested fix and regression check |

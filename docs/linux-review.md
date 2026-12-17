@@ -1,6 +1,6 @@
 # Linux branch review — 2026-11-22
 
-Reviewed the 16 commits from `origin/master` at `ee87fc5` through `origin/Linux` at `624882c`. The original findings came from a source review on Windows. The follow-up below records the fixes and Linux runtime checks.
+Reviewed the 16 commits from `origin/master` at `f0ed000` through `origin/Linux` at `a782599`. The original findings came from a source review on Windows. The follow-up below records the fixes and Linux runtime checks.
 
 ## Original runtime findings
 
@@ -31,11 +31,11 @@ Run `dart tool/test_linux_native.dart --nix` and `dart tool/test_linux_app_notif
 
 ## Merge conflict with Windows
 
-`git merge-tree --write-tree --name-only origin/windows origin/Linux` reported one content conflict, in `apps/bloat/lib/main.dart`, between Windows `48f7b2c` and Linux `624882c` (common base `ee87fc5`). At integration, preserve both startup behaviors. Keep the Windows-only `unawaited(resumeWindowsSignInCleanupAtStartup())` call and its imports. Keep Linux's call to `openAppWindows()`, which returns null on Linux so the app starts with a single window. Verify that Settings and About open in the main window on Linux and have the Windows agent confirm failed-sign-in cleanup still resumes on startup. [Linux entry point](../apps/bloat/lib/main.dart) · [Windows entry point at the reviewed revision](https://git.cypherstack.com/slop9000/bloat/src/commit/48f7b2c96dc1ffabab06221cd6a7236b957a715d/apps/bloat/lib/main.dart)
+`git merge-tree --write-tree --name-only origin/windows origin/Linux` reported one content conflict, in `apps/bloat/lib/main.dart`, between Windows `5b6ae30` and Linux `a782599` (common base `f0ed000`). At integration, preserve both startup behaviors. Keep the Windows-only `unawaited(resumeWindowsSignInCleanupAtStartup())` call and its imports. Keep Linux's call to `openAppWindows()`, which returns null on Linux so the app starts with a single window. Verify that Settings and About open in the main window on Linux and have the Windows agent confirm failed-sign-in cleanup still resumes on startup. [Linux entry point](../apps/bloat/lib/main.dart) · [Windows entry point at the reviewed revision](https://github.com/b0rglet/bloat/blob/5b6ae3068ab8851c3f6615dab7a2a05de4ecda51/apps/bloat/lib/main.dart)
 
 ## Follow-up on the desktop merge
 
-The merge at `841f82c` preserves Windows failed-sign-in cleanup and Linux single-window startup. The fixes at `693bd8f` were tested in a local Debian 12 ARM64 guest under QEMU software emulation.
+The merge at `f92c007` preserves Windows failed-sign-in cleanup and Linux single-window startup. The fixes at `d8b30ce` were tested in a local Debian 12 ARM64 guest under QEMU software emulation.
 
 | Finding | Change and verification |
 | --- | --- |

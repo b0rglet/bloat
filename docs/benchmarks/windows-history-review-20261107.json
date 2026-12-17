@@ -2,18 +2,18 @@
   "recorded_at_utc": "2026-11-07T16:13:12.543388Z",
   "branch": "work/windows-native-support",
   "reviewed_base": "6fd672c29f389d12167827435817f807d99a1873",
-  "reviewed_head": "4aa835e634ac9f2ff02903ef4d15c80ae564fc69",
+  "reviewed_head": "0d77c3495821019590fe5e40c6976fa8e830116c",
   "reviewed_commits": [
     "91a3b0dc08edf3bcb67cb10f123a6e5b0074c5bc",
     "a878508f0731948bce485408f3e83ef4457e6f7b",
     "0e60685b5da8de9a4729f07de53ee12d2f2b9166",
-    "ac35ac5f9b95c6c5f5921562bc8cd2190727e5bc",
-    "6634a570c9f1761891b4073db4b8e33720641f4e",
-    "b2fe2f92d8dcf8f3659c8beb978ac01a409d90fe",
-    "4aa835e634ac9f2ff02903ef4d15c80ae564fc69"
+    "931bc0f6e60cc02438a31b2b31ad28659d812861",
+    "9868323193771ea8966d5447ed6caff84860003a",
+    "e29bb0cd89ff0e9fdd5635ee67fce4bc066bdc14",
+    "0d77c3495821019590fe5e40c6976fa8e830116c"
   ],
   "reviewed_changed_files": 103,
-  "source_parent_commit": "4aa835e634ac9f2ff02903ef4d15c80ae564fc69",
+  "source_parent_commit": "0d77c3495821019590fe5e40c6976fa8e830116c",
   "source_state": "Local review fixes applied to source_parent_commit, identified by SHA-256 below. This record excludes itself.",
   "host": {
     "os": "macos",
@@ -30,13 +30,13 @@
   "fixed_findings": [
     {
       "priority": "P1",
-      "introduced_in": "ac35ac5",
+      "introduced_in": "931bc0f",
       "finding": "Initial Win32Window creation invoked derived destruction and stopped the pre-engine startup host.",
       "fix": "Clean up once on actual WM_DESTROY, destroy failed setup, preserve HWND for final messages, and destroy from the derived FlutterWindow destructor."
     },
     {
       "priority": "P2",
-      "introduced_in": "6634a57",
+      "introduced_in": "9868323",
       "finding": "Disposal dropped the Windows event sink without ending the stream.",
       "fix": "End the active stream before releasing its sink; cover explicit disposal, destruction and handler removal in the new native runner/channel fixture."
     },

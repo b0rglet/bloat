@@ -1,8 +1,8 @@
 {
   "recorded_at_utc": "2026-11-07T19:44:22.543726Z",
   "branch": "work/windows-native-support",
-  "reviewed_commit": "b5c4adfda988eaf81c8934577061ff8e75ca81c1",
-  "production_source_commit": "186a9b6420b25eba1f6d7a011631920b68fd3f93",
+  "reviewed_commit": "2718f20d54b9263f5454a05ea72e30857d3522b4",
+  "production_source_commit": "686063d9a677607397f3b2dcf0372ea17f5d74e7",
   "host": {
     "os": "macos",
     "version": "Version 27.0.1 (Build 26A434)",

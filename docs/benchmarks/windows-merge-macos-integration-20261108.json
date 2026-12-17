@@ -1,6 +1,6 @@
 {
   "recorded_at_utc": "2026-11-08T00:21:40Z",
-  "source_commit": "6ecd6012dd0eb03542b63d81487fcbfb3639dd04",
+  "source_commit": "268a7261207c72361590893ba83b71d7734f7032",
   "scope": "Post-merge macOS ARM64 Release build/audit and headless real Matrix acceptance after the Windows support merge.",
   "native_lock": {
     "release": "ced06a31da46",

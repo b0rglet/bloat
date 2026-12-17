@@ -1,7 +1,7 @@
 # Voice, video and screen sharing plan
 
 A plan for native calls in Bloat, written on 2026-12-09 from `master` at
-`0ec86a4`. Nothing in it is shipped yet. Facts were checked against that tree,
+`b5a152c`. Nothing in it is shipped yet. Facts were checked against that tree,
 the pinned dnix and nixpkgs sources, the LiveKit crates on crates.io and the
 `matrix-js-sdk` 45.0.0 copy under `.tools/matrix-js-interop`; anything not
 checked is marked **unverified**.

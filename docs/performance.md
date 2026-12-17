@@ -592,7 +592,7 @@ an empty frame before and after it (`frame_wait_ms` in `intervals`); a wait
 well above one display refresh means the window was throttled. A keystroke is
 measured as two frames, the field's focus and the edit.
 
-Opening the thread on the old code (`a2caff5`, all phases at 52 to 59 fps)
+Opening the thread on the old code (`00e51ef`, all phases at 52 to 59 fps)
 painted no replies. The automatic fill stopped after one page, and 40 presses
 of Load earlier messages, 53 `/relations` requests and 26.5 s later the pane
 still showed 36 of 40 replies. The thread was stored as one gap per sync

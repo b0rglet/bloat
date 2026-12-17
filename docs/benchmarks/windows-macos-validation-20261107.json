@@ -1,7 +1,7 @@
 {
   "recorded_at_utc": "2026-11-07T15:37:31.722400Z",
   "branch": "work/windows-native-support",
-  "source_parent_commit": "b2fe2f92d8dcf8f3659c8beb978ac01a409d90fe",
+  "source_parent_commit": "e29bb0cd89ff0e9fdd5635ee67fce4bc066bdc14",
   "source_state": "Local changes identified by SHA-256 below, applied to source_parent_commit. This record excludes its own bytes.",
   "host": {
     "os": "macos",
