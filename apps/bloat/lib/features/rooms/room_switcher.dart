@@ -22,7 +22,8 @@ class _RoomSwitcherState extends State<RoomSwitcher> {
   final _input = TextEditingController();
   final _queryFocus = FocusNode();
   final _scroll = ScrollController();
-  AccountRoomRef? _highlight;
+  int? _highlight;
+  int get _selected => _highlight ?? 0;
   String _query = '';
   late List<AccountRoomEntry> _matches = widget.rooms;
 
@@ -53,17 +54,49 @@ class _RoomSwitcherState extends State<RoomSwitcher> {
     return (server < 0 ? id : id.substring(0, server)).contains(_query);
   }
 
-  int get _selected {
-    final index = _highlight == null
-        ? 0
-        : _matches.indexWhere((entry) => entry.ref == _highlight);
-    return index < 0 ? 0 : index;
+  void _revealSelected(double extent) {
+    if (!_scroll.hasClients || _matches.isEmpty) return;
+    final view = _scroll.position;
+    if (!view.hasContentDimensions) return;
+    final top = _selected * extent;
+    if (top < view.pixels) {
+      _scroll.jumpTo(top);
+    } else if (top + extent > view.pixels + view.viewportDimension) {
+      _scroll.jumpTo(
+        (top + extent - view.viewportDimension).clamp(
+          0.0,
+          view.maxScrollExtent,
+        ),
+      );
+    }
+  }
+
+  (int?, double, double)? _lastHighlight;
+
+  void _keepHighlightVisible(double extent, double height) {
+    final geometry = (_highlight, extent, height);
+    if (geometry == _lastHighlight) return;
+    final hadHighlight = _lastHighlight?.$1 != null;
+    _lastHighlight = geometry;
+    if (_highlight == null && !hadHighlight) return;
+    // Reordering and resizing change scroll bounds during layout. Leave
+    // ordinary wheel/trackpad scrolling alone between keyboard moves.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && geometry == _lastHighlight) _revealSelected(extent);
+    });
   }
 
   @override
   void didUpdateWidget(RoomSwitcher oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.rooms != oldWidget.rooms) _filter();
+    if (widget.rooms == oldWidget.rooms) return;
+    final previous = _highlight;
+    final ref = previous == null ? null : _matches[previous].ref;
+    _filter();
+    if (ref != null) {
+      final index = _matches.indexWhere((entry) => entry.ref == ref);
+      _highlight = index < 0 ? null : index;
+    }
   }
 
   @override
@@ -85,33 +118,33 @@ class _RoomSwitcherState extends State<RoomSwitcher> {
     final theme = BloatTheme.of(context);
 
     KeyEventResult navigate(FocusNode node, KeyEvent event) {
-      final keyboard = HardwareKeyboard.instance;
-      const down = SingleActivator(LogicalKeyboardKey.arrowDown);
-      const up = SingleActivator(LogicalKeyboardKey.arrowUp);
-      if (_matches.isEmpty ||
-          !_input.value.composing.isCollapsed ||
-          (!down.accepts(event, keyboard) && !up.accepts(event, keyboard))) {
+      if (_matches.isEmpty || !_input.value.composing.isCollapsed) {
         return KeyEventResult.ignored;
       }
-      final next =
-          (_selected +
-                  (event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1))
-              .clamp(0, _matches.length - 1);
-      setState(() => _highlight = _matches[next].ref);
-      if (_scroll.hasClients) {
-        final view = _scroll.position;
-        final top = next * extent;
-        if (top < view.pixels) {
-          _scroll.jumpTo(top);
-        } else if (top + extent > view.pixels + view.viewportDimension) {
-          _scroll.jumpTo(
-            (top + extent - view.viewportDimension).clamp(
-              0.0,
-              view.maxScrollExtent,
-            ),
-          );
-        }
+      final key = event.logicalKey;
+      int page() => _scroll.hasClients && _scroll.position.hasViewportDimension
+          ? (_scroll.position.viewportDimension / extent).floor().clamp(
+              1,
+              _matches.length,
+            )
+          : 1;
+      final step = switch (key) {
+        LogicalKeyboardKey.pageDown => page(),
+        LogicalKeyboardKey.pageUp => -page(),
+        LogicalKeyboardKey.arrowDown => 1,
+        LogicalKeyboardKey.arrowUp => -1,
+        _ => 0,
+      };
+      if (step == 0 ||
+          !SingleActivator(key).accepts(event, HardwareKeyboard.instance)) {
+        return KeyEventResult.ignored;
       }
+      setState(
+        () => _highlight = (_selected + step).clamp(0, _matches.length - 1),
+      );
+      // At an endpoint the selection may already be on this row, while
+      // the user has scrolled away from it.
+      _lastHighlight = null;
       return KeyEventResult.handled;
     }
 
@@ -159,44 +192,49 @@ class _RoomSwitcherState extends State<RoomSwitcher> {
                         style: theme.text.small,
                       ),
                     )
-                  : ListView.builder(
-                      controller: _scroll,
-                      itemExtent: extent,
-                      itemCount: _matches.length,
-                      itemBuilder: (context, i) {
-                        final entry = _matches[i];
-                        return Semantics(
-                          key: ValueKey(entry.ref),
-                          selected: i == selected,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: i == selected
-                                  ? theme.colors.selection
-                                  : null,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: BloatListRow(
-                              leading: Icon(
-                                entry.room.encrypted
-                                    ? CupertinoIcons.lock
-                                    : CupertinoIcons.number,
-                                size: 19,
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        _keepHighlightVisible(extent, constraints.maxHeight);
+                        return ListView.builder(
+                          controller: _scroll,
+                          itemExtent: extent,
+                          itemCount: _matches.length,
+                          itemBuilder: (context, i) {
+                            final entry = _matches[i];
+                            return Semantics(
+                              key: ValueKey(entry.ref),
+                              selected: i == selected,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: i == selected
+                                      ? theme.colors.selection
+                                      : null,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: BloatListRow(
+                                  leading: Icon(
+                                    entry.room.encrypted
+                                        ? CupertinoIcons.lock
+                                        : CupertinoIcons.number,
+                                    size: 19,
+                                  ),
+                                  title: Text(
+                                    entry.room.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: widget.showAccounts
+                                      ? Text(
+                                          entry.account.userId,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        )
+                                      : null,
+                                  onTap: () => Navigator.pop(context, entry),
+                                ),
                               ),
-                              title: Text(
-                                entry.room.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: widget.showAccounts
-                                  ? Text(
-                                      entry.account.userId,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    )
-                                  : null,
-                              onTap: () => Navigator.pop(context, entry),
-                            ),
-                          ),
+                            );
+                          },
                         );
                       },
                     ),

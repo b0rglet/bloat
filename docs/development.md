@@ -177,10 +177,12 @@ conversation changes: its global entry shows all conversations, and each Space
 filters rooms through its own account. Appearance, timestamp format and column
 widths are shared app preferences; notification preferences and Matrix room mutes
 are account-specific.
-The quick switcher spans accounts and lists rooms whose names match before
-rooms whose ID matches; an ID matches from four characters of its localpart or
-a leading `!`. Cached message search offers explicit account scopes, including
-all accounts.
+The quick switcher spans accounts and lists matching names before matching
+room IDs. An ID matches from four characters of its localpart or a leading
+`!`. Use Up and Down to move one match, Page Up and Page Down to move a
+screenful, and Return to open the highlighted conversation. The highlight
+follows the same room and account when activity reorders the list.
+Cached message search offers explicit account scopes, including all accounts.
 
 The app's [account registry](../apps/bloat/lib/platform/account_registry.dart)
 keeps account records and a protected journal for interrupted catalog changes.
