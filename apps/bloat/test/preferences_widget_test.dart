@@ -26,6 +26,14 @@ void main() {
   testWidgets(
     'modified Enter sends while ordinary Enter inserts a newline and IME stays active',
     (tester) async {
+      // The Windows simulator uses VK_RETURN for both physical keys.
+      Future<bool> keypadEnter() => tester.sendKeyEvent(
+        defaultTargetPlatform == TargetPlatform.windows
+            ? LogicalKeyboardKey.enter
+            : LogicalKeyboardKey.numpadEnter,
+        physicalKey: PhysicalKeyboardKey.numpadEnter,
+      );
+
       const prefs = AppearancePreferences(sendKey: SendKey.modifiedEnter);
       final backend = KeyBackend(const WorkspaceSnapshot(appearance: prefs));
       final controller = ChatController(backend)..start();
@@ -40,6 +48,7 @@ void main() {
       final input = find.byKey(const ValueKey('message-input'));
       await tester.enterText(input, 'Keep typing');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await keypadEnter();
       await tester.pump();
       expect(backend.sent, isEmpty);
       // The platform text service commits the newline after the key is passed
@@ -66,6 +75,7 @@ void main() {
           : LogicalKeyboardKey.controlLeft;
       await tester.sendKeyDownEvent(primary);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await keypadEnter();
       await tester.sendKeyUpEvent(primary);
       await tester.pump();
       expect(backend.sent, isEmpty);
@@ -84,12 +94,23 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(backend.sent, ['Ready']);
+      await tester.enterText(input, 'Keypad');
+      await tester.sendKeyDownEvent(primary);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await keypadEnter();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(backend.sent, ['Ready']);
+      await keypadEnter();
+      await tester.sendKeyUpEvent(primary);
+      await tester.pumpAndSettle();
+      expect(backend.sent, ['Ready', 'Keypad']);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(controller.dispose);
     },
     variant: TargetPlatformVariant({
       TargetPlatform.macOS,
       TargetPlatform.windows,
+      TargetPlatform.linux,
     }),
   );
 

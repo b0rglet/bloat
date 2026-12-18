@@ -197,6 +197,70 @@ void main() {
   );
 
   for (final mode in ['plain', 'reply', 'edit']) {
+    testWidgets(
+      'a delayed $mode send leaves the cursor in the newly focused field',
+      (tester) async {
+        final gate = Completer<void>();
+        final backend = _SubmissionBackend()
+          ..sendGate = gate
+          ..gate = gate;
+        final owner = ChatController(backend);
+        addTearDown(() async {
+          if (!gate.isCompleted) gate.complete();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settleController(tester, owner.dispose());
+        });
+        if (mode == 'reply') {
+          owner.beginReply(firstRoom.id, actionMessage('target', own: false));
+        } else if (mode == 'edit') {
+          owner.saveDraft(firstRoom.id, 'Ordinary draft');
+          owner.beginEdit(firstRoom.id, actionMessage('target'));
+        }
+        const search = ValueKey('search');
+        await tester.pumpWidget(
+          BloatApplication(
+            home: CupertinoPageScaffold(
+              child: Column(
+                children: [
+                  const BloatTextField(key: search),
+                  const Spacer(),
+                  MessageComposer(controller: owner, room: firstRoom),
+                ],
+              ),
+            ),
+          ),
+        );
+        final input = find.byKey(const ValueKey('message-input'));
+        await tester.enterText(input, 'Pending text');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('send-message')));
+        await tester.pump();
+        expect(owner.pendingSubmissions.value, contains(firstRoom.id));
+        expect(
+          tester.widget<BloatTextField>(input).focusNode!.hasFocus,
+          isTrue,
+        );
+        await tester.enterText(find.byKey(search), 'New query');
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(owner.pendingSubmissions.value, isEmpty);
+        expect(
+          tester.widget<BloatTextField>(input).controller!.text,
+          mode == 'edit' ? 'Ordinary draft' : '',
+        );
+        final field = tester.widget<EditableText>(
+          find.descendant(
+            of: find.byKey(search),
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(field.focusNode.hasFocus, isTrue);
+        expect(field.controller.text, 'New query');
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
     for (final failure in [false, true]) {
       testWidgets(
         '$mode composer remount ${failure ? 'releases failed intake for retry' : 'observes successful intake'}',

@@ -119,6 +119,9 @@ class _MessageComposerState extends State<MessageComposer> {
   bool get _isComposing =>
       _text.value.composing.isValid && !_text.value.composing.isCollapsed;
 
+  static bool _isEnter(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter;
+
   List<SlashCommand> get _commands => slashCommands(
     conversationTools:
         widget.controller.accountBackend is ConversationToolsBackend,
@@ -225,7 +228,7 @@ class _MessageComposerState extends State<MessageComposer> {
       );
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.tab || key == LogicalKeyboardKey.enter) {
+    if (key == LogicalKeyboardKey.tab || _isEnter(key)) {
       if (!blocked && !_sending) {
         _completeCommand(commands[_commandIndex.clamp(0, commands.length - 1)]);
       }
@@ -354,7 +357,7 @@ class _MessageComposerState extends State<MessageComposer> {
         return KeyEventResult.handled;
       }
       if (event.logicalKey == LogicalKeyboardKey.tab ||
-          event.logicalKey == LogicalKeyboardKey.enter) {
+          _isEnter(event.logicalKey)) {
         _completeMention(_suggestions[_mentionIndex]);
         return KeyEventResult.handled;
       }
@@ -799,9 +802,13 @@ class _MessageComposerState extends State<MessageComposer> {
     _composition = next;
     _syncFromController();
     setState(() {});
-    if (focus) {
+    // An edit or reply can be cleared by a delayed queue acknowledgement.
+    // Only starting a composition should move focus here.
+    if (focus && next != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.active) _focus.requestFocus();
+        if (mounted && widget.active && _composition != null) {
+          _focus.requestFocus();
+        }
       });
     }
   }
@@ -846,6 +853,9 @@ class _MessageComposerState extends State<MessageComposer> {
       return;
     }
     final body = _text.text;
+    // Return from the send button now. A queue acknowledgement may arrive
+    // after the user has already started typing in another field or pane.
+    _focus.requestFocus();
     widget.controller.stopTyping(this);
     widget.controller.recordComposerInteraction();
     try {
@@ -890,7 +900,6 @@ class _MessageComposerState extends State<MessageComposer> {
       }
       if (!mounted) return;
       _syncFromController();
-      if (widget.active) _focus.requestFocus();
     } catch (error) {
       if (mounted) {
         showBloatNotice(
@@ -1287,8 +1296,10 @@ class _MessageComposerState extends State<MessageComposer> {
                     tooltip: _composition!.kind == CompositionKind.edit
                         ? 'Cancel editing (Escape)'
                         : 'Cancel reply (Escape)',
-                    onPressed: () =>
-                        widget.controller.cancelComposition(_draftKey),
+                    onPressed: () {
+                      widget.controller.cancelComposition(_draftKey);
+                      _focus.requestFocus();
+                    },
                     icon: const Icon(CupertinoIcons.xmark, size: 17),
                   ),
                 ],
@@ -1372,7 +1383,7 @@ class _MessageComposerState extends State<MessageComposer> {
                       return KeyEventResult.handled;
                     }
                     if (event is KeyDownEvent &&
-                        event.logicalKey == LogicalKeyboardKey.enter &&
+                        _isEnter(event.logicalKey) &&
                         !HardwareKeyboard.instance.isShiftPressed &&
                         !HardwareKeyboard.instance.isAltPressed &&
                         (usesCommandKey ||
