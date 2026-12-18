@@ -18,7 +18,8 @@
 /// generated for that target. Their union is kept in
 /// licenses/source-assets/livekit-webrtc-LICENSE.md. `--update` rewrites it
 /// and its manifest checksum, `--notices` does so from the recorded builds
-/// without building, and every other run requires it to match.
+/// without building. Single-target checks verify the bundled manifest checksum
+/// and every notice for the target. Full checks compare the exact union.
 library;
 
 import 'dart:convert';
@@ -26,40 +27,51 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import '../packages/bloat_matrix/tool/apple_webrtc.dart';
+import '../packages/bloat_matrix/tool/native_build_error.dart';
 import 'lib/tool_runtime.dart';
-
-const appleTargets = [
-  'aarch64-apple-darwin',
-  'x86_64-apple-darwin',
-  'aarch64-apple-ios',
-  'aarch64-apple-ios-sim',
-  'x86_64-apple-ios',
-];
 
 final package = Directory('${repoRoot.path}/packages/bloat_matrix');
 final record = File('${package.path}/rust/webrtc-libraries.toml');
 const noticePath = 'licenses/source-assets/livekit-webrtc-LICENSE.md';
 const noticeComponent = 'LiveKit WebRTC';
 final noticeFile = File('${repoRoot.path}/$noticePath');
-final manifestFile = File('${repoRoot.path}/licenses/source-assets/manifest.json');
+final manifestFile = File(
+  '${repoRoot.path}/licenses/source-assets/manifest.json',
+);
 
-/// Merges every recorded target's notices: WebRTC's own first, then the rest
-/// by name. The generator escapes text for HTML; the app shows plain text.
-String notices(Map<String, String> paths) {
+/// Merge the selected targets' notices, WebRTC first and the rest by name.
+/// The generator escapes text for HTML. The app shows plain text.
+List<String> noticeSections(
+  Map<String, String> paths,
+  Iterable<String> targets,
+) {
   final sections = <String, String>{};
   final heading = RegExp(r'^# (.+)\n```\n', multiLine: true);
-  for (final target in appleTargets) {
+  for (final target in targets) {
     final path = paths[target];
-    if (path == null) throw ToolFailure('No WebRTC build is recorded for $target.');
-    final text = File('$path/LICENSE.md').readAsStringSync();
+    if (path == null) {
+      throw ToolFailure('No WebRTC build is recorded for $target.');
+    }
+    final file = File('$path/LICENSE.md');
+    if (!file.existsSync()) {
+      throw ToolFailure(
+        'Missing WebRTC notices for $target. Run `dart tool/webrtc_apple.dart $target` first.',
+      );
+    }
+    final text = file.readAsStringSync();
     final starts = heading.allMatches(text).toList();
-    if (starts.isEmpty || starts.first.start != 0) {
+    if (starts.isEmpty ||
+        starts.first.start != 0 ||
+        starts.first[1] != 'webrtc') {
       throw ToolFailure('Unexpected notice layout in $path/LICENSE.md.');
     }
     for (final (i, match) in starts.indexed) {
       final end = i + 1 < starts.length ? starts[i + 1].start : text.length;
       final body = text.substring(match.end, end).trimRight();
-      if (!body.endsWith('```')) throw ToolFailure('Unterminated notice in $path/LICENSE.md.');
+      if (!body.endsWith('```')) {
+        throw ToolFailure('Unterminated notice in $path/LICENSE.md.');
+      }
       final name = match.group(1)!;
       final notice = body.substring(0, body.length - 3).trimRight();
       if (sections[name] case final seen? when seen != notice) {
@@ -77,42 +89,61 @@ String notices(Map<String, String> paths) {
   final names = sections.keys.where((name) => name != 'webrtc').toList()
     ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
   return [
-    for (final name in ['webrtc', ...names]) '# $name\n\n${unescape(sections[name]!)}\n',
-  ].join('\n');
+    for (final name in ['webrtc', ...names])
+      '# $name\n\n${unescape(sections[name]!)}\n',
+  ];
+}
+
+Map<String, dynamic> webRtcComponent(Map<String, dynamic> manifest) {
+  final component = (manifest['components'] as List)
+      .cast<Map<String, dynamic>>()
+      .where((component) => component['id'] == noticeComponent);
+  if (component.length != 1) {
+    throw ToolFailure(
+      '$noticeComponent is not listed once in ${manifestFile.path}.',
+    );
+  }
+  return component.single;
 }
 
 /// Rewrites the notice file and its manifest checksum.
 void writeNotices(String text) {
+  final manifest =
+      jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
+  webRtcComponent(manifest)['license_sha256'] = sha256
+      .convert(utf8.encode(text))
+      .toString();
   noticeFile.writeAsStringSync(text);
-  final manifest = jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
-  final component = (manifest['components'] as List).cast<Map<String, dynamic>>().where(
-    (component) => component['id'] == noticeComponent,
+  manifestFile.writeAsStringSync(
+    '${const JsonEncoder.withIndent('  ').convert(manifest)}\n',
   );
-  if (component.length != 1) {
-    throw ToolFailure('$noticeComponent is not listed once in ${manifestFile.path}.');
-  }
-  component.single['license_sha256'] = sha256.convert(utf8.encode(text)).toString();
-  manifestFile.writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(manifest)}\n');
 }
 
-void checkNotices(Map<String, String> paths) {
-  if (!noticeFile.existsSync() || noticeFile.readAsStringSync() != notices(paths)) {
-    throw ToolFailure(
-      '$noticePath does not match the recorded WebRTC builds; '
-      'run `dart tool/webrtc_apple.dart --update`.',
+void checkNotices(
+  Map<String, String> paths,
+  List<String> targets, {
+  required String bundled,
+  required String checksum,
+}) {
+  if (sha256.convert(utf8.encode(bundled)).toString() != checksum) {
+    throw const ToolFailure(
+      'WebRTC notice checksum does not match the source asset manifest.',
     );
   }
-}
-
-Map<String, String> recorded() {
-  if (!record.existsSync()) return {};
-  final result = <String, String>{};
-  final line = RegExp(r'^([a-z0-9_-]+) = "(/nix/store/[^"]+)"$');
-  for (final text in record.readAsLinesSync()) {
-    final match = line.firstMatch(text.trim());
-    if (match != null) result[match.group(1)!] = match.group(2)!;
+  final sections = noticeSections(paths, targets);
+  // Intel and iOS builds can include extra components. Compare complete
+  // sections for the selected targets without opening any other store paths.
+  final matches = appleTargets.every(targets.contains)
+      ? bundled == sections.join('\n')
+      : bundled
+            .split(RegExp(r'\n(?=# [^\n]+\n\n)'))
+            .toSet()
+            .containsAll(sections);
+  if (!matches) {
+    throw const ToolFailure(
+      '$noticePath does not match the selected WebRTC builds.',
+    );
   }
-  return result;
 }
 
 void write(Map<String, String> paths) {
@@ -127,103 +158,62 @@ void write(Map<String, String> paths) {
   record.writeAsStringSync('${lines.join('\n')}\n');
 }
 
-Future<Map<String, String>> build(List<String> targets) async {
-  final process = await Process.start(
-    'nix',
-    [
-      '--extra-experimental-features',
-      'nix-command flakes',
-      'develop',
-      '.#webrtc-apple',
-      '--command',
-      'webrtc-apple-build',
-      ...targets,
-    ],
-    workingDirectory: package.path,
-  );
-  final results = <String, String>{};
-  final outputs = [
-    process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-      stdout.writeln(line);
-      final parts = line.split(' ');
-      if (parts.length == 2 && appleTargets.contains(parts[0]) && parts[1].startsWith('/nix/store/')) {
-        results[parts[0]] = parts[1];
-      }
-    }).asFuture<void>(),
-    process.stderr.listen(stderr.add).asFuture<void>(),
-  ];
-  final code = await process.exitCode;
-  await Future.wait(outputs);
-  if (code != 0) throw ToolFailure('The WebRTC build failed (exit $code).');
-  for (final target in targets) {
-    if (!results.containsKey(target)) throw ToolFailure('No WebRTC result for $target.');
-  }
-  return results;
-}
+const _usage =
+    'Usage: dart tool/webrtc_apple.dart [--update | --verify | --notices] [target...]';
 
-Future<void> root(String target, String path) async {
-  final roots = Directory('${repoRoot.path}/.tools/webrtc-roots')..createSync(recursive: true);
-  final result = await Process.run('nix-store', [
-    '--add-root',
-    '${roots.path}/$target',
-    '--indirect',
-    '--realise',
-    path,
-  ]);
-  if (result.exitCode != 0) throw ToolFailure('Could not keep $path: ${result.stderr}');
-}
-
-Future<void> main(List<String> arguments) async {
-  final update = arguments.contains('--update');
-  final verify = arguments.contains('--verify');
-  final onlyNotices = arguments.contains('--notices');
-  if ([update, verify, onlyNotices].where((flag) => flag).length > 1) {
-    throw const ToolFailure('Use one of --update, --verify and --notices.');
+Future<void> main(List<String> arguments) => toolMain(() async {
+  if (arguments.length == 1 &&
+      const ['--help', '-h'].contains(arguments.single)) {
+    stdout.writeln(_usage);
+    return;
   }
-  final targets = arguments.where((a) => !a.startsWith('--')).toList();
-  for (final target in targets) {
-    if (!appleTargets.contains(target)) throw ToolFailure('$target is not an Apple target.');
+  final flags = arguments.where((a) => a.startsWith('-')).toList();
+  final targets = arguments.where((a) => !a.startsWith('-')).toSet().toList();
+  if (flags.length > 1 ||
+      flags.any(
+        (f) => !const ['--update', '--verify', '--notices'].contains(f),
+      ) ||
+      targets.any((t) => !appleTargets.contains(t)) ||
+      (flags.contains('--notices') && targets.isNotEmpty)) {
+    throw const ToolFailure(_usage, exitCode: 2);
   }
   final selected = targets.isEmpty ? appleTargets : targets;
-  final expected = recorded();
-  if (onlyNotices) {
-    writeNotices(notices(expected));
-    stdout.writeln('Wrote $noticePath.');
-    return;
-  }
-  final pending = [
-    for (final target in selected)
-      if (update ||
-          verify ||
-          expected[target] == null ||
-          !Directory(expected[target]!).existsSync())
-        target,
-  ];
-  if (pending.isEmpty) {
-    checkNotices(expected);
-    stdout.writeln('Every recorded WebRTC build is present, with its notices.');
-    return;
-  }
-  final built = await build(pending);
-  final next = {...expected};
-  for (final MapEntry(key: target, value: path) in built.entries) {
-    final want = expected[target];
-    if (!update && want != path) {
-      throw ToolFailure('$target built $path, but $want is recorded.');
+  final update = flags.contains('--update');
+  final verify = flags.contains('--verify');
+  try {
+    if (flags.contains('--notices')) {
+      writeNotices(
+        noticeSections(recordedWebRtc(record), appleTargets).join('\n'),
+      );
+      stdout.writeln('Wrote $noticePath.');
+      return;
     }
-    await root(target, path);
-    next[target] = path;
-    stdout.writeln('$target: ${verify ? 'reproduced' : 'kept'} $path');
-  }
-  if (update) {
-    write(next);
-    // Notices follow the record, so a partial update merges every target.
-    if (appleTargets.every(next.containsKey)) {
-      writeNotices(notices(next));
+    final paths = await prepareAppleWebRtc(
+      package,
+      selected,
+      verify: verify,
+      update: update,
+    );
+    if (update) {
+      // Form the full union before modifying the record. A targeted update
+      // must never drop notices contributed by other architectures.
+      final merged = noticeSections(paths, appleTargets).join('\n');
+      writeNotices(merged);
+      write(paths);
     } else {
-      stdout.writeln('Notices wait until every Apple target is recorded.');
+      final manifest =
+          jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
+      checkNotices(
+        paths,
+        selected,
+        bundled: noticeFile.readAsStringSync(),
+        checksum: webRtcComponent(manifest)['license_sha256'] as String,
+      );
     }
-  } else {
-    checkNotices(next);
+    stdout.writeln('WebRTC and notices checked for ${selected.join(', ')}.');
+  } on NativeBuildFailure catch (error) {
+    throw ToolFailure(error.message);
+  } on FileSystemException catch (error) {
+    throw ToolFailure('Could not access ${error.path}: ${error.message}.');
   }
-}
+});

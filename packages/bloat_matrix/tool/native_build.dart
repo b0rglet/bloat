@@ -6,7 +6,9 @@ import 'dart:ffi';
 
 import 'package:crypto/crypto.dart';
 
+import 'apple_webrtc.dart';
 import 'native_build_error.dart';
+import 'native_nix.dart';
 import 'wsl_build.dart';
 
 export 'native_build_error.dart';
@@ -258,38 +260,6 @@ void requirePinnedToolchain() {
   }
 }
 
-Future<String> nix(List<String> arguments, Directory root) async {
-  final config = [
-    'extra-experimental-features = nix-command flakes',
-    Platform.environment['NIX_CONFIG'] ?? '',
-  ].join('\n');
-  final process = await Process.start(
-    'nix',
-    [
-      '--option',
-      'builders',
-      '',
-      arguments.first,
-      // Nix can evaluate an unlocked graph in memory when --no-write-lock-file is also set.
-      '--no-update-lock-file',
-      ...arguments.skip(1),
-    ],
-    workingDirectory: root.path,
-    environment: {'NIX_CONFIG': config},
-  );
-  final output = StringBuffer();
-  await Future.wait([
-    process.stdout.transform(utf8.decoder).forEach(output.write),
-    process.stderr.forEach(stderr.add),
-  ]);
-  if (await process.exitCode != 0) {
-    throw const NativeBuildFailure(
-      'The dnix source build failed. Its diagnostics are above.',
-    );
-  }
-  return output.toString().trim();
-}
-
 Future<File> buildSource(
   Directory root,
   String target,
@@ -323,6 +293,17 @@ Future<File> buildSource(
       wslDistributionName: wslDistributionName,
     );
   } else if (target.contains('apple')) {
+    // The vendored webrtc-sys-build crate only reads the recorded store path.
+    // Prepare this slice before Cargo starts, including on a fresh checkout.
+    try {
+      await prepareAppleWebRtc(root, [target]);
+    } on NativeBuildFailure catch (error) {
+      throw NativeBuildFailure(
+        'Could not prepare WebRTC for $target. ${error.message}\n'
+        'For the standalone build log, run `dart tool/webrtc_apple.dart $target` '
+        'from the repository root.',
+      );
+    }
     final destination = Directory('${output.path}/apple');
     await nix([
       'develop',

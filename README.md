@@ -26,8 +26,10 @@ bash tool/run.sh -d macos
 ```
 
 Signing setup is a one-time step that keeps the app's identity stable across
-rebuilds. Native Matrix libraries are built from source and checked against the
-committed hash lock automatically.
+rebuilds. On a new Apple Silicon Mac, the first build compiles WebRTC for the
+requested architecture before compiling the Matrix library. This can take a
+while. Both results are checked against the committed pins and reused locally.
+For standalone Cargo builds, [prepare WebRTC first](docs/native-ffi.md#webrtc-for-calls-apple-targets).
 
 To preview the interface without an account or network access:
 

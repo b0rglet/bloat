@@ -34,6 +34,7 @@ exec dart test --reporter expanded \
   tool/test_launcher_arguments.dart \
   tool/test_release_signing.dart \
   tool/test_native_licenses.dart \
+  tool/test_webrtc_apple.dart \
   tool/test_sdk_patches.dart \
   tool/test_desktop_acceptance.dart \
   tool/test_windows_package.dart \

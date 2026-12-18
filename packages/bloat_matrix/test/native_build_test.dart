@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import '../tool/native_build.dart';
+import '../tool/native_nix.dart';
 import '../tool/wsl_build.dart';
 
 void main() {
@@ -25,7 +26,7 @@ void main() {
       );
       await configure('first');
       final ref = 'path:${parent.path}';
-      final setup = await Process.run('nix', [
+      final setup = await Process.run(nixTool('nix'), [
         '--extra-experimental-features',
         'nix-command flakes',
         'flake',

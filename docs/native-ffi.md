@@ -176,6 +176,22 @@ itself validate the Flutter engine, display server or OS credential service.
 
 ### WebRTC for calls (Apple targets)
 
+The Flutter native asset hook prepares WebRTC automatically before an Apple
+source build. It builds only the requested target. The first build can take
+several minutes. Run the following from the repository root to prepare WebRTC
+before invoking Cargo directly or to see the compiler output on its own.
+
+```sh
+fvm dart tool/webrtc_apple.dart aarch64-apple-darwin
+```
+
+Use the pinned Xcode and run Flutter and Dart natively on Apple Silicon.
+The hook and standalone command look for `nix` and `nix-store` on `PATH`,
+then in `/nix/var/nix/profiles/default/bin` on macOS.
+Use `x86_64-apple-darwin` for an Intel macOS cross-build. The target for the
+Apple Silicon iOS simulator is `aarch64-apple-ios-sim`. If the compiler runs
+out of memory, set `WEBRTC_JOBS=2` for the command.
+
 Calls use LiveKit's Rust SDK over LiveKit's WebRTC fork, which Bloat builds
 from source; see the [calls plan](calls-plan.md). `webrtc-sys` would download
 a prebuilt WebRTC, so the vendored `webrtc-sys-build`
@@ -203,7 +219,7 @@ so far.
 - [`rust/webrtc-libraries.toml`](../packages/bloat_matrix/rust/webrtc-libraries.toml)
   records that path per target. The patched crate reads it relative to its own
   source, so local Cargo builds from any directory and dnix's Apple build
-  agree; a missing path fails the build with the command to run.
+  agree. A missing pin or a different content address stops the build.
 - [`licenses/source-assets/livekit-webrtc-LICENSE.md`](../licenses/source-assets/livekit-webrtc-LICENSE.md)
   is the union of every recorded target's notices, listed in the source asset
   manifest so the app's licence page includes them.
@@ -215,10 +231,13 @@ dart tool/webrtc_apple.dart --update TARGET # record a new build
 dart tool/webrtc_apple.dart --notices       # rewrite the merged notices
 ```
 
-`--update` also rewrites the merged notices and their manifest checksum once
-every Apple target is recorded; the other modes fail if the notices no longer
-match the recorded builds. Rerun `dart tool/native_licenses.dart --generate`
-afterwards.
+Targeted builds check every notice for the requested platforms and verify
+the manifest checksum of the combined file. With no target, the command
+builds missing libraries for all five Apple targets and compares the exact
+union of notices. The maintenance commands `--update` and `--notices` need
+all five builds to regenerate that union and its manifest checksum. Use them
+only for intentional dependency changes. Rerun
+`dart tool/native_licenses.dart --generate` after changing notices.
 
 Results are kept from garbage collection by roots in `.tools/webrtc-roots`.
 Each Apple target is a large C++ build. To regenerate `sources.json` for
