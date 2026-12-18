@@ -6,7 +6,6 @@ import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/features/timeline/conversation_view.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -92,6 +91,16 @@ void main() {
       await tester.pump();
       expect(main.draftFor(firstRoom.id), 'Still editing the room');
       expect(main.draftFor(key), 'Thread draft');
+
+      await settleController(tester, main.openThread(firstRoom, r'$other'));
+      view.publish(main.threadPanel.value!, 'Another thread');
+      await tester.pumpAndSettle();
+      final thread = find.descendant(
+        of: find.byKey(const ValueKey('thread-panel')),
+        matching: input,
+      );
+      expect(tester.widget<BloatTextField>(thread).focusNode!.hasFocus, isTrue);
+      expect(room.focusNode!.hasFocus, isFalse);
     },
     variant: TargetPlatformVariant({
       TargetPlatform.macOS,
