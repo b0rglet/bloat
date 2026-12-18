@@ -28,6 +28,32 @@ String _notificationTitle(String sender, String room) {
   return title;
 }
 
+/// Wait for a short pause, but still notify during sustained activity.
+class _NotificationBurst {
+  _NotificationBurst(this.deliver) {
+    _deadline = Timer(const Duration(seconds: 2), _finish);
+  }
+
+  final void Function() deliver;
+  late final Timer _deadline;
+  Timer? _quiet;
+
+  void extend() {
+    _quiet?.cancel();
+    _quiet = Timer(const Duration(milliseconds: 350), _finish);
+  }
+
+  void _finish() {
+    cancel();
+    deliver();
+  }
+
+  void cancel() {
+    _deadline.cancel();
+    _quiet?.cancel();
+  }
+}
+
 class NotificationCoordinator {
   NotificationCoordinator(
     this.controller, {
@@ -63,7 +89,7 @@ class NotificationCoordinator {
   final notice = ValueNotifier<String?>(null);
   final _seen = <String>{};
   final _pending = <String, IncomingMessageNotification>{};
-  final _timers = <String, Timer>{};
+  final _timers = <String, _NotificationBurst>{};
   final _opens =
       <({Map<dynamic, dynamic> action, int navigation, int edits})>[];
   StreamSubscription<IncomingMessageNotification>? _messages;
@@ -360,11 +386,9 @@ class NotificationCoordinator {
       highlighted: event.highlighted || (previous?.highlighted ?? false),
       threadRootId: event.threadRootId,
     );
-    _timers[target]?.cancel();
-    _timers[target] = Timer(
-      const Duration(milliseconds: 350),
+    (_timers[target] ??= _NotificationBurst(
       () => unawaited(_deliver(target)),
-    );
+    )).extend();
   }
 
   // Suppression follows displayed conversations independently of read dwell.

@@ -1261,7 +1261,9 @@ and drafts exist only in memory.
   alerts, and Dock unread counts. The SDK supplies push-rule-filtered events;
   Bloat suppresses own messages, first-sync history, old reconnect events, and
   the focused conversation at its visible live end. Events are deduplicated and
-  bursts coalesce to the latest notification per conversation. Thread replies
+  bursts coalesce to the latest notification per conversation. Bloat delivers
+  after 350 ms of quiet or two seconds from the first eligible event, whichever
+  comes first. Delivery still rechecks focus and read state. Thread replies
   retain separate alerts from the main room. The Dock badge adds notifying
   replies from each thread to notifying main-room messages. Highlights-only
   accounts count highlights in both places. A displayed thread at its live end

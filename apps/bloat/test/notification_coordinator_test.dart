@@ -301,6 +301,26 @@ void main() {
     expect(desktop.delivered.map((value) => value['event']), ['first']);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets(
+    'continuous traffic delivers the latest preview within two seconds',
+    (tester) async {
+      await coordinator.start();
+      for (var index = 0; index < 7; index++) {
+        backend.incoming.add(message('busy-$index'));
+        if (index < 6) await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(desktop.delivered, isEmpty);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(desktop.delivered.single['event'], 'busy-6');
+      backend.incoming.add(message('next'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(desktop.delivered.map((item) => item['event']), [
+        'busy-6',
+        'next',
+      ]);
+    },
+  );
+
   testWidgets('coalesces a burst per room and drops duplicate and own events', (
     tester,
   ) async {
