@@ -120,7 +120,6 @@ Future<void> runQuitHost(
 
 Map<String, String> get _quitEnvironment => {
   ...Platform.environment,
-  'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
   'FLUTTER_MACOS_ARM64_ONLY': 'true',
 };
 

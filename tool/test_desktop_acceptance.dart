@@ -14,6 +14,18 @@ import 'lib/retention_report.dart';
 import 'native_desktop_fixture.dart';
 
 void main() {
+  test('desktop fixtures respect the selected Xcode and explicit overrides', () {
+    expect(
+      profileEnvironment()['DEVELOPER_DIR'],
+      Platform.environment['DEVELOPER_DIR'],
+    );
+    const developer = '/fixture/Xcode-build.app/Contents/Developer';
+    expect(
+      desktopEnvironment({'DEVELOPER_DIR': developer})['DEVELOPER_DIR'],
+      developer,
+    );
+  });
+
   test('profile launches select a fixture bundle and ordinary desktop builds retain the product identity', () {
     expect(profileEnvironment()[fixtureBundleSetting], profileBundle);
     expect(desktopEnvironment()[fixtureBundleSetting], isNot(profileBundle));

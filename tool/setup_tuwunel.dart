@@ -113,8 +113,6 @@ Future<Directory> tuwunelBinaries({
         ...Platform.environment,
         'CARGO_BUILD_JOBS': '2',
         'RUMA_UNSTABLE_EXHAUSTIVE_TYPES': 'true',
-        if (Platform.isMacOS)
-          'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
       };
       await runChecked(
         [

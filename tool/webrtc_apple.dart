@@ -140,10 +140,6 @@ Future<Map<String, String>> build(List<String> targets) async {
       ...targets,
     ],
     workingDirectory: package.path,
-    environment: {
-      ...Platform.environment,
-      'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
-    },
   );
   final results = <String, String>{};
   final outputs = [

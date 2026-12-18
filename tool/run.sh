@@ -6,9 +6,9 @@ export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
 if [[ "$(uname -s)" == Darwin ]]; then
   if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
     export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-    if [[ "$(uname -m)" == arm64 ]]; then
-      export FLUTTER_MACOS_ARM64_ONLY="${FLUTTER_MACOS_ARM64_ONLY:-true}"
-    fi
+  fi
+  if [[ "$(uname -m)" == arm64 ]]; then
+    export FLUTTER_MACOS_ARM64_ONLY="${FLUTTER_MACOS_ARM64_ONLY:-true}"
   fi
   # Parse once for both prebuild and device routing. Xcode post-action failures
   # are advisory, so the macOS path explicitly verifies its prebuilt app.

@@ -23,14 +23,9 @@ Future<void> run(
   String? inputText,
   String bundleIdentifier = 'dev.slopbot.bloat',
 }) async {
-  final values = {...?environment};
-  if (environment == null) values.addAll(Platform.environment);
-  if (command.first == 'flutter' && Platform.isMacOS) {
-    values['DEVELOPER_DIR'] = '/Applications/Xcode.app/Contents/Developer';
-  }
   final process = await OwnedProcess.start(
     command,
-    environment: values,
+    environment: environment ?? Platform.environment,
     directory:
         (directory ??
                 Directory(
@@ -411,14 +406,7 @@ Future<void> main(List<String> arguments) => toolMain(() async {
       } finally {
         // macOS rebuilds the normal application after the fixture identity.
         if (Platform.isMacOS) {
-          await restoreNormalBuilds(
-            {
-              ...Platform.environment,
-              'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
-            },
-            'debug',
-            debug: false,
-          );
+          await restoreNormalBuilds(Platform.environment, 'debug', debug: false);
         }
       }
     }

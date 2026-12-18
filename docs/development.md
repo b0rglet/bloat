@@ -1363,10 +1363,15 @@ cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --al
 cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked
 ```
 
-On this Mac, prefix Flutter native build/integration commands with:
+For side-by-side Xcode installations, set `DEVELOPER_DIR` in the shell running
+the launcher, native builds and integration fixtures. Use the path to the
+Xcode build pinned in [dnix.json](../packages/bloat_matrix/dnix.json).
+For example, if the bundle is named `Xcode-27.2-27B52.app`, run the following
+without changing the system-wide Xcode selection.
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode-27.2-27B52.app/Contents/Developer
+xcodebuild -version
 (cd apps/bloat && FLUTTER_XCODE_BLOAT_MULTI_WINDOW=NO flutter test integration_test/bridge_smoke_test.dart -d macos)
 (cd apps/bloat && flutter build macos --debug)
 ```

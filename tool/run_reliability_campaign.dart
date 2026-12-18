@@ -137,11 +137,7 @@ Future<void> main(List<String> arguments) => toolMain(() async {
       final stream = log.openWrite();
       final process = await OwnedProcess.start(
         ['dart', ...test.arguments],
-        environment: {
-          ...Platform.environment,
-          'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
-          ...test.environment,
-        },
+        environment: {...Platform.environment, ...test.environment},
         newSession: true,
       );
       final lines = process.lines.forEach(stream.writeln);

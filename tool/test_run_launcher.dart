@@ -93,8 +93,15 @@ Future<(ProcessResult, List<String>)> runLauncher({
       await writePlist(plist, {'BloatMultiWindow': false});
     }
     final scripts = {
-      'uname': '#!/bin/sh\necho $hostPlatform\n',
-      'flutter': '#!/bin/sh\necho "flutter \$*" >> "\$BLOAT_LAUNCH_LOG"\n[ "\$1" != build ] || [ "\$BLOAT_LAUNCH_FAIL" != build ]\n',
+      'uname':
+          '#!/bin/sh\nif [ "\$1" = -m ]; then echo arm64; else echo $hostPlatform; fi\n',
+      'flutter': r'''#!/bin/sh
+echo "flutter $*" >> "$BLOAT_LAUNCH_LOG"
+if [ "$1" = build ]; then
+  echo "build environment $DEVELOPER_DIR $FLUTTER_MACOS_ARM64_ONLY"
+  [ "$BLOAT_LAUNCH_FAIL" != build ]
+fi
+''',
       'bash': '#!/bin/sh\necho finalize >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != finalize ]\n',
       'codesign': '#!/bin/sh\necho fixture-audit >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != audit ]\n',
       'dart': '#!/bin/sh\ncase "\$1" in */desktop_build.dart) exec "\$BLOAT_REAL_DART" --packages="\$BLOAT_PACKAGES" "\$@" ;; esac\necho audit >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != audit ]\n',
@@ -111,6 +118,8 @@ Future<(ProcessResult, List<String>)> runLauncher({
       'PATH': '${bin.path}:${Platform.environment['PATH']}',
       'BLOAT_LAUNCH_LOG': log.path,
       'BLOAT_LAUNCH_FAIL': failure,
+      'DEVELOPER_DIR': '/fixture/Xcode Side.app/Contents/Developer',
+      'FLUTTER_MACOS_ARM64_ONLY': '',
       'BLOAT_REAL_DART': Platform.resolvedExecutable,
       'BLOAT_PACKAGES': '${repoRoot.path}/.dart_tool/package_config.json',
     };
@@ -220,6 +229,12 @@ void main() {
       ],
     );
     expect(result.$1.exitCode, 0, reason: '${result.$1.stderr}');
+    expect(
+      result.$1.stdout,
+      contains(
+        'build environment /fixture/Xcode Side.app/Contents/Developer true',
+      ),
+    );
     expect(
       result.$2.first,
       contains('--release --target=lib/main.dart --dart-define=EXAMPLE=a b'),

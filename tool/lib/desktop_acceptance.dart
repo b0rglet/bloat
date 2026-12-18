@@ -32,7 +32,6 @@ Map<String, String> desktopEnvironment([
   Map<String, String> extra = const {},
 ]) => {
   ...Platform.environment,
-  'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
   'FLUTTER_MACOS_ARM64_ONLY': 'true',
   ...extra,
 };

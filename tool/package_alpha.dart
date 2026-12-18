@@ -177,7 +177,6 @@ class AlphaPackager {
         final signer = await localSigningIdentity(tools.root);
         final environment = {
           ...signingEnvironment(Platform.environment, identity: signer),
-          'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
           'FLUTTER_MACOS_ARM64_ONLY': 'true',
           nativeWindowsBuildSetting: 'YES',
         };
