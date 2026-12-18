@@ -99,6 +99,20 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (mobilePlatform &&
+        !_exitPending &&
+        (state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused)) {
+      // Suspension can stop the debounce timers before they save the latest
+      // draft. Start each writer now, including accounts that are offscreen.
+      for (final account in _accounts.values) {
+        if (!_signingOut.contains(account.id)) {
+          unawaited(account.controller.flushLocalState());
+        }
+      }
+      unawaited(_flushPreferences().catchError((Object _) {}));
+    }
     if (state == AppLifecycleState.resumed) {
       _refreshMobilePush(request: true);
       // The device may have moved to another zone.
