@@ -371,6 +371,34 @@ void main() {
     },
     onPlatform: unixLauncher,
   );
+  test('engine probe compiles the full plugin using the selected Xcode', () async {
+    final root = await Directory.systemTemp.createTemp('bloat-engine-test-');
+    addTearDown(() => root.delete(recursive: true));
+    final source = Directory(
+      '${root.path}/packages/desktop_services/macos/desktop_services/Sources/desktop_services',
+    );
+    await source.create(recursive: true);
+    for (final name in ['Z.swift', 'A.swift', 'PrivacyInfo.xcprivacy']) {
+      await File('${source.path}/$name').create();
+    }
+    final tools = LauncherTools(root: root);
+    await desktopEngineTest(
+      [],
+      tools: tools,
+      flutterSdk: '/tmp/flutter/bin/flutter',
+    );
+    final compile = tools.calls.indexWhere((call) => call.contains('swiftc'));
+    expect(compile, isNonNegative);
+    expect(tools.calls[compile].where((arg) => arg.startsWith(source.path)), [
+      '${source.path}/A.swift',
+      '${source.path}/Z.swift',
+    ]);
+    expect(
+      tools.environments[compile]?['DEVELOPER_DIR'],
+      Platform.environment['DEVELOPER_DIR'],
+    );
+  }, onPlatform: unixLauncher);
+
   test('clean engine checkout creates lock parent and preserves release on failure cleanup', () async {
     final root = await Directory.systemTemp.createTemp('bloat-engine-test-');
     addTearDown(() => root.delete(recursive: true));

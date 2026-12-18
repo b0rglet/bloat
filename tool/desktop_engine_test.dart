@@ -22,7 +22,6 @@ Future<void> runEngines(
       '${context.root.path}/packages/desktop_services/macos/desktop_services/Sources/desktop_services';
   final environment = {
     ...Platform.environment,
-    'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
     'FLUTTER_MACOS_ARM64_ONLY': 'true',
   };
   try {
@@ -54,6 +53,16 @@ Future<void> runEngines(
       'LSUIElement': true,
       'DesktopServicesTesting': true,
     });
+    // Compile the same plugin sources as SwiftPM. Maintaining a second list
+    // here left the engine probe without the video, spelling and time zone code.
+    final pluginSources =
+        Directory(source)
+            .listSync(recursive: true, followLinks: false)
+            .whereType<File>()
+            .map((file) => file.path)
+            .where((path) => path.endsWith('.swift'))
+            .toList()
+          ..sort();
     await context.run([
       'xcrun',
       'swiftc',
@@ -67,22 +76,7 @@ Future<void> runEngines(
       '-rpath',
       '-Xlinker',
       '@executable_path/../Frameworks',
-      for (final name in [
-        'NotificationGate.swift',
-        'DesktopDropGate.swift',
-        'DesktopFiles.swift',
-        'DesktopClipboardImage.swift',
-        'DesktopFileTransfer.swift',
-        'DesktopStorage.swift',
-        'DesktopCredentialsView.swift',
-        'DesktopCredentialsFactory.swift',
-        'DesktopMediaView.swift',
-        'DesktopMediaFactory.swift',
-        'DesktopContentHost.swift',
-        'DesktopWindowMaterial.swift',
-        'DesktopServicesPlugin.swift',
-      ])
-        '$source/$name',
+      ...pluginSources,
       '${context.root.path}/packages/desktop_services/test/native_engine_host.swift',
       '-o',
       '${app.path}/Contents/MacOS/DesktopEngineTest',
