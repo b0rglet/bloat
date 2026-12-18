@@ -24,6 +24,7 @@ import '../core/account_backend.dart';
 import '../core/notification_coordinator.dart';
 import '../core/read_coordinator.dart';
 import '../features/account/account_panel.dart';
+import '../features/calls/desktop_calls.dart';
 import '../features/about/licenses_panel.dart';
 import '../features/rooms/room_sidebar.dart';
 import '../features/rooms/room_switcher.dart';
@@ -380,6 +381,10 @@ class _DesktopShellState extends State<DesktopShell> {
               ),
             ),
           ),
+        DesktopCalls(
+          controller: widget.controller,
+          navigation: widget.navigation,
+        ),
         Expanded(key: const ValueKey('conversation-panes'), child: panes),
       ],
     );

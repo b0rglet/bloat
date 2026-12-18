@@ -12,6 +12,8 @@ import 'mobile_thread_header.dart';
 
 /// Both SDK timelines stay subscribed. Only painted panes report read exposure.
 class ConversationPanes extends StatefulWidget {
+  static const compactWidth = 780.0;
+
   const ConversationPanes({
     super.key,
     required this.controller,
@@ -56,7 +58,9 @@ class _ConversationPanesState extends State<ConversationPanes> {
     valueListenable: widget.controller.threadSidebarOpen,
     builder: (context, open, _) => LayoutBuilder(
       builder: (context, constraints) {
-        final compact = widget.expandInspector || constraints.maxWidth < 780;
+        final compact =
+            widget.expandInspector ||
+            constraints.maxWidth < ConversationPanes.compactWidth;
         widget.controller.inspectorCoversMain = open && compact;
         const minWidth = 340.0;
         final maxWidth = constraints.maxWidth - 365;

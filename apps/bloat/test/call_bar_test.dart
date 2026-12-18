@@ -196,6 +196,35 @@ void main() {
     expect(find.text('2 people in the call'), findsOneWidget);
   });
 
+  genericTestWidgets(
+    'reconnecting allows stopping capture but not starting it',
+    (tester) async {
+      await show(tester);
+      await calls.join('!a:test');
+      final call = backend.calls.single;
+      final screen = find.byKey(const ValueKey('conversation-call-screen'));
+      final camera = find.byKey(const ValueKey('conversation-call-camera'));
+      for (final sending in [false, true]) {
+        call.controller.add(
+          CallSnapshot(
+            connection: CallConnection.reconnecting,
+            microphone: true,
+            speaking: false,
+            participants: const [],
+            camera: sending,
+            screen: sending ? CallScreenShare.sharing : CallScreenShare.off,
+          ),
+        );
+        await settle(tester);
+        await tester.tap(screen);
+        await tester.tap(camera);
+        await settle(tester);
+        expect(call.screen, sending ? ['stop'] : isEmpty);
+        expect(call.camera, sending ? [false] : isEmpty);
+      }
+    },
+  );
+
   genericTestWidgets('a call in another room is not shown here', (
     tester,
   ) async {

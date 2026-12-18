@@ -1503,6 +1503,18 @@ class ChatController {
   // A narrow inspector occupies the main pane's space. Revealing the original
   // hides that inspector while retaining the SDK thread, draft and anchor.
   bool inspectorCoversMain = false;
+
+  /// Return to the call without discarding a covered thread or its draft.
+  void revealCallRoom(ChatRoom room) {
+    if (_disposed ||
+        inspectorBusy.value ||
+        selection.value?.id != room.id ||
+        calls?.active.value?.roomId != room.id) {
+      return;
+    }
+    _hideInspector(room);
+  }
+
   Future<void> showNotificationMessage(ChatRoom room, String eventId) async {
     if (_disposed || preparingShutdown || eventId.isEmpty) return;
     _cancelNotificationLookup();
@@ -1687,6 +1699,10 @@ class ChatController {
         selection.value?.id != room.id) {
       return;
     }
+    _hideInspector(room);
+  }
+
+  void _hideInspector(ChatRoom room) {
     final pane = threadPanel.value;
     pane?.reportSupplementalVisibility(const ConversationVisibility());
     if (pane != null) pane.visibility.value = const ConversationVisibility();

@@ -282,6 +282,9 @@ Each milestone is pushed to a temporary branch once its checks pass.
   camera that stops sending (taken by another app, or unplugged) is turned
   off with a notice saying so. A view that ends while its tile still shows,
   as after a reconnect gives a video a new track, asks for it again.
+- **Desktop call controls** remain above the conversation when another room,
+  account or narrow inspector covers the call. Select the room name to return.
+  Mute, stop capture and leave remain available during reconnection.
 - **Screen sharing on macOS:** the share button opens macOS's own picker
   (macOS 14 and later), which grants capture of only the picked window, app
   or display without the Screen Recording permission. ScreenCaptureKit

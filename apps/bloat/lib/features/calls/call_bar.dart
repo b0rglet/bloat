@@ -220,16 +220,95 @@ class _OthersInCall extends StatelessWidget {
   }
 }
 
+/// Keeps capture controls in reach when the call's room is out of view.
+class BackgroundCallBar extends StatelessWidget {
+  const BackgroundCallBar({
+    super.key,
+    required this.calls,
+    required this.call,
+    required this.label,
+    required this.onReturn,
+  });
+
+  final CallCoordinator calls;
+  final ActiveCall call;
+  final String label;
+  final VoidCallback? onReturn;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BloatTheme.of(context).colors;
+    final status = switch (call.snapshot.connection) {
+      CallConnection.connecting => 'Joining',
+      CallConnection.reconnecting => 'Reconnecting',
+      _ when call.snapshot.screen == CallScreenShare.sharing =>
+        'Sharing screen',
+      _ when call.snapshot.screen == CallScreenShare.preview =>
+        'Screen preview',
+      _ when call.snapshot.camera => 'Camera on',
+      _ => 'In call',
+    };
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.mutedSurface,
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _JoinedCall(
+            calls: calls,
+            call: call,
+            roomId: call.roomId,
+            directory: null,
+            heading: Align(
+              alignment: Alignment.centerLeft,
+              child: GlassTooltip(
+                message: 'Return to $label',
+                child: BloatTextButton.icon(
+                  key: const ValueKey('return-to-call'),
+                  onPressed: onReturn,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  icon: const Icon(CupertinoIcons.waveform, size: 15),
+                  label: Text(
+                    '$status · $label',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ValueListenableBuilder<CallFailure?>(
+            valueListenable: calls.failure,
+            builder: (_, failure, _) =>
+                failure != null && failure.roomId == call.roomId
+                ? _Failure(calls: calls, message: failure.message)
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _JoinedCall extends StatelessWidget {
   const _JoinedCall({
     required this.calls,
     required this.call,
     required this.roomId,
     required this.directory,
+    this.heading,
   });
 
   final CallCoordinator calls;
   final ActiveCall call;
+  final Widget? heading;
   final String roomId;
   final MemberDirectory? directory;
 
@@ -245,80 +324,90 @@ class _JoinedCall extends StatelessWidget {
     final microphone = snapshot.microphone;
     final camera = snapshot.camera;
     final connecting = snapshot.connection == CallConnection.connecting;
-    // A reconnect republishes the camera; changing it then can race that.
+    // Starting a new publication waits for the connection. Stopping capture
+    // stays available while the native driver handles republished tracks.
     final settled = snapshot.connection == CallConnection.connected;
     return Row(
       children: [
         Expanded(
-          child: status != null
-              ? Text(
-                  status,
-                  style: TextStyle(fontSize: 12, color: colors.secondaryText),
-                )
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _Participant(
-                        key: const ValueKey('call-participant-self'),
-                        user: null,
-                        roomId: roomId,
-                        directory: directory,
-                        speaking: snapshot.speaking,
-                        microphone: microphone,
-                        connected: true,
+          child:
+              heading ??
+              (status != null
+                  ? Text(
+                      status,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colors.secondaryText,
                       ),
-                      for (final participant in snapshot.participants)
-                        _Participant(
-                          key: ValueKey(
-                            'call-participant-${participant.userId}-${participant.deviceId}',
+                    )
+                  : SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _Participant(
+                            key: const ValueKey('call-participant-self'),
+                            user: null,
+                            roomId: roomId,
+                            directory: directory,
+                            speaking: snapshot.speaking,
+                            microphone: microphone,
+                            connected: true,
                           ),
-                          user: participant.userId,
-                          roomId: roomId,
-                          directory: directory,
-                          speaking: participant.speaking,
-                          microphone: participant.microphone,
-                          connected: participant.connected,
-                        ),
-                    ],
+                          for (final participant in snapshot.participants)
+                            _Participant(
+                              key: ValueKey(
+                                'call-participant-${participant.userId}-${participant.deviceId}',
+                              ),
+                              user: participant.userId,
+                              roomId: roomId,
+                              directory: directory,
+                              speaking: participant.speaking,
+                              microphone: participant.microphone,
+                              connected: participant.connected,
+                            ),
+                        ],
+                      ),
+                    )),
+        ),
+        if (heading == null || snapshot.screen != CallScreenShare.off)
+          BloatIconButton(
+            key: const ValueKey('conversation-call-screen'),
+            tooltip: switch (snapshot.screen) {
+              CallScreenShare.off => 'Share screen',
+              CallScreenShare.preview => 'Cancel screen sharing',
+              CallScreenShare.sharing => 'Stop sharing screen',
+            },
+            onPressed:
+                call.changingScreen ||
+                    (!settled && snapshot.screen == CallScreenShare.off)
+                ? null
+                : () => unawaited(
+                    snapshot.screen == CallScreenShare.off
+                        ? calls.previewScreen()
+                        : calls.stopScreen(),
                   ),
-                ),
-        ),
-        BloatIconButton(
-          key: const ValueKey('conversation-call-screen'),
-          tooltip: switch (snapshot.screen) {
-            CallScreenShare.off => 'Share screen',
-            CallScreenShare.preview => 'Cancel screen sharing',
-            CallScreenShare.sharing => 'Stop sharing screen',
-          },
-          onPressed: call.changingScreen || !settled
-              ? null
-              : () => unawaited(
-                  snapshot.screen == CallScreenShare.off
-                      ? calls.previewScreen()
-                      : calls.stopScreen(),
-                ),
-          icon: BloatSymbolIcon(
-            snapshot.screen == CallScreenShare.off
-                ? BloatSymbol.shareScreen
-                : BloatSymbol.stopSharingScreen,
-            size: 15,
-            color: snapshot.screen == CallScreenShare.sharing
-                ? colors.error
-                : null,
+            icon: BloatSymbolIcon(
+              snapshot.screen == CallScreenShare.off
+                  ? BloatSymbol.shareScreen
+                  : BloatSymbol.stopSharingScreen,
+              size: 15,
+              color: snapshot.screen == CallScreenShare.sharing
+                  ? colors.error
+                  : null,
+            ),
           ),
-        ),
-        BloatIconButton(
-          key: const ValueKey('conversation-call-camera'),
-          tooltip: camera ? 'Turn off camera' : 'Turn on camera',
-          onPressed: call.changingCamera || !settled
-              ? null
-              : () => unawaited(calls.setCamera(!camera)),
-          icon: BloatSymbolIcon(
-            camera ? BloatSymbol.camera : BloatSymbol.cameraOff,
-            size: 15,
+        if (heading == null || camera)
+          BloatIconButton(
+            key: const ValueKey('conversation-call-camera'),
+            tooltip: camera ? 'Turn off camera' : 'Turn on camera',
+            onPressed: call.changingCamera || (!settled && !camera)
+                ? null
+                : () => unawaited(calls.setCamera(!camera)),
+            icon: BloatSymbolIcon(
+              camera ? BloatSymbol.camera : BloatSymbol.cameraOff,
+              size: 15,
+            ),
           ),
-        ),
         BloatIconButton(
           key: const ValueKey('conversation-call-microphone'),
           tooltip: microphone ? 'Turn off microphone' : 'Turn on microphone',
