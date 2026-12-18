@@ -290,8 +290,10 @@ Each milestone is pushed to a temporary branch once its checks pass.
   or display without the Screen Recording permission. ScreenCaptureKit
   captures it at up to 1080p30 as NV12 `CVPixelBuffer`s that go to WebRTC
   without a copy; the stage previews it on this device only, with Share and
-  Cancel, and only Share publishes it (VP8, no simulcast, sharpness over
-  smoothness). While nothing on screen changes, the last frame is sent
+  Cancel. Share stays disabled until the renderer reads a preview frame
+  and the call is connected. Cancel works even if the preview fails.
+  Only Share publishes it (VP8, no simulcast, sharpness over smoothness).
+  While nothing on screen changes, the last frame is sent
   again every 250 ms, so new viewers see it. Stopping from macOS's menu bar,
   or closing every shared window, ends it with a notice. macOS offers Bloat
   as a place to share to only while a pick or capture is under way.

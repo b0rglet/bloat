@@ -35,6 +35,8 @@ import Foundation
       withExtendedLifetime(buffer) { push(context, Unmanaged.passUnretained(buffer).toOpaque()) }
     }
     retain(context)
+    var reads: [Bool] = []
+    frames!.waitForFirstRead { reads.append($0) }
     precondition(frames!.copyLatest() == nil, "No frame before the first push")
 
     // Three pushes from another thread notify once, and the latest shows.
@@ -46,7 +48,16 @@ import Foundation
     done.wait()
     turn()
     precondition(notified == 1, "Frames arriving together notify once, got \(notified)")
+    precondition(reads.isEmpty, "Pushing frames does not confirm a read")
     let latest = frames!.copyLatest()!.takeRetainedValue()
+    turn()
+    precondition(reads == [true])
+    frames!.waitForFirstRead { reads.append($0) }
+    precondition(reads == [true, true], "A late waiter sees an existing read")
+    let empty = DesktopVideoFrames()
+    empty.waitForFirstRead { reads.append($0) }
+    empty.close()
+    precondition(reads == [true, true, false], "Closing cancels a pending read")
     precondition(CVPixelBufferGetWidth(latest) == 64, "The latest frame is shown")
     send(pixels(8, 8))
     turn()

@@ -100,6 +100,7 @@ class CallVideoSize {
 abstract interface class CallVideoTexture {
   int get textureId;
   int get sinkAddress;
+  Future<bool> waitForFirstRead();
   Future<void> dispose();
 }
 

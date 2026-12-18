@@ -19,6 +19,7 @@ void main() {
     ) async {
       calls.add(call);
       if (call.method == 'create') return createReply;
+      if (call.method == 'waitForFirstRead') return true;
       if (call.method == 'dispose') {
         if ((call.arguments as Map)['id'] != 7) {
           throw PlatformException(
@@ -46,6 +47,23 @@ void main() {
     expect(calls.map((call) => call.method), ['create', 'dispose']);
     expect(calls.last.arguments, {'id': 7});
   });
+
+  test(
+    'read confirmation is scoped to a live texture and requested once',
+    () async {
+      final texture = await DesktopVideoTexture.create();
+      expect(await texture.waitForFirstRead(), isTrue);
+      expect(await texture.waitForFirstRead(), isTrue);
+      expect(calls.last.arguments, {'id': 7});
+      await texture.dispose();
+      expect(await texture.waitForFirstRead(), isFalse);
+      expect(calls.map((call) => call.method), [
+        'create',
+        'waitForFirstRead',
+        'dispose',
+      ]);
+    },
+  );
 
   test('a reply without a sink fails', () async {
     createReply = {'id': 7, 'sink': 0};

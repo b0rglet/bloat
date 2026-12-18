@@ -25,5 +25,8 @@ class _DesktopCallVideoTexture implements CallVideoTexture {
   int get sinkAddress => _texture.sinkAddress;
 
   @override
+  Future<bool> waitForFirstRead() => _texture.waitForFirstRead();
+
+  @override
   Future<void> dispose() => _texture.dispose();
 }

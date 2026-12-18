@@ -14,6 +14,7 @@ class CallVideoView extends StatefulWidget {
     required this.textures,
     required this.show,
     this.mirror = false,
+    this.previewActions,
   });
 
   final CallVideoTextures textures;
@@ -23,6 +24,9 @@ class CallVideoView extends StatefulWidget {
 
   /// Flips the video, as a self view should look like a mirror.
   final bool mirror;
+
+  /// Preview controls stay usable for cancellation before the first frame.
+  final Widget Function(bool ready)? previewActions;
 
   @override
   State<CallVideoView> createState() => _CallVideoViewState();
@@ -38,6 +42,7 @@ class _CallVideoViewState extends State<CallVideoView> {
   StreamSubscription<CallVideoSize>? _sizes;
   Timer? _retryTimer;
   CallVideoSize? _size;
+  bool? _previewRead;
 
   @override
   void initState() {
@@ -50,7 +55,9 @@ class _CallVideoViewState extends State<CallVideoView> {
     try {
       texture = await widget.textures.create();
     } catch (_) {
-      // Without a texture the tile keeps its placeholder.
+      if (mounted && widget.previewActions != null) {
+        setState(() => _previewRead = false);
+      }
       return;
     }
     if (!mounted) {
@@ -58,8 +65,21 @@ class _CallVideoViewState extends State<CallVideoView> {
       return;
     }
     _texture = texture;
+    if (widget.previewActions != null) unawaited(_confirmPreview(texture));
     _show();
     setState(() {});
+  }
+
+  Future<void> _confirmPreview(CallVideoTexture texture) async {
+    bool read;
+    try {
+      read = await texture.waitForFirstRead();
+    } catch (_) {
+      read = false;
+    }
+    if (mounted && identical(texture, _texture)) {
+      setState(() => _previewRead = read);
+    }
   }
 
   void _show() {
@@ -75,7 +95,19 @@ class _CallVideoViewState extends State<CallVideoView> {
           // Ended natively, so the call no longer holds the texture.
           onDone: () {
             _sizes = null;
-            if (mounted) _retryTimer = Timer(_retry, _show);
+            if (!mounted) return;
+            if (widget.previewActions == null) {
+              _retryTimer = Timer(_retry, _show);
+              return;
+            }
+            // A new preview must earn its own first-frame confirmation.
+            setState(() {
+              _texture = null;
+              _size = null;
+              _previewRead = null;
+            });
+            unawaited(texture.dispose());
+            _retryTimer = Timer(_retry, _start);
           },
         );
   }
@@ -99,6 +131,42 @@ class _CallVideoViewState extends State<CallVideoView> {
 
   @override
   Widget build(BuildContext context) {
+    final video = ExcludeSemantics(child: _video());
+    final actions = widget.previewActions;
+    if (actions == null) return video;
+    final ready = _previewRead == true && _size != null;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        video,
+        if (!ready)
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Center(
+              child: ColoredBox(
+                color: const Color(0xCC000000),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Text(
+                    _previewRead == false
+                        ? 'Preview unavailable'
+                        : 'Preparing preview…',
+                    style: const TextStyle(
+                      color: Color(0xFFFFFFFF),
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Positioned(top: 6, right: 6, child: actions(ready)),
+      ],
+    );
+  }
+
+  Widget _video() {
     final texture = _texture, size = _size;
     if (texture == null || size == null) {
       return const ColoredBox(color: Color(0xFF000000));
@@ -182,15 +250,18 @@ class CallStage extends StatelessWidget {
                     : 'Your screen',
                 kind: 'screen',
                 speaking: false,
-                actions: ownScreen == CallScreenShare.preview
-                    ? _PreviewActions(
-                        calls: calls,
-                        changing: active.changingScreen,
-                      )
-                    : null,
                 child: CallVideoView(
                   textures: textures,
                   show: calls.showOwnScreen,
+                  previewActions: ownScreen == CallScreenShare.preview
+                      ? (ready) => _PreviewActions(
+                          calls: calls,
+                          changing: active.changingScreen,
+                          ready:
+                              ready &&
+                              snapshot.connection == CallConnection.connected,
+                        )
+                      : null,
                 ),
               ),
             for (final participant in screens)
@@ -257,7 +328,6 @@ class _Tile extends StatelessWidget {
     required this.speaking,
     required this.child,
     this.kind = 'camera',
-    this.actions,
     this.user,
     this.roomId,
     this.directory,
@@ -271,9 +341,6 @@ class _Tile extends StatelessWidget {
   final MemberDirectory? directory;
   final bool speaking;
   final Widget child;
-
-  /// Buttons over the top right of the tile.
-  final Widget? actions;
 
   @override
   Widget build(BuildContext context) {
@@ -300,9 +367,7 @@ class _Tile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ExcludeSemantics(child: child),
-                  if (actions case final actions?)
-                    Positioned(top: 6, right: 6, child: actions),
+                  child,
                   Positioned(
                     left: 6,
                     bottom: 6,
@@ -353,15 +418,21 @@ class _Tile extends StatelessWidget {
 
 /// Over a previewed screen: send it to the call, or stop.
 class _PreviewActions extends StatelessWidget {
-  const _PreviewActions({required this.calls, required this.changing});
+  const _PreviewActions({
+    required this.calls,
+    required this.changing,
+    required this.ready,
+  });
 
   final CallCoordinator calls;
   final bool changing;
+  final bool ready;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0xCC000000),
+      color: BloatTheme.of(context).colors.surface,
+      border: Border.all(color: BloatTheme.of(context).colors.border),
       borderRadius: BorderRadius.circular(6),
     ),
     child: Row(
@@ -369,7 +440,9 @@ class _PreviewActions extends StatelessWidget {
       children: [
         BloatTextButton(
           key: const ValueKey('call-screen-share'),
-          onPressed: changing ? null : () => unawaited(calls.shareScreen()),
+          onPressed: changing || !ready
+              ? null
+              : () => unawaited(calls.shareScreen()),
           child: const Text('Share'),
         ),
         BloatTextButton(

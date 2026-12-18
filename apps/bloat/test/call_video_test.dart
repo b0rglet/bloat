@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/core/call_backend.dart';
 import 'package:bloat/core/call_coordinator.dart';
 import 'package:bloat/features/calls/call_video.dart';
@@ -11,7 +12,11 @@ import 'call_coordinator_test.dart' show FakeCallBackend, connected;
 import 'support/generic_platform.dart';
 
 class FakeVideoTexture implements CallVideoTexture {
-  FakeVideoTexture(this.textureId, this.log);
+  FakeVideoTexture(this.textureId, this.log, this.read);
+  final Completer<bool> read;
+
+  @override
+  Future<bool> waitForFirstRead() => read.future;
   @override
   final int textureId;
   final List<String> log;
@@ -27,6 +32,7 @@ class FakeVideoTextures implements CallVideoTextures {
   bool available = true;
   final log = <String>[];
   int _next = 1;
+  final reads = <Completer<bool>>[];
 
   @override
   bool get supported => available;
@@ -35,7 +41,9 @@ class FakeVideoTextures implements CallVideoTextures {
   Future<CallVideoTexture> create() async {
     final id = _next++;
     log.add('create $id');
-    return FakeVideoTexture(id, log);
+    final read = Completer<bool>();
+    reads.add(read);
+    return FakeVideoTexture(id, log, read);
   }
 }
 
@@ -199,7 +207,16 @@ void main() {
       findsOneWidget,
     );
     expect(call.shown.single.source, CallVideoSource.screen);
-    await tester.tap(find.byKey(const ValueKey('call-screen-share')));
+    final share = find.byKey(const ValueKey('call-screen-share'));
+    expect(find.text('Preparing preview…'), findsOneWidget);
+    expect(tester.widget<BloatTextButton>(share).onPressed, isNull);
+    call.shown.single.sizes.add(const CallVideoSize(1280, 720));
+    await settle(tester);
+    expect(tester.widget<BloatTextButton>(share).onPressed, isNull);
+    textures.reads.single.complete(true);
+    await settle(tester);
+    expect(find.text('Preparing preview…'), findsNothing);
+    await tester.tap(share);
     await settle(tester);
     expect(call.screen, ['share']);
     call.controller.add(sharing(CallScreenShare.sharing));
@@ -210,6 +227,43 @@ void main() {
     await settle(tester);
     expect(stage(), findsNothing);
   });
+
+  genericTestWidgets(
+    'a lost preview must be confirmed again and can always be cancelled',
+    (tester) async {
+      await show(tester);
+      await calls.join('!a:test');
+      final call = backend.calls.single;
+      call.controller.add(
+        const CallSnapshot(
+          connection: CallConnection.connected,
+          microphone: true,
+          speaking: false,
+          participants: [],
+          screen: CallScreenShare.preview,
+        ),
+      );
+      await settle(tester);
+      final share = find.byKey(const ValueKey('call-screen-share'));
+      call.shown.single.sizes.add(const CallVideoSize(1280, 720));
+      textures.reads.single.complete(true);
+      await settle(tester);
+      expect(tester.widget<BloatTextButton>(share).onPressed, isNotNull);
+      await call.shown.single.sizes.close();
+      await settle(tester);
+      expect(tester.widget<BloatTextButton>(share).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(textures.reads, hasLength(2));
+      textures.reads.last.complete(false);
+      await settle(tester);
+      expect(find.text('Preview unavailable'), findsOneWidget);
+      expect(tester.widget<BloatTextButton>(share).onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('call-screen-cancel')));
+      await settle(tester);
+      expect(call.screen, ['stop']);
+    },
+  );
 
   genericTestWidgets("others' screens show as tiles", (tester) async {
     await show(tester);

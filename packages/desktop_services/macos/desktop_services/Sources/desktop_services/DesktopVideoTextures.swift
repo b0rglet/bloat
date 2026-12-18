@@ -43,6 +43,10 @@ final class DesktopVideoTextures {
       texture.frames.onFrame = { [weak registry] in registry?.textureFrameAvailable(id) }
       textures[id] = texture
       result(["id": id, "sink": texture.frames.address])
+    case "waitForFirstRead":
+      guard let args = call.arguments as? [String: Any], let id = (args["id"] as? NSNumber)?.int64Value,
+        let texture = textures[id] else { result(false); return }
+      texture.frames.waitForFirstRead { result($0) }
     case "dispose":
       guard let args = call.arguments as? [String: Any], let id = (args["id"] as? NSNumber)?.int64Value,
         let texture = textures.removeValue(forKey: id) else {

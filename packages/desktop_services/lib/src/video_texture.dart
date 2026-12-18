@@ -25,6 +25,22 @@ class DesktopVideoTexture {
   final int textureId;
   final int sinkAddress;
   bool _disposed = false;
+  Future<bool>? _firstRead;
+
+  /// On macOS, waits for the renderer to read a pixel buffer. Closing the
+  /// texture before that happens completes the pending request with false.
+  Future<bool> waitForFirstRead() {
+    if (_disposed) return Future.value(false);
+    if (defaultTargetPlatform != TargetPlatform.macOS) {
+      throw const DesktopException(
+        DesktopErrorCode.unsupported,
+        'Video frame confirmation requires macOS.',
+      );
+    }
+    return _firstRead ??= _invoke<bool>('waitForFirstRead', {
+      'id': textureId,
+    }).then((read) => !_disposed && read == true);
+  }
 
   static Future<DesktopVideoTexture> create() async {
     if (!supported) {

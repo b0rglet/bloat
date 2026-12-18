@@ -39,6 +39,8 @@ final class DesktopVideoFrames {
   private var latest: CVPixelBuffer?
   private var closed = false
   private var notifying = false
+  private var read = false
+  private var firstRead: ((Bool) -> Void)?
 
   init() {
     block = UnsafeMutableRawPointer.allocate(byteCount: 40, alignment: 8)
@@ -56,7 +58,28 @@ final class DesktopVideoFrames {
   func copyLatest() -> Unmanaged<CVPixelBuffer>? {
     lock.lock(); defer { lock.unlock() }
     guard let latest else { return nil }
+    if !read {
+      read = true
+      if let reply = firstRead {
+        firstRead = nil
+        DispatchQueue.main.async { reply(true) }
+      }
+    }
     return Unmanaged.passRetained(latest)
+  }
+
+  /// One waiter per texture, registered on the main queue. A frame arriving
+  /// at the sink is not enough: the renderer must have requested the buffer.
+  func waitForFirstRead(_ reply: @escaping (Bool) -> Void) {
+    lock.lock()
+    if !closed && !read && firstRead == nil {
+      firstRead = reply
+      lock.unlock()
+      return
+    }
+    let ready = read && !closed
+    lock.unlock()
+    reply(ready)
   }
 
   /// Drops the latest frame and ignores later ones. A producer may still
@@ -65,7 +88,10 @@ final class DesktopVideoFrames {
     lock.lock()
     closed = true
     latest = nil
+    let reply = firstRead
+    firstRead = nil
     lock.unlock()
+    reply?(false)
   }
 
   private func receive(_ buffer: CVPixelBuffer) {
