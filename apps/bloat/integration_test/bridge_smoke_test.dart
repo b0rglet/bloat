@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:integration_test/integration_test.dart';
@@ -273,25 +274,32 @@ void main() {
   });
 
   testWidgets(
-    'native notification settings can be inspected without requesting permission',
+    'native notification support can be inspected without requesting permission',
     (tester) async {
-      final status = await const DesktopServices().status();
-      expect(
-        status.permission,
-        isIn([
-          'authorized',
-          'denied',
-          'notDetermined',
-          'provisional',
-          'unknown',
-          // A Linux session without a notification daemon has no permission
-          // state; Bloat presents it as unavailable, not as denied.
-          if (Platform.isLinux) 'unsupported',
-        ]),
-      );
-      // This test deliberately neither requests authorization nor posts an alert.
-      // Every desktop implements browser sign-in; cancelling with no pending
-      // attempt completes without a browser.
+      if (Platform.isWindows && !kReleaseMode) {
+        // The development runner leaves the installed app's toast and URL
+        // registrations alone. A missing plugin would report all flags false.
+        final capabilities = await const os.DesktopServices().capabilities();
+        expect(capabilities.window, isTrue);
+        expect(capabilities.notifications, isFalse);
+        expect(capabilities.authentication, isFalse);
+      } else {
+        final status = await const DesktopServices().status();
+        expect(
+          status.permission,
+          isIn([
+            'authorized',
+            'denied',
+            'notDetermined',
+            'provisional',
+            'unknown',
+            // A Linux session without a notification daemon has no permission
+            // state; Bloat presents it as unavailable, not as denied.
+            if (Platform.isLinux) 'unsupported',
+          ]),
+        );
+      }
+      // Cancelling with no pending attempt must work even without a URL handler.
       await const DesktopServices().invoke<void>('cancelAuthentication');
     },
   );

@@ -420,7 +420,7 @@ void main() {
         const Duration(hours: 5),
       );
     });
-  });
+  }, skip: Platform.isWindows ? 'Requires POSIX zone paths' : false);
 
   group('DesktopTimeZones', () {
     const desktop = DesktopServices();

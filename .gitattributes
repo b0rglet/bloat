@@ -18,6 +18,7 @@ packages/bloat_matrix/rust/** -text
 /apps/bloat/assets/licenses/notices.json text eol=lf
 /licenses/native/*.json text eol=lf
 /licenses/source-assets/*.json text eol=lf
+/licenses/source-assets/*.md text eol=lf
 /licenses/source-assets/*.txt text eol=lf
 # The Windows setup's bytes and manifest include the NSIS script's hash.
 /tool/windows/bloat.nsi text eol=lf
@@ -26,7 +27,7 @@ packages/bloat_matrix/rust/** -text
 # Git Bash cannot run a script checked out with CRLF line endings.
 /build_windows_release.sh text eol=lf
 # Upstream supplements retain their original bytes and spacing.
-licenses/native/supplements/*.txt -text whitespace=-blank-at-eol,-blank-at-eof
+licenses/native/supplements/* -text whitespace=-blank-at-eol,-blank-at-eof
 
 # Preserve these upstream files byte-for-byte. The offline SDK patch check
 # verifies their contents against the hash-pinned crates.io archive.
