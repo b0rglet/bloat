@@ -28,7 +28,7 @@ final class DesktopVideoTextures {
     }
   }
 
-  private func handle(_ call: FlutterMethodCall, result: FlutterResult) {
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
     case "create":
       guard let registry else {
