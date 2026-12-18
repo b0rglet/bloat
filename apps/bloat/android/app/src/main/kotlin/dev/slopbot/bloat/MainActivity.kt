@@ -47,7 +47,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        MobilePush.permissionResult(requestCode)
+        MobilePush.permissionResult(requestCode, grantResults)
     }
 
     @Deprecated("Flutter's plugins still receive results this way.")

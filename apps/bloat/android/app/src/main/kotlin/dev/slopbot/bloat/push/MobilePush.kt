@@ -26,7 +26,7 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
     private var context: Context? = null
     private var activity: Activity? = null
     private var pending: PushTarget? = null
-    private val permissionWaiters = mutableListOf<() -> Unit>()
+    private val permissionPrompt = NotificationPermissionPrompt()
 
     fun bind(messenger: BinaryMessenger, activity: Activity) {
         channel?.setMethodCallHandler(null)
@@ -42,7 +42,7 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
         channel?.setMethodCallHandler(null)
         channel = null
         this.activity = null
-        permissionWaiters.toList().also { permissionWaiters.clear() }.forEach { it() }
+        permissionPrompt.cancel()
         FlavourTransport.detached()
     }
 
@@ -64,9 +64,12 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
         FlavourTransport.activityResult(context, requestCode, resultCode, data)
     }
 
-    fun permissionResult(requestCode: Int) {
+    fun permissionResult(requestCode: Int, grantResults: IntArray) {
         if (requestCode != PERMISSION_REQUEST) return
-        permissionWaiters.toList().also { permissionWaiters.clear() }.forEach { it() }
+        permissionPrompt.complete(grantResults) {
+            context?.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                ?.edit()?.putBoolean("permissionRequested", true)?.apply()
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -127,13 +130,18 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         val activity = activity
-        if (!granted && request && !asked && activity != null &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        ) {
-            preferences.edit().putBoolean("permissionRequested", true).apply()
-            permissionWaiters += { registration(context, false, interactive, result) }
-            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERMISSION_REQUEST)
-            return
+        if (!granted && activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val waiting = permissionPrompt.waitForResult(
+                canRequest = request && !asked,
+                request = {
+                    activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERMISSION_REQUEST)
+                },
+                resume = { answered ->
+                    if (answered) registration(context, false, interactive, result)
+                    else result.success(mapOf("permission" to "undecided"))
+                },
+            )
+            if (waiting) return
         }
         val enabled = granted && context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         val permission = when {
