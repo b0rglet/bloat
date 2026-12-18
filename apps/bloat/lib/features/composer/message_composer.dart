@@ -40,12 +40,14 @@ class MessageComposer extends StatefulWidget {
     this.draftKey,
     this.threadRootId,
     this.active = true,
+    this.focusRequests,
   });
   final ChatController controller;
   final ChatRoom room;
   final DesktopServices desktop;
   final String? draftKey, threadRootId;
   final bool active;
+  final Listenable? focusRequests;
 
   @override
   State<MessageComposer> createState() => _MessageComposerState();
@@ -655,14 +657,19 @@ class _MessageComposerState extends State<MessageComposer> {
   @override
   void initState() {
     super.initState();
-    _text = TextEditingController(
-      text: widget.controller.composerTextFor(_draftKey),
+    final draft = widget.controller.composerTextFor(_draftKey);
+    _text = TextEditingController.fromValue(
+      TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      ),
     )..addListener(_changed);
     _composition = widget.controller.compositionFor(_draftKey);
     _previousText = _text.text;
     widget.controller.typingPreferences.addListener(_typingPreferenceChanged);
     _watchTypists();
     _focus.addListener(_attachmentFocusChanged);
+    widget.focusRequests?.addListener(_focus.requestFocus);
     if (_canAttach && widget.desktop.filesAvailable) {
       _desktopEvents = widget.desktop.events.listen(
         (event) {
@@ -749,6 +756,10 @@ class _MessageComposerState extends State<MessageComposer> {
         oldWidget.room.id != widget.room.id) {
       oldWidget.controller.stopTyping(this);
       _watchTypists();
+    }
+    if (oldWidget.focusRequests != widget.focusRequests) {
+      oldWidget.focusRequests?.removeListener(_focus.requestFocus);
+      widget.focusRequests?.addListener(_focus.requestFocus);
     }
     if (oldWidget.active != widget.active) _syncFocus();
   }
@@ -934,6 +945,7 @@ class _MessageComposerState extends State<MessageComposer> {
     widget.controller.compositions.removeListener(_composerChanged);
     widget.controller.pendingSubmissions.removeListener(_composerChanged);
     _text.dispose();
+    widget.focusRequests?.removeListener(_focus.requestFocus);
     _focus.dispose();
     super.dispose();
   }

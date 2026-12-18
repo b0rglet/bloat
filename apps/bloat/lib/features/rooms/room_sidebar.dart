@@ -36,6 +36,7 @@ class RoomSidebar extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onSwitchRoom,
+    this.onRoomSelected,
     required this.onToggleTheme,
     required this.onSignOut,
     this.onAccountSettings,
@@ -56,6 +57,7 @@ class RoomSidebar extends StatefulWidget {
   final void Function(String accountId, String action)? onAccountAction;
   final void Function(String accountId, String action)? onNewConversation;
   final VoidCallback onSwitchRoom, onToggleTheme, onSignOut;
+  final void Function(ChatController owner, String roomId)? onRoomSelected;
   final VoidCallback? onAccountSettings,
       onAppearanceSettings,
       onNewDirectMessage,
@@ -714,14 +716,17 @@ class _RoomSidebarState extends State<RoomSidebar> {
               style: selected
                   ? GlassButtonStyle.tinted
                   : GlassButtonStyle.plain,
-              onPressed: () => _navigate(
-                account == null || navigation == null
-                    ? owner.selectRoom(room)
-                    : navigation.openRoom((
-                        accountId: account.id,
-                        roomId: room.id,
-                      )),
-              ),
+              onPressed: () {
+                _navigate(
+                  account == null || navigation == null
+                      ? owner.selectRoom(room)
+                      : navigation.openRoom((
+                          accountId: account.id,
+                          roomId: room.id,
+                        )),
+                );
+                widget.onRoomSelected?.call(owner, room.id);
+              },
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   // Keep most of the row available for its title. Crowded status

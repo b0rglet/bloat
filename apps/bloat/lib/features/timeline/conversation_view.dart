@@ -53,6 +53,7 @@ class ConversationView extends StatefulWidget {
     required this.controller,
     required this.state,
     required this.layout,
+    this.composerFocus,
     this.onCloseThread,
     this.onSearch,
     this.visible = true,
@@ -65,6 +66,7 @@ class ConversationView extends StatefulWidget {
   final ChatController controller;
   final TimelineState state;
   final TimelineLayout layout;
+  final Listenable? composerFocus;
   final Widget? mobileHeader;
   final Widget? Function(bool visible)? mobileOrigin;
   final VoidCallback? onCloseThread, onSearch;
@@ -1159,6 +1161,7 @@ class _ConversationViewState extends State<ConversationView> {
 
     final composer = MessageComposer(
       key: ValueKey('composer-${state.draftKey}'),
+      focusRequests: widget.composerFocus,
       draftKey: state.draftKey,
       active: widget.visible,
       threadRootId: state.threadRootId,

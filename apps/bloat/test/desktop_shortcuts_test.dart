@@ -40,10 +40,13 @@ Future<void> _show(WidgetTester tester, {int roomCount = 8}) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text('General'));
   await tester.pumpAndSettle();
-  await tester.enterText(
+  final field = tester.widget<BloatTextField>(
     find.byKey(const ValueKey('message-input')),
-    'Keep this draft',
   );
+  expect(field.focusNode!.hasFocus, isTrue);
+  tester.testTextInput.enterText('Keep this draft');
+  await tester.pump();
+  expect(field.controller!.text, 'Keep this draft');
 }
 
 void main() {
@@ -164,8 +167,51 @@ void main() {
         ),
         findsOneWidget,
       );
+      final composer = find.byKey(const ValueKey('message-input'));
+      BloatTextField field() => tester.widget<BloatTextField>(composer);
+      expect(field().focusNode!.hasFocus, isTrue);
+      expect(field().controller!.text, isEmpty);
+      await tester.sendKeyDownEvent(_primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(_primary);
+      await tester.pumpAndSettle();
+      await tester.enterText(input, 'General');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(field().focusNode!.hasFocus, isTrue);
+      expect(field().controller!.text, 'Keep this draft');
+      expect(
+        field().controller!.selection,
+        TextSelection.collapsed(offset: 'Keep this draft'.length),
+      );
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+      tester.testTextInput.enterText('Keep this draft going');
+      await tester.pump();
+      expect(field().controller!.text, 'Keep this draft going');
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
+    },
+    variant: _platforms,
+  );
+
+  testWidgets(
+    'dismissing the switcher preserves an active draft and selection',
+    (tester) async {
+      await _show(tester);
+      final input = find.byKey(const ValueKey('message-input'));
+      final composer = tester.widget<BloatTextField>(input);
+      const selection = TextSelection(baseOffset: 5, extentOffset: 9);
+      composer.controller!.selection = selection;
+      await tester.sendKeyDownEvent(_primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(_primary);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(RoomSwitcher), findsNothing);
+      expect(composer.focusNode!.hasFocus, isTrue);
+      expect(composer.controller!.text, 'Keep this draft');
+      expect(composer.controller!.selection, selection);
     },
     variant: _platforms,
   );

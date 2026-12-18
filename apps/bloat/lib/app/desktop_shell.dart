@@ -83,9 +83,16 @@ class DesktopShell extends StatefulWidget {
   State<DesktopShell> createState() => _DesktopShellState();
 }
 
+// Each room owns its own focus node and text input connection. A switch
+// sends one request to the newly mounted room, never to a thread composer.
+class _RoomComposerFocus extends ChangeNotifier {
+  void requestFocus() => notifyListeners();
+}
+
 class _DesktopShellState extends State<DesktopShell> {
   double _sidebarWidth = 280;
   final _timelineLayout = TimelineLayout();
+  final _roomComposer = _RoomComposerFocus();
 
   @override
   void initState() {
@@ -123,9 +130,24 @@ class _DesktopShellState extends State<DesktopShell> {
 
   @override
   void dispose() {
+    _roomComposer.dispose();
     _timelineLayout.removeListener(_saveLayout);
     _timelineLayout.dispose();
     super.dispose();
+  }
+
+  void _focusSelectedRoom(ChatController? owner, String roomId) {
+    // Selection publishes the new room before waiting for its timeline.
+    // Focus that frame, never a later network completion.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          widget.controller == owner &&
+          widget.controller.timeline.value.room?.id == roomId &&
+          ModalRoute.isCurrentOf(context) == true) {
+        _roomComposer.requestFocus();
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _switchRoom() async {
@@ -163,11 +185,11 @@ class _DesktopShellState extends State<DesktopShell> {
     }
     if (entry == null || !mounted) return;
     try {
-      if (navigation == null) {
-        await controller.selectRoom(entry.room);
-      } else {
-        await navigation.openRoom(entry.ref);
-      }
+      final opening = navigation == null
+          ? controller.selectRoom(entry.room)
+          : navigation.openRoom(entry.ref);
+      _focusSelectedRoom(entry.account.controller, entry.room.id);
+      await opening;
     } catch (error) {
       if (mounted) {
         showBloatNotice(
@@ -361,6 +383,7 @@ class _DesktopShellState extends State<DesktopShell> {
       key: const ValueKey('conversation-pane-layout'),
       controller: widget.controller,
       layout: _timelineLayout,
+      roomComposerFocus: _roomComposer,
       onSearch: _searchMessages,
     );
     // Account catalog changes must not recreate the active pane's staged files
@@ -578,6 +601,7 @@ class _DesktopShellState extends State<DesktopShell> {
                         onAccountAction: _accountAction,
                         onNewConversation: _newConversation,
                         onSwitchRoom: _switchRoom,
+                        onRoomSelected: _focusSelectedRoom,
                         onToggleTheme: widget.onToggleTheme,
                         onAppearanceSettings: widget.onAppearanceChanged == null
                             ? null

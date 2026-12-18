@@ -18,6 +18,7 @@ class ConversationPanes extends StatefulWidget {
     super.key,
     required this.controller,
     required this.layout,
+    this.roomComposerFocus,
     this.onSearch,
     this.showRoomHeader = true,
     this.mobileHeader,
@@ -25,6 +26,7 @@ class ConversationPanes extends StatefulWidget {
   });
   final ChatController controller;
   final TimelineLayout layout;
+  final Listenable? roomComposerFocus;
   final VoidCallback? onSearch;
   final Widget? mobileHeader;
   final bool showRoomHeader, expandInspector;
@@ -114,6 +116,7 @@ class _ConversationPanesState extends State<ConversationPanes> {
                                 controller: widget.controller,
                                 state: state,
                                 layout: widget.layout,
+                                composerFocus: widget.roomComposerFocus,
                                 visible: !open || !compact,
                                 showHeader: widget.showRoomHeader,
                                 onSearch: widget.onSearch,
