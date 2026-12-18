@@ -7,6 +7,7 @@ import '../../app/symbols.dart';
 import '../../core/call_backend.dart';
 import '../../core/call_coordinator.dart';
 import '../../core/member_directory.dart';
+import '../../platform/mobile_platform.dart';
 import '../timeline/member_avatars.dart';
 
 /// Joins or leaves a room's call from the conversation toolbar.
@@ -327,6 +328,8 @@ class _JoinedCall extends StatelessWidget {
     // Starting a new publication waits for the connection. Stopping capture
     // stays available while the native driver handles republished tracks.
     final settled = snapshot.connection == CallConnection.connected;
+    // iOS can receive video but cannot publish a camera or screen yet.
+    final offerVideo = heading == null && !mobilePlatform;
     return Row(
       children: [
         Expanded(
@@ -369,7 +372,7 @@ class _JoinedCall extends StatelessWidget {
                       ),
                     )),
         ),
-        if (heading == null || snapshot.screen != CallScreenShare.off)
+        if (offerVideo || snapshot.screen != CallScreenShare.off)
           BloatIconButton(
             key: const ValueKey('conversation-call-screen'),
             tooltip: switch (snapshot.screen) {
@@ -396,7 +399,7 @@ class _JoinedCall extends StatelessWidget {
                   : null,
             ),
           ),
-        if (heading == null || camera)
+        if (offerVideo || camera)
           BloatIconButton(
             key: const ValueKey('conversation-call-camera'),
             tooltip: camera ? 'Turn off camera' : 'Turn on camera',

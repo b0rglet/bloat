@@ -76,6 +76,31 @@ void main() {
     expect(findGlassTooltip('Join call'), findsOneWidget);
   });
 
+  testWidgets('iOS offers only supported local call controls', (tester) async {
+    await show(tester);
+    await calls.join('!a:test');
+    final call = backend.calls.single;
+    call.controller.add(connected());
+    await settle(tester);
+    expect(
+      find.byKey(const ValueKey('conversation-call-screen')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('conversation-call-camera')),
+      findsNothing,
+    );
+    final mute = find.byKey(const ValueKey('conversation-call-microphone'));
+    final leave = find.byKey(const ValueKey('conversation-call-leave'));
+    for (final button in [mute, leave]) {
+      expect(tester.getSize(button).shortestSide, greaterThanOrEqualTo(44));
+      await tester.tap(button);
+      await settle(tester);
+    }
+    expect(call.microphone, [false]);
+    expect(call.leaves, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   genericTestWidgets('others in the call are shown with a way to join', (
     tester,
   ) async {

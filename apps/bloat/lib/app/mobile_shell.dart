@@ -4,6 +4,7 @@ import '../core/account_backend.dart';
 import '../core/mobile_push.dart';
 import '../core/maintenance_backend.dart';
 import '../core/account_navigation.dart';
+import '../core/call_coordinator.dart';
 import '../core/chat_controller.dart';
 import '../core/thread_backend.dart';
 import '../core/models.dart';
@@ -110,6 +111,59 @@ class _MobileShellState extends State<MobileShell> {
     } on ChatFailure catch (error) {
       if (mounted) showBloatNotice(context, error.message);
     }
+  }
+
+  /// The joined room's own call controls disappear when the person goes
+  /// back to Chats, opens a thread, or switches accounts.
+  Widget _backgroundCall(AccountView account, bool showingChat) {
+    final owner = account.controller;
+    final calls = owner?.calls;
+    if (owner == null || calls == null || !calls.canJoin) {
+      return const SizedBox.shrink();
+    }
+    return ValueListenableBuilder<ActiveCall?>(
+      key: ObjectKey(owner),
+      valueListenable: calls.active,
+      builder: (context, call, _) {
+        if (call == null) return const SizedBox.shrink();
+        return ListenableBuilder(
+          listenable: Listenable.merge([
+            owner.threadSidebarOpen,
+            owner.inspectorBusy,
+          ]),
+          builder: (context, _) {
+            if (showingChat &&
+                owner == widget.controller &&
+                owner.selection.value?.id == call.roomId &&
+                owner.invitation.value == null &&
+                !owner.threadSidebarOpen.value) {
+              return const SizedBox.shrink();
+            }
+            final room = owner.rooms.value
+                .where((room) => room.id == call.roomId)
+                .firstOrNull;
+            final name = room?.name ?? call.roomId;
+            return BackgroundCallBar(
+              calls: calls,
+              call: call,
+              label: widget.navigation.multiple
+                  ? '$name · ${account.userId}'
+                  : name,
+              onReturn: room == null || owner.inspectorBusy.value
+                  ? null
+                  : () => _open(() {
+                      final opening = widget.navigation.openRoom((
+                        accountId: account.id,
+                        roomId: room.id,
+                      ));
+                      owner.revealCallRoom(room);
+                      return opening;
+                    }),
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _signOut(BuildContext source) async {
@@ -318,11 +372,13 @@ class _MobileShellState extends State<MobileShell> {
       // Let the edge gesture start at the glass edge in landscape. The
       // controls on both pages still sit inside the system's safe area.
       final leftInset = phoneDrawer ? layout.primary.left : 0.0;
-      Widget rooms([VoidCallback? openDrawer]) => _rooms(
-        showSelection: split,
-        railMenu: spaceColumn || phoneDrawer ? _railSpaceMenu : null,
-        paneHeight: layout.primary.height,
-        openDrawer: openDrawer,
+      Widget rooms([VoidCallback? openDrawer]) => LayoutBuilder(
+        builder: (context, constraints) => _rooms(
+          showSelection: split,
+          railMenu: spaceColumn || phoneDrawer ? _railSpaceMenu : null,
+          paneHeight: constraints.maxHeight,
+          openDrawer: openDrawer,
+        ),
       );
       final master = _account
           ? Padding(
@@ -382,6 +438,24 @@ class _MobileShellState extends State<MobileShell> {
         pane.right,
         pane.bottom + layout.chatBottomInset,
       );
+      Widget withCalls(Widget child) => Column(
+        children: [
+          Padding(
+            padding: EdgeInsets.only(left: leftInset),
+            child: ListenableBuilder(
+              listenable: widget.navigation,
+              builder: (context, _) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final account in widget.navigation.accounts)
+                    _backgroundCall(account, showChat),
+                ],
+              ),
+            ),
+          ),
+          Expanded(child: child),
+        ],
+      );
       return Stack(
         children: [
           if (sideBySide)
@@ -400,43 +474,45 @@ class _MobileShellState extends State<MobileShell> {
                 chatBounds.right,
                 chatBounds.bottom,
               ),
-              child: NavigatorPopHandler<Object?>(
-                enabled: showChat,
-                onPopWithResult: (_) =>
-                    _phoneNavigation.currentState?.maybePop(),
-                child: Navigator(
-                  key: _phoneNavigation,
-                  pages: [
-                    CupertinoPage<void>(
-                      key: const ValueKey('mobile-master'),
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          bottom: layout.chatBottomInset,
-                        ),
-                        child: master,
-                      ),
-                    ),
-                    if (showChat)
+              child: withCalls(
+                NavigatorPopHandler<Object?>(
+                  enabled: showChat,
+                  onPopWithResult: (_) =>
+                      _phoneNavigation.currentState?.maybePop(),
+                  child: Navigator(
+                    key: _phoneNavigation,
+                    pages: [
                       CupertinoPage<void>(
-                        key: ObjectKey(_conversation),
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: widget.controller.inspectorBusy,
-                          child: Padding(
-                            padding: EdgeInsets.only(left: leftInset),
-                            child: conversation(),
+                        key: const ValueKey('mobile-master'),
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: layout.chatBottomInset,
                           ),
-                          builder: (_, busy, child) =>
-                              PopScope(canPop: !busy, child: child!),
+                          child: master,
                         ),
                       ),
-                  ],
-                  onDidRemovePage: (page) {
-                    if (page.key == ObjectKey(_conversation) &&
-                        _opened &&
-                        mounted) {
-                      back();
-                    }
-                  },
+                      if (showChat)
+                        CupertinoPage<void>(
+                          key: ObjectKey(_conversation),
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: widget.controller.inspectorBusy,
+                            child: Padding(
+                              padding: EdgeInsets.only(left: leftInset),
+                              child: conversation(),
+                            ),
+                            builder: (_, busy, child) =>
+                                PopScope(canPop: !busy, child: child!),
+                          ),
+                        ),
+                    ],
+                    onDidRemovePage: (page) {
+                      if (page.key == ObjectKey(_conversation) &&
+                          _opened &&
+                          mounted) {
+                        back();
+                      }
+                    },
+                  ),
                 ),
               ),
             )
@@ -454,16 +530,18 @@ class _MobileShellState extends State<MobileShell> {
             Positioned.fromRect(
               key: const ValueKey('mobile-detail'),
               rect: chatBounds,
-              child: Listener(
-                onPointerDown: (_) {
-                  if (!_opened || _account) {
-                    setState(() {
-                      _opened = true;
-                      _account = false;
-                    });
-                  }
-                },
-                child: conversation(),
+              child: withCalls(
+                Listener(
+                  onPointerDown: (_) {
+                    if (!_opened || _account) {
+                      setState(() {
+                        _opened = true;
+                        _account = false;
+                      });
+                    }
+                  },
+                  child: conversation(),
+                ),
               ),
             ),
           ],
@@ -720,59 +798,64 @@ class _MobileShellState extends State<MobileShell> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
-        child: ListenableBuilder(
-          listenable: widget.navigation,
-          builder: (context, _) {
-            final nav = widget.navigation;
-            final selected = nav.selectedSpace;
-            final owner = nav.account(
-              selected?.accountId ?? nav.activeAccountId,
-            );
-            final controller = owner?.controller;
-            final space = selected == null
-                ? null
-                : controller?.rooms.value
-                      .where((r) => r.id == selected.spaceId)
-                      .firstOrNull;
-            return Row(
-              children: [
-                Expanded(
-                  child: MobileSpacesTitle(
-                    navigation: nav,
-                    title: space?.name ?? 'Chats',
-                    paneHeight: paneHeight,
-                    railMenu: railMenu,
-                    openDrawer: openDrawer,
-                  ),
-                ),
-                MobileToolbarButton(
-                  key: const ValueKey('conversation-sort'),
-                  onPressed: () => _sortConversations(context),
-                  icon: CupertinoIcons.arrow_up_arrow_down,
-                  label: 'Sort conversations',
-                ),
-                if (owner != null &&
-                    controller != null &&
-                    (controller.canManageRooms ||
-                        controller.backend is RoomDirectoryBackend)) ...[
-                  const SizedBox(width: 4),
-                  Builder(
-                    builder: (source) => MobileToolbarButton(
-                      onPressed: () => _newConversation(source, owner),
-                      icon: CupertinoIcons.square_pencil,
-                      label: 'New conversation',
+      // A call and landscape keyboard can leave only enough room for the
+      // focused filter and one result. Keep the filter mounted throughout.
+      if (paneHeight >= 3 * MobileToolbarButton.extent + 36) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+          child: ListenableBuilder(
+            listenable: widget.navigation,
+            builder: (context, _) {
+              final nav = widget.navigation;
+              final selected = nav.selectedSpace;
+              final owner = nav.account(
+                selected?.accountId ?? nav.activeAccountId,
+              );
+              final controller = owner?.controller;
+              final space = selected == null
+                  ? null
+                  : controller?.rooms.value
+                        .where((r) => r.id == selected.spaceId)
+                        .firstOrNull;
+              return Row(
+                children: [
+                  Expanded(
+                    child: MobileSpacesTitle(
+                      navigation: nav,
+                      title: space?.name ?? 'Chats',
+                      paneHeight: paneHeight,
+                      railMenu: railMenu,
+                      openDrawer: openDrawer,
                     ),
                   ),
+                  MobileToolbarButton(
+                    key: const ValueKey('conversation-sort'),
+                    onPressed: () => _sortConversations(context),
+                    icon: CupertinoIcons.arrow_up_arrow_down,
+                    label: 'Sort conversations',
+                  ),
+                  if (owner != null &&
+                      controller != null &&
+                      (controller.canManageRooms ||
+                          controller.backend is RoomDirectoryBackend)) ...[
+                    const SizedBox(width: 4),
+                    Builder(
+                      builder: (source) => MobileToolbarButton(
+                        onPressed: () => _newConversation(source, owner),
+                        icon: CupertinoIcons.square_pencil,
+                        label: 'New conversation',
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            );
-          },
+              );
+            },
+          ),
         ),
-      ),
-      _verificationRequests(),
+        _verificationRequests(),
+      ],
       Padding(
+        key: const ValueKey('mobile-room-filter'),
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: CupertinoSearchTextField(
           controller: _filter,

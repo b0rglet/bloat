@@ -297,17 +297,17 @@ Each milestone is pushed to a temporary branch once its checks pass.
   again every 250 ms, so new viewers see it. Stopping from macOS's menu bar,
   or closing every shared window, ends it with a notice. macOS offers Bloat
   as a place to share to only while a pick or capture is under way.
-- **iOS:** the same call session runs on iOS: voice through WebRTC's iOS
-  device module after the microphone check, and other people's camera and
-  screen in a Flutter texture (the plugin's iOS target shares the macOS
-  frame code). The phone header has a call button in encrypted rooms, and
-  the call bar and stage sit under it; the header stays while this device
-  is in the room's call. Turning the camera on fails with "Camera video is
-  not available on iOS yet" and sharing the screen with "Screen sharing is
-  not available on iOS yet" (it needs a ReplayKit extension), both before
-  anything is asked. The native call tests pass in an iOS simulator with
-  synthetic media; the iOS microphone path has not run, since the
-  simulator's input is this Mac's microphone, behind a macOS prompt.
+- **iOS** uses WebRTC's iOS audio device after the microphone check. Remote
+  cameras and shared screens appear in a Flutter texture that uses the same
+  frame code as macOS. Local camera and screen publishing are unavailable,
+  so the phone omits those controls. The call button sits in the encrypted
+  room's header. The header stays visible during a call, with one set of
+  controls and a video stage below it. Chats, Threads, other rooms and other
+  accounts keep a strip with mute, leave and a shortcut back to the call.
+  Widget tests cover navigation and compact layouts with a simulated call.
+  The native call tests pass in an iOS simulator with synthetic media. The
+  iOS microphone path remains untested because the simulator uses this Mac's
+  microphone, which requires a macOS prompt.
 - **Tests:** `dart tool/run_native_call_tests.dart` proves two Bloat devices
   share membership and keys; that a tone reaches the other device only once
   the MatrixRTC key is applied; that two `CallSession`s see each other

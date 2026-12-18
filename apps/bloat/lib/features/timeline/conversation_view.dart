@@ -1333,7 +1333,7 @@ class _ConversationViewState extends State<ConversationView> {
                 : CupertinoColors.transparent,
             child: Column(
               children: [
-                ..._callWidgets(),
+                if (widget.mobileHeader == null) ..._callWidgets(),
                 ValueListenableBuilder<ConnectionStatus>(
                   valueListenable: widget.controller.connection,
                   builder: (context, status, _) =>

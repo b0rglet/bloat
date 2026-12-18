@@ -191,7 +191,8 @@ class MobileSideNavigation extends StatelessWidget {
   );
 }
 
-/// Center the title on the timeline even if only one end has actions.
+/// Center the title over the timeline when possible. On compact screens give
+/// it the unused space beside Back before truncating the room name.
 class MobileConversationHeader extends StatelessWidget {
   const MobileConversationHeader({
     super.key,
@@ -205,29 +206,40 @@ class MobileConversationHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sideWidth =
-        MobileToolbarButton.extent *
-        math.max(back == null ? 0 : 1, actions.length);
+    const extent = MobileToolbarButton.extent;
+    final leading = back == null ? 0.0 : extent;
+    final trailing = extent * actions.length;
+    final wider = math.max(leading, trailing);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Row(
-        children: [
-          SizedBox(
-            width: sideWidth,
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: back,
-            ),
-          ),
-          Expanded(child: Center(child: title)),
-          SizedBox(
-            width: sideWidth,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: actions,
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Keep three button widths for the title, its padding and info
+          // icon before reserving empty space to balance the two ends.
+          final balance = math.min(
+            wider,
+            constraints.maxWidth - wider - 3 * extent,
+          );
+          return Row(
+            children: [
+              SizedBox(
+                width: math.max(leading, balance),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: back,
+                ),
+              ),
+              Expanded(child: Center(child: title)),
+              SizedBox(
+                width: math.max(trailing, balance),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: actions,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
