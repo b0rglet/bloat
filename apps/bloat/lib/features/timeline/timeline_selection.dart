@@ -63,6 +63,25 @@ class TimelineSelection extends StatefulWidget {
   final TimelineSelectionRetention? retention;
   final Object? revision;
 
+  /// Capture the same fragments and separators as keyboard copy before the
+  /// context menu takes focus and Flutter clears the active selection.
+  static String? selectedTextAt(BuildContext context, Offset position) {
+    final delegate = context
+        .getInheritedWidgetOfExactType<_OrderScope>()
+        ?.delegate;
+    if (delegate == null ||
+        delegate.value.status != SelectionStatus.uncollapsed) {
+      return null;
+    }
+    final transform = delegate.getTransformTo(null);
+    for (final rect in delegate.value.selectionRects) {
+      if (MatrixUtils.transformRect(transform, rect).contains(position)) {
+        return delegate.getSelectedContent()?.plainText;
+      }
+    }
+    return null;
+  }
+
   @override
   State<TimelineSelection> createState() => _TimelineSelectionState();
 }

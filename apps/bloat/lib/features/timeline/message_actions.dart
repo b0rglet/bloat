@@ -22,6 +22,7 @@ import 'message_action_icons.dart';
 import 'reaction_picker.dart';
 import 'spoiler_text.dart';
 import 'timeline_layout.dart';
+import 'timeline_selection.dart';
 import '../../platform/mobile_platform.dart';
 
 /// Context actions stay outside the IRC columns. The button occupies the
@@ -58,6 +59,7 @@ class MessageActions extends StatefulWidget {
 class _MessageActionsState extends State<MessageActions> {
   bool _hover = false, _focus = false, _open = false, _selecting = false;
   MessageHoverAction? _running;
+  String? _secondarySelection;
   final _buttonKey = GlobalKey();
   final _actionFocus = FocusNode(debugLabel: 'Message actions');
 
@@ -124,7 +126,11 @@ class _MessageActionsState extends State<MessageActions> {
   Future<void> _quick(MessageHoverAction action, Offset anchor) =>
       _act(point: anchor, quick: action);
 
-  Future<void> _act({Offset? point, MessageHoverAction? quick}) async {
+  Future<void> _act({
+    Offset? point,
+    MessageHoverAction? quick,
+    String? selection,
+  }) async {
     if (_open || quick != null && !_offers(quick)) return;
     _open = true;
     if (quick != null) setState(() => _running = quick);
@@ -158,6 +164,14 @@ class _MessageActionsState extends State<MessageActions> {
       entries.addAll(group);
     }
 
+    if (selection != null && selection.isNotEmpty) {
+      addGroup([
+        const BloatMenuItem(
+          value: 'copy-selection',
+          child: Text('Copy selection'),
+        ),
+      ]);
+    }
     addGroup([
       if (_offers(MessageHoverAction.reply))
         const BloatMenuItem(value: 'reply', child: Text('Reply')),
@@ -344,6 +358,8 @@ class _MessageActionsState extends State<MessageActions> {
         );
       } else if (action == 'select') {
         setState(() => _selecting = true);
+      } else if (action == 'copy-selection' && selection != null) {
+        await Clipboard.setData(ClipboardData(text: selection));
       } else if (action == 'copy') {
         await Clipboard.setData(
           ClipboardData(
@@ -517,7 +533,25 @@ class _MessageActionsState extends State<MessageActions> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onSecondaryTapUp: (details) => unawaited(_menu(details.globalPosition)),
+        onSecondaryTapDown: (details) {
+          if (!mobilePlatform) {
+            _secondarySelection = TimelineSelection.selectedTextAt(
+              context,
+              details.globalPosition,
+            );
+          }
+        },
+        onSecondaryTapCancel: () => _secondarySelection = null,
+        onSecondaryTapUp: (details) {
+          final selection = _secondarySelection;
+          _secondarySelection = null;
+          // A held secondary press can show Flutter's selection toolbar
+          // before the message wins the gesture. Keep the menu unobstructed.
+          context
+              .findAncestorStateOfType<SelectableRegionState>()
+              ?.hideToolbar();
+          unawaited(_act(point: details.globalPosition, selection: selection));
+        },
         onLongPressStart: mobilePlatform && !_selecting
             ? (details) {
                 unawaited(HapticFeedback.selectionClick());

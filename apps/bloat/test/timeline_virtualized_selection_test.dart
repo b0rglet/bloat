@@ -143,6 +143,97 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
+  testWidgets(
+    'right-click offers the selected fragment only over selected text',
+    (tester) async {
+      await conversation(tester);
+      final body = visibleBody(tester);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: body, matching: find.byType(RichText)),
+      );
+      Offset caret(int offset) => paragraph.localToGlobal(
+        paragraph.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) +
+            const Offset(1, 8),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: caret(0));
+      addTearDown(mouse.removePointer);
+      Future<void> select() async {
+        await mouse.down(caret(1));
+        await mouse.moveTo(caret(4));
+        await mouse.up();
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> open(int offset, {bool hold = false}) async {
+        final secondary = await tester.startGesture(
+          caret(offset),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        if (hold) await tester.pump(const Duration(milliseconds: 200));
+        await secondary.up();
+        await secondary.removePointer();
+        await tester.pumpAndSettle();
+        expect(find.text('Copy text'), findsOneWidget);
+        expect(
+          find.byType(CupertinoAdaptiveTextSelectionToolbar),
+          findsNothing,
+        );
+      }
+
+      for (final hold in [false, true]) {
+        await select();
+        await open(3, hold: hold);
+        expect(find.text('Copy selection').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Copy selection'));
+        await tester.pumpAndSettle();
+        expect(copied, 'niq');
+        expect(find.text('Copy selection'), findsNothing);
+        copied = null;
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await select();
+      await open(11);
+      expect(find.text('Copy selection'), findsNothing);
+      await tester.tap(find.text('Copy text'));
+      await tester.pumpAndSettle();
+      expect(copied, startsWith('Unique marker row'));
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
+
+  macTest('right-click and keyboard copy agree across virtualized IRC rows', (
+    tester,
+  ) async {
+    await conversation(tester);
+    final body = visibleBody(tester);
+    await tester.tap(body, kind: PointerDeviceKind.mouse);
+    await command(tester, LogicalKeyboardKey.keyA);
+    await command(tester, LogicalKeyboardKey.keyC);
+    final keyboardCopy = copied;
+    expect(keyboardCopy, contains('row 000'));
+    expect(keyboardCopy, contains('row 099'));
+    copied = null;
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: body, matching: find.byType(RichText)),
+    );
+    await tester.tapAt(
+      paragraph.localToGlobal(const Offset(8, 8)),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Copy selection').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(copied, keyboardCopy);
+  });
+
   macTest(
     'actual drag autoscroll retains every selected row and releases it on clear',
     (tester) async {

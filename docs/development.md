@@ -1043,6 +1043,9 @@ and drafts exist only in memory.
   it. The Left and Right arrows move a focused divider eight pixels at a time.
   Double-click or press Home while focused to restore its default width.
   Widths persist across room switches and adapt to narrow windows.
+- Right-click highlighted text and choose **Copy selection** to copy the
+  same text as ⌘/Ctrl C, including IRC column and row separators. **Copy text**
+  copies the message body and keeps hidden spoilers concealed.
 - Message anchors hold the reader's position through pagination, new messages,
   edits, late decryption, redaction, column/window reflow, and room switching.
   Corrections run during viewport layout; macOS gesture and ballistic physics
