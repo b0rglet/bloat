@@ -1388,6 +1388,7 @@ class ChatController {
       selectSpace(room.id);
       return;
     }
+    _threadSelectedDirectly = false;
     if (userInitiated) _navigationIntent++;
     if (_disposed ||
         timeline.value.room?.id == room.id &&
@@ -1503,6 +1504,16 @@ class ChatController {
   // A narrow inspector occupies the main pane's space. Revealing the original
   // hides that inspector while retaining the SDK thread, draft and anchor.
   bool inspectorCoversMain = false;
+
+  // Selecting a room can restore its thread much later. Only a direct
+  // thread selection or a thread covering the room should take input then.
+  bool _threadSelectedDirectly = false;
+  bool get focusThreadOnOpen {
+    final owner = _parent;
+    return owner == null ||
+        owner.inspectorCoversMain ||
+        owner._threadSelectedDirectly;
+  }
 
   /// Return to the call without discarding a covered thread or its draft.
   void revealCallRoom(ChatRoom room) {
@@ -1902,6 +1913,7 @@ class ChatController {
       }
     }
     if (_disposed) return;
+    _threadSelectedDirectly = true;
     await _showSideThread(room, rootEventId, eventId);
   }
 

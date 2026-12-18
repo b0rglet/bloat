@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/features/timeline/conversation_view.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -39,6 +41,65 @@ Future<void> settleController(
 }
 
 void main() {
+  testWidgets(
+    'restoring a side thread keeps typing in the selected room',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = PaneBackend();
+      final main = ChatController(backend)..start();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        await settleController(tester, main.dispose());
+      });
+      await main.selectRoom(firstRoom);
+      await main.openThread(firstRoom, r'$root');
+      main.saveDraft(firstRoom.id, 'Room draft');
+      final key = conversationKey(firstRoom.id, r'$root');
+      main.saveDraft(key, 'Thread draft');
+      await settleController(tester, main.selectRoom(secondRoom));
+      backend.publish(main, 'Second room');
+      backend.createGate = Completer<ChatBackend>();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: DesktopShell(
+            controller: main,
+            onLogout: () async {},
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('First'));
+      await tester.pump();
+      backend.publish(main, 'First room');
+      await tester.pump();
+      final input = find.byKey(const ValueKey('message-input'));
+      final room = tester.widget<BloatTextField>(input);
+      expect(room.focusNode!.hasFocus, isTrue);
+      tester.testTextInput.enterText('Editing the room');
+      await tester.pump();
+      final view = PaneBackend();
+      backend.createGate!.complete(view);
+      await tester.pump();
+      view.publish(main.threadPanel.value!, 'Thread reply');
+      await tester.pumpAndSettle();
+      expect(find.text('Thread draft'), findsOneWidget);
+      expect(room.focusNode!.hasFocus, isTrue);
+      tester.testTextInput.enterText('Still editing the room');
+      await tester.pump();
+      expect(main.draftFor(firstRoom.id), 'Still editing the room');
+      expect(main.draftFor(key), 'Thread draft');
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
+
   testWidgets(
     'thread panel retains the live room, composers, resizing and narrow-window state',
     (tester) async {

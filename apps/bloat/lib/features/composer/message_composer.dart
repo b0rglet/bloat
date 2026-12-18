@@ -707,7 +707,10 @@ class _MessageComposerState extends State<MessageComposer> {
     }
     widget.controller.compositions.addListener(_composerChanged);
     widget.controller.pendingSubmissions.addListener(_composerChanged);
-    _syncFocus(request: widget.threadRootId != null);
+    _syncFocus(
+      request:
+          widget.threadRootId != null && widget.controller.focusThreadOnOpen,
+    );
   }
 
   void _attachmentFocusChanged() {
