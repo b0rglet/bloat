@@ -136,6 +136,8 @@ void main() {
     expect(backend.images, ['first']);
     final avatar = find.byKey(const ValueKey('room-avatar-!pictured:test'));
     expect(avatar, findsOneWidget);
+    final titleX = tester.getTopLeft(find.text(mentionedRoom.name)).dx;
+    expect(tester.getTopLeft(find.text(pictured.name)).dx, titleX);
     expect(
       find.byKey(const ValueKey('room-avatar-${'!shared:test'}')),
       findsNothing,
@@ -161,6 +163,7 @@ void main() {
       findsOneWidget,
     );
     final image = find.descendant(of: avatar, matching: find.byType(Image));
+    expect(tester.getTopLeft(find.text(pictured.name)).dx, titleX);
     final provider = tester.widget<Image>(image).image;
     await tester.runAsync(() => precacheImage(provider, tester.element(image)));
     await tester.pump();

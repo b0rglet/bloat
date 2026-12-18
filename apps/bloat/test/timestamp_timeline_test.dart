@@ -148,6 +148,55 @@ class _TimelineFixture {
 }
 
 void main() {
+  testWidgets('timestamps remain readable on plain and highlighted rows', (
+    tester,
+  ) async {
+    for (final palette in BloatPalette.values) {
+      final preferences = AppearancePreferences(palette: palette);
+      final theme = BloatThemeData(
+        glass: bloatGlassTheme(preferences),
+        preferences: preferences,
+      );
+      await tester.pumpWidget(
+        BloatApplication(
+          theme: theme,
+          home: CupertinoPageScaffold(
+            child: Column(
+              children: [
+                for (var index = 0; index <= 1; index++)
+                  MessageRow(
+                    message: _message(index),
+                    usernameColumnWidth: 120,
+                    onDismissSearchResult: index == 1 ? () {} : null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (var index = 0; index <= 1; index++) {
+        final background = index == 0
+            ? theme.colors.background
+            : theme.colors.selection;
+        final timestamp = tester.widget<Text>(
+          find.descendant(
+            of: find.byKey(ValueKey('timestamp-column-timestamp-row-$index')),
+            matching: find.byType(Text),
+          ),
+        );
+        final ink = Color.alphaBlend(timestamp.style!.color!, background);
+        final a = ink.computeLuminance() + .05;
+        final b = background.computeLuminance() + .05;
+        expect(
+          a > b ? a / b : b / a,
+          greaterThanOrEqualTo(4.5),
+          reason: '${palette.label} row $index',
+        );
+      }
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   void macTest(String name, WidgetTesterCallback body) => testWidgets(
     name,
     body,

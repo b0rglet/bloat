@@ -543,7 +543,8 @@ class _RoomSidebarState extends State<RoomSidebar> {
       final style = DefaultTextStyle.of(context).style.copyWith(
         fontSize: 10,
         fontWeight: FontWeight.w500,
-        color: highlight ? colors.accentText : colors.secondaryText,
+        fontFeatures: const [FontFeature.tabularFigures()],
+        color: highlight ? colors.accentText : colors.text,
       );
       final painter = TextPainter(
         text: TextSpan(text: label, style: style),
@@ -603,13 +604,14 @@ class _RoomSidebarState extends State<RoomSidebar> {
       if (room.unreadCount > 0)
         badge(
           room.unreadCount > 999 ? '999+' : '${room.unreadCount}',
-          '${room.unreadCount} unread messages',
+          '${room.unreadCount} unread ${room.unreadCount == 1 ? 'message' : 'messages'}',
           false,
         ),
       if (room.mentionCount > 0)
         badge(
           room.mentionCount > 99 ? '@99+' : '@${room.mentionCount}',
-          '${room.mentionCount} unread ${room.mentionCount == 1 ? 'highlight' : 'highlights'} · Show mentions and highlights',
+          '${room.mentionCount} unread ${room.mentionCount == 1 ? 'highlight' : 'highlights'}'
+          '${openHighlights == null ? '' : ' · Show mentions and highlights'}',
           true,
         ),
     ];
@@ -748,7 +750,10 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   return Row(
                     children: [
                       if (room.avatar == null)
-                        symbol
+                        SizedBox.square(
+                          dimension: 20,
+                          child: Center(child: symbol),
+                        )
                       else
                         SizedBox.square(
                           key: ValueKey('room-avatar-${room.id}'),
@@ -794,9 +799,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                                 fontSize: 13,
                                 fontWeight:
                                     selected ||
-                                        room.unreadCount > 0 ||
-                                        room.unreadThreads.isNotEmpty ||
-                                        room.markedUnread
+                                        RoomListFilter.unread.includes(room)
                                     ? FontWeight.w600
                                     : FontWeight.w400,
                               ),
@@ -845,9 +848,12 @@ class _RoomSidebarState extends State<RoomSidebar> {
                               BloatContextMenuRegion.anchor(buttonContext),
                               account,
                             ),
-                            child: const Icon(
+                            child: Icon(
                               CupertinoIcons.ellipsis,
                               size: 16,
+                              color: selected
+                                  ? colors.text
+                                  : colors.secondaryText,
                             ),
                           ),
                         ),

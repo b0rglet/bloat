@@ -10,6 +10,19 @@ import 'concurrent_threads_test.dart' show PaneBackend;
 import 'thread_panes_test.dart' show settleController;
 
 void main() {
+  test('filters include mentions beyond the bounded thread preview', () {
+    const room = ChatRoom(
+      id: '!r:test',
+      name: 'Planning',
+      unreadThreads: [
+        (root: r'$visible', unread: 1, notifications: 0, mentions: 0),
+      ],
+      unreadThreadTotals: (threads: 2, notifications: 1, mentions: 1),
+    );
+    expect(RoomListFilter.unread.includes(room), isTrue);
+    expect(RoomListFilter.mentions.includes(room), isTrue);
+  });
+
   test(
     'main-room read projection preserves unread threads and their mentions',
     () {

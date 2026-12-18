@@ -273,9 +273,7 @@ class MessageRow extends StatelessWidget {
               : 1,
           softWrap: timestampLayout.aboveMessage,
           style: timestampLayout.style.copyWith(
-            color: timestampLayout.senderAboveBody
-                ? colors.secondaryText
-                : colors.secondaryText.withValues(alpha: .65),
+            color: searchResult ? colors.text : colors.secondaryText,
           ),
         ),
       ),

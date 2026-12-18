@@ -15,10 +15,8 @@ enum RoomListFilter {
       room.unreadCount > 0 ||
           room.mentionCount > 0 ||
           room.markedUnread ||
-          room.unreadThreads.isNotEmpty,
-    mentions =>
-      room.mentionCount > 0 ||
-          room.unreadThreads.any((thread) => thread.mentions > 0),
+          room.unreadThreadCount > 0,
+    mentions => room.mentionCount > 0 || room.threadMentionCount > 0,
     favourites => room.favourite,
   };
 
