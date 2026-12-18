@@ -266,34 +266,44 @@ class MobilePushAccount extends ChangeNotifier {
   Timer? _readTimer;
   bool _withdrawing = false, _readChangedDuringClear = false;
 
-  /// Events already looked up per room, with the read point they were
-  /// checked against. Each is looked up again only once the room's latest
-  /// event changes, so an unsynced event does not page through history on
-  /// every room update.
-  final _checked = <String, ({String through, Set<String> events})>{};
+  /// Cache completed lookups while the read point is unchanged. Defer failed
+  /// batches until refresh (including resume) so room updates do not keep
+  /// paging history while offline.
+  final _checked =
+      <String, ({String through, Set<String> events, Set<String> deferred})>{};
 
   Future<Iterable<String>> _readMain(
     String room,
     String through,
     List<String> events,
   ) async {
-    var checked = _checked[room];
-    if (checked?.through != through) {
-      _checked[room] = checked = (through: through, events: {});
-    }
+    final prior = _checked[room];
+    final checked = prior != null && prior.through == through
+        ? prior
+        : (_checked[room] = (through: through, events: {}, deferred: {}));
     // The core takes at most 100 events per call; the rest wait for the next
     // pass instead of being skipped.
     final unchecked = events
-        .where((event) => !checked!.events.contains(event))
+        .where(
+          (event) =>
+              !checked.events.contains(event) &&
+              !checked.deferred.contains(event),
+        )
         .take(100)
         .toList();
     if (unchecked.isEmpty) return const [];
-    checked!.events.addAll(unchecked);
+    // Resume can arrive while this lookup is pending. Mark the batch now
+    // so its failure won't suppress a refresh that has already been queued.
+    checked.deferred.addAll(unchecked);
     try {
-      return await backend.mainEventsReadThrough(room, through, unchecked);
+      final read = await backend.mainEventsReadThrough(room, through, unchecked);
+      checked.deferred.removeAll(unchecked);
+      checked.events.addAll(unchecked);
+      // Read events should disappear from the next delivered list. If the
+      // native removal failed, let that list trigger another attempt.
+      checked.events.removeAll(read);
+      return read;
     } catch (_) {
-      // The room may have been left or the session closed. Its alerts stay
-      // until another read; the lookup is not repeated for this read point.
       return const [];
     }
   }
@@ -386,6 +396,9 @@ class MobilePushAccount extends ChangeNotifier {
         final saved = await registry.readPushBinding(id);
         if (_closed || _loggingOut) return;
         final configured = service.configured;
+        for (final checked in _checked.values) {
+          checked.deferred.clear();
+        }
         _readsChanged();
         final state = enabled && configured
             ? await service.registration(request, interactive: interactive)

@@ -54,6 +54,7 @@ class _Backend implements MobilePushBackend {
   /// point outside threads, by room.
   final mainRead = <String, Set<String>>{};
   final lookups = <(String, String, String)>[];
+  bool failLookup = false;
   @override
   Future<List<String>> mainEventsReadThrough(
     String room,
@@ -61,6 +62,7 @@ class _Backend implements MobilePushBackend {
     List<String> events,
   ) async {
     lookups.add((room, readThrough, events.join(' ')));
+    if (failLookup) throw StateError('offline');
     return events
         .where((event) => mainRead[room]?.contains(event) ?? false)
         .toList();
@@ -300,6 +302,72 @@ void main() {
     );
     expect(backend.lookups.last, ('!one:test', r'$three', r'$thread'));
     expect(delivered.keys, ['thread']);
+  });
+
+  testWidgets('resume retries only failed lookups at the same read point', (
+    tester,
+  ) async {
+    final reads = ReadTracker({});
+    final rooms = ValueNotifier(0);
+    final connected = MobilePushAccount(
+      id,
+      backend,
+      service,
+      registry: registry,
+      reads: reads,
+      rooms: rooms,
+    );
+    final alerts = {
+      'thread': {'id': 'thread', 'room': '!room:test', 'event': r'$thread'},
+    };
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      if (call.method == 'delivered') return alerts.values.toList();
+      if (call.method == 'clearDelivered') {
+        for (final alert in (call.arguments as Map)['ids'] as List) {
+          alerts.remove(alert);
+        }
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(MobilePushService.channel, null);
+      connected.dispose();
+      reads.dispose();
+      rooms.dispose();
+    });
+    reads.roomUpdate(
+      const ChatRoom(
+        id: '!room:test',
+        name: 'Room',
+        latestEventId: r'$latest',
+        fullyReadEventId: r'$latest',
+      ),
+    );
+    Future<void> reconcile() async {
+      rooms.value++;
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    await reconcile();
+    alerts['older'] = {'id': 'older', 'room': '!room:test', 'event': r'$older'};
+    backend.failLookup = true;
+    await reconcile();
+    await reconcile();
+    expect(backend.lookups.map((lookup) => lookup.$3), [r'$thread', r'$older']);
+    expect(alerts.keys, ['thread', 'older']);
+
+    backend.failLookup = false;
+    backend.mainRead['!room:test'] = {r'$older'};
+    await connected.refresh(request: true);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(backend.lookups.map((lookup) => lookup.$3), [
+      r'$thread',
+      r'$older',
+      r'$older',
+    ]);
+    expect(alerts.keys, ['thread']);
   });
 
   testWidgets('a room with over 100 alerts is looked up 100 at a time', (
