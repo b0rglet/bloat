@@ -1,6 +1,4 @@
-import 'package:flutter/gestures.dart'
-    show DragStartBehavior, PointerDeviceKind;
-
+import '../../app/column_resize_handle.dart';
 import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
 import '../../core/chat_controller.dart';
@@ -38,7 +36,8 @@ class _ConversationPanesState extends State<ConversationPanes> {
   // Geometry belongs to the shell across account switches. The content leaves
   // below are keyed by their controller so account-owned input is recreated.
   final _threadLayout = TimelineLayout()..resizeUsernameColumn(84);
-  double _threadWidth = 400;
+  static const _defaultThreadWidth = 400.0;
+  double _threadWidth = _defaultThreadWidth;
 
   @override
   void didUpdateWidget(ConversationPanes oldWidget) {
@@ -155,43 +154,24 @@ class _ConversationPanesState extends State<ConversationPanes> {
                 bottom: 0,
                 right: width - 3,
                 width: 6,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.resizeColumn,
-                  opaque: false,
-                  hitTestBehavior: HitTestBehavior.translucent,
-                  child: GestureDetector(
-                    key: const ValueKey('thread-panel-resize'),
-                    supportedDevices: const {
-                      PointerDeviceKind.mouse,
-                      PointerDeviceKind.touch,
-                      PointerDeviceKind.stylus,
-                    },
-                    behavior: HitTestBehavior.translucent,
-                    dragStartBehavior: DragStartBehavior.down,
-                    onHorizontalDragStart: (_) => _threadWidth = width,
-                    onHorizontalDragUpdate: (event) => setState(() {
-                      _threadWidth = (_threadWidth - event.delta.dx).clamp(
-                        minWidth,
-                        maxWidth,
-                      );
-                    }),
-                    child: Center(
-                      child: SizedBox(
-                        width: 1,
-                        child: ColoredBox(
-                          key: const ValueKey('inspector-divider-line'),
-                          color: BloatChromeScope.isMacOSOf(context)
-                              ? Color.alphaBlend(
-                                  BloatTheme.of(context).colors.border
-                                      .withValues(alpha: .55),
-                                  BloatTheme.of(context).colors.surface,
-                                )
-                              : BloatTheme.of(context).colors.border,
-                          child: const SizedBox.expand(),
-                        ),
-                      ),
-                    ),
-                  ),
+                child: ColumnResizeHandle(
+                  key: const ValueKey('thread-panel-resize'),
+                  label: 'Inspector width',
+                  width: width,
+                  minWidth: minWidth,
+                  maxWidth: maxWidth,
+                  columnOnRight: true,
+                  onResize: (value) => setState(() => _threadWidth = value),
+                  onReset: () =>
+                      setState(() => _threadWidth = _defaultThreadWidth),
+                  lineKey: const ValueKey('inspector-divider-line'),
+                  lineColor: BloatChromeScope.isMacOSOf(context)
+                      ? Color.alphaBlend(
+                          BloatTheme.of(context).colors.border
+                              .withValues(alpha: .55),
+                          BloatTheme.of(context).colors.surface,
+                        )
+                      : null,
                 ),
               ),
           ],

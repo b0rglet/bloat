@@ -5,6 +5,7 @@ import '../core/room_directory_backend.dart';
 import 'appearance_panel.dart';
 import 'settings_panel.dart';
 import 'chrome.dart';
+import 'column_resize_handle.dart';
 import '../features/search/cached_search_dialog.dart';
 import '../core/appearance.dart';
 import 'glass_widgets.dart';
@@ -14,8 +15,6 @@ import 'dart:async';
 import 'native_widgets.dart';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/gestures.dart'
-    show DragStartBehavior, PointerDeviceKind;
 
 import '../core/chat_controller.dart';
 import '../core/account_navigation.dart';
@@ -90,7 +89,8 @@ class _RoomComposerFocus extends ChangeNotifier {
 }
 
 class _DesktopShellState extends State<DesktopShell> {
-  double _sidebarWidth = 280;
+  static const _defaultSidebarWidth = 280.0;
+  late double _sidebarWidth;
   final _timelineLayout = TimelineLayout();
   final _roomComposer = _RoomComposerFocus();
 
@@ -103,6 +103,12 @@ class _DesktopShellState extends State<DesktopShell> {
       widget.usernameWidth ?? widget.controller.workspace.usernameWidth,
     );
     _timelineLayout.addListener(_saveLayout);
+  }
+
+  void _resizeSidebar(double width) {
+    if (_sidebarWidth == width) return;
+    setState(() => _sidebarWidth = width);
+    _saveLayout();
   }
 
   void _saveLayout() {
@@ -636,36 +642,14 @@ class _DesktopShellState extends State<DesktopShell> {
                   top: 0,
                   bottom: 0,
                   width: 6,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.resizeColumn,
-                    opaque: false,
-                    hitTestBehavior: HitTestBehavior.translucent,
-                    child: GestureDetector(
-                      supportedDevices: const {
-                        PointerDeviceKind.mouse,
-                        PointerDeviceKind.touch,
-                        PointerDeviceKind.stylus,
-                      },
-                      dragStartBehavior: DragStartBehavior.down,
-                      behavior: HitTestBehavior.translucent,
-                      onHorizontalDragUpdate: (details) => setState(() {
-                        _sidebarWidth = (_sidebarWidth + details.delta.dx)
-                            .clamp(220, 380);
-                        _saveLayout();
-                      }),
-                      child: SizedBox.expand(
-                        key: const ValueKey('sidebar-resize'),
-                        child: Center(
-                          child: SizedBox(
-                            width: 1,
-                            child: ColoredBox(
-                              color: BloatTheme.of(context).colors.border,
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                  child: ColumnResizeHandle(
+                    key: const ValueKey('sidebar-resize'),
+                    label: 'Conversation list width',
+                    width: _sidebarWidth,
+                    minWidth: 220,
+                    maxWidth: 380,
+                    onResize: _resizeSidebar,
+                    onReset: () => _resizeSidebar(_defaultSidebarWidth),
                   ),
                 ),
               ],

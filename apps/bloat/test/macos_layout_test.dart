@@ -79,4 +79,45 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
+  testWidgets(
+    'a wide sidebar and large draft survive shrinking to the desktop minimum',
+    (tester) async {
+      await open(tester, size: const Size(1440, 900));
+      await tester.drag(
+        find.byKey(const ValueKey('sidebar-resize')),
+        const Offset(140, 0),
+      );
+      await tester.pumpAndSettle();
+      final sidebar = find.byKey(const ValueKey('sidebar-glass'));
+      expect(tester.getSize(sidebar).width, 380);
+      final input = find.byKey(const ValueKey('message-input'));
+      final draft = List.filled(12, 'Line of a longer draft').join('\n');
+      await tester.enterText(input, draft);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final size in [const Size(760, 560), const Size(1440, 900)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(sidebar).width, 380);
+        expect(tester.widget<BloatTextField>(input).controller!.text, draft);
+        expect(input.hitTestable(), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('send-message')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey('timeline-viewport')))
+              .height,
+          greaterThan(80),
+        );
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
 }

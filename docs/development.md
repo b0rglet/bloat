@@ -1035,12 +1035,14 @@ and drafts exist only in memory.
 
 ## Current implementation
 
-- A desktop interface with light/dark themes, a resizable room list, room-name
-  filtering, Cmd/Ctrl K room switching, room details, and selectable messages.
+- Five desktop themes, a filterable room list, Cmd/Ctrl K room switching,
+  room details and selectable messages. Choosing a room from the list or
+  switcher focuses the composer with the caret at the end of a restored draft.
 - A compact IRC timeline with timestamps and right-aligned names beside message
-  bodies. Drag the full-height divider to resize the name column; double-click
-  or focus it and press Home to reset. Left/right arrow keys resize a focused
-  divider. Width is retained across room switches and clamped in narrow windows.
+  bodies. Drag the conversation list, username or inspector divider to resize
+  it. The Left and Right arrows move a focused divider eight pixels at a time.
+  Double-click or press Home while focused to restore its default width.
+  Widths persist across room switches and adapt to narrow windows.
 - Message anchors hold the reader's position through pagination, new messages,
   edits, late decryption, redaction, column/window reflow, and room switching.
   Corrections run during viewport layout; macOS gesture and ballistic physics
@@ -1062,7 +1064,8 @@ and drafts exist only in memory.
   retaining Flutter's macOS velocity tracking and direct input deltas. Short
   lists can rubber-band. Two-finger panning scrolls through the divider; resizing
   requires a pointer drag, so horizontal trackpad gestures cannot resize it.
-- Enter sends text and staged files by default. Appearance can require ⌘/Ctrl Enter instead.
+- Enter and keypad Enter send text and staged files by default. Appearance can
+  require ⌘/Ctrl Enter instead.
   Up Arrow in an empty composer edits your last editable message in that room
   or your last reply in that thread. Escape cancels the edit.
   Shift+Enter inserts a newline. Input-method composition is left

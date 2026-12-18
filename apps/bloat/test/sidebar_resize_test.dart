@@ -1,9 +1,12 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/workspace.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -31,6 +34,79 @@ class RestoredSidebarBackend extends GroupedBackend {
 
 void main() {
   useGenericPlatform();
+  genericTestWidgets(
+    'keyboard, accessibility and double click resize both side panels',
+    (tester) async {
+      tester.view.physicalSize = const Size(1450, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final backend = RestoredSidebarBackend(const WorkspaceSnapshot());
+      final main = ChatController(backend)..start();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        await settleController(tester, main.dispose());
+      });
+      await main.selectRoom(firstRoom);
+      backend.publish(main, 'Main message');
+      main.showThreads();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: DesktopShell(
+            controller: main,
+            onLogout: () async {},
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final (divider, pane, name, step) in [
+        ('sidebar-resize', 'sidebar-glass', 'Conversation list width', 8.0),
+        ('thread-panel-resize', 'thread-panel', 'Inspector width', -8.0),
+      ]) {
+        final handle = find.byKey(ValueKey(divider));
+        final panel = find.byKey(ValueKey(pane));
+        final initial = tester.getSize(panel).width;
+        final before = tester.getCenter(handle).dx;
+        final control = find.bySemanticsLabel(name);
+        final target = find.descendant(
+          of: handle,
+          matching: find.byType(GestureDetector),
+        );
+        Focus.of(tester.element(target)).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(panel).width, initial + step);
+        expect(tester.getCenter(handle).dx, before + 8);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(panel).width, initial);
+        final node = tester.getSemantics(control);
+        expect(node.value, '${initial.round()} pixels');
+        node.owner!.performAction(node.id, SemanticsAction.increase);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(panel).width, initial + 8);
+        await tester.sendKeyEvent(LogicalKeyboardKey.home);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(panel).width, initial);
+        node.owner!.performAction(node.id, SemanticsAction.decrease);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(panel).width, initial - 8);
+        await tester.tap(handle);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tap(handle);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(panel).width, initial);
+      }
+      await main.flushLocalState();
+      expect(backend.saved!.sidebarWidth, 280);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
   genericTestWidgets(
     'left divider accepts real mouse drags, clamps width and restores it',
     (tester) async {
