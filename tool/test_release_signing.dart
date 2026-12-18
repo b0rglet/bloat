@@ -156,6 +156,23 @@ void main() {
       );
     },
   );
+  test('the macOS release permits the two declared call devices', () async {
+    final runner = '${repoRoot.path}/apps/bloat/macos/Runner';
+    final entitlements = await readPlist(File('$runner/Release.entitlements'));
+    final info = await readPlist(File('$runner/Info.plist'));
+    expect(entitlements['com.apple.security.device.audio-input'], isTrue);
+    expect(entitlements['com.apple.security.device.camera'], isTrue);
+    expect(info['NSMicrophoneUsageDescription'], isNotEmpty);
+    expect(info['NSCameraUsageDescription'], isNotEmpty);
+    releaseSigningPolicy(localSigning, entitlements);
+    expect(
+      () => releaseSigningPolicy(localSigning, {
+        ...entitlements,
+        'com.apple.security.device.usb': true,
+      }),
+      throwsA(isA<ToolFailure>()),
+    );
+  });
   test(
     'the release audit requires a sandbox and rejects unreviewed grants',
     () {

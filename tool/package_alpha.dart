@@ -23,6 +23,8 @@ Map<String, bool> releaseSigningPolicy(
   }
   const allowed = {
     'com.apple.security.app-sandbox',
+    'com.apple.security.device.audio-input',
+    'com.apple.security.device.camera',
     'com.apple.security.network.client',
     'com.apple.security.files.user-selected.read-write',
     'com.apple.security.cs.disable-library-validation',
