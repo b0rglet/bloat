@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:bloat/app/bloat_app.dart';
@@ -12,6 +13,26 @@ import 'package:bloat/core/mobile_push.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _DelayedRooms extends ThreadedPreviewBackend {
+  final updates = StreamController<RoomListUpdate>.broadcast(sync: true);
+
+  @override
+  Stream<RoomListUpdate> watchRooms() => updates.stream;
+
+  void publish({bool ready = false}) {
+    updates.add(
+      RoomListUpdate(
+        status: ConnectionStatus.online,
+        rooms: [
+          const ChatRoom(id: '!preview-0:local.preview', name: 'General'),
+          if (ready)
+            const ChatRoom(id: '!preview-1:local.preview', name: 'Design'),
+        ],
+      ),
+    );
+  }
+}
 
 class _LongRoomList extends PreviewBackend {
   _LongRoomList([this.userId = '@reader:test']);
@@ -87,6 +108,64 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final interaction in ['typing', 'threads', 'typing before paint']) {
+    phoneTest('a delayed tap does not interrupt $interaction', (tester) async {
+      final backend = _DelayedRooms();
+      addTearDown(backend.updates.close);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Map<String, String>? target;
+      messenger.setMockMethodCallHandler(MobilePushService.channel, (
+        call,
+      ) async {
+        if (call.method == 'takeAction') return target;
+        return null;
+      });
+      addTearDown(
+        () =>
+            messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+      );
+      await tester.pumpWidget(BloatApp(initialBackend: backend));
+      backend.publish();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('General'));
+      await tester.pumpAndSettle();
+      final controller = tester
+          .widget<MobileShell>(find.byType(MobileShell))
+          .controller;
+      target = {
+        'account': backend.userId,
+        'room': '!preview-1:local.preview',
+        'event': r'$preview-!preview-1:local.preview-2',
+      };
+      Future<void> tapAlert() async {
+        await messenger.handlePlatformMessage(
+          MobilePushService.channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('action'),
+          ),
+          (_) {},
+        );
+        await tester.pump();
+      }
+
+      await tapAlert();
+      if (interaction == 'typing before paint') backend.publish(ready: true);
+      if (interaction == 'threads') {
+        controller.showThreads();
+      } else {
+        controller.saveComposerText(controller.selection.value!.id, 'Draft');
+      }
+      if (interaction != 'typing before paint') backend.publish(ready: true);
+      await tester.pumpAndSettle();
+      expect(controller.selection.value!.name, 'General');
+      expect(controller.notificationEvent.value, isNull);
+      // A newer tap takes a fresh snapshot and should now succeed.
+      await tapAlert();
+      await tester.pumpAndSettle();
+      expect(controller.selection.value!.name, 'Design');
+    });
+  }
 
   phoneTest('a failed second account can be retried from Accounts', (
     tester,

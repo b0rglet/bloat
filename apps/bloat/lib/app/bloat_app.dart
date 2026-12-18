@@ -91,11 +91,23 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   static const _mobileSettingsRoute = 'mobile-settings';
   MobilePushService? _mobilePush;
   final _pushAccounts = <String, MobilePushAccount>{};
-  MobilePushTarget? _pendingPush;
+  ({MobilePushTarget target, int intent, Map<String, (int, int)> interactions})?
+  _pendingPush;
   int _mobileReveal = 0;
   ({String account, int intent})? _revealedPush;
   int _pushTapSequence = 0;
-  int _pendingPushIntent = 0;
+
+  // A cold tap can precede every restored account. Automatic selections and
+  // restored drafts leave both revisions at zero. Only user work counts.
+  Map<String, (int, int)> get _mobileInteractions => {
+    for (final account in _accounts.values)
+      if (account.controller.navigationIntent != 0 ||
+          account.controller.composerEditRevision != 0)
+        account.id: (
+          account.controller.navigationIntent,
+          account.controller.composerEditRevision,
+        ),
+  };
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -128,13 +140,16 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   }
 
   void _routeMobilePush() {
-    final target = _pendingPush;
-    if (target == null || !mounted || _exitPending || _addingAccount) return;
-    if (_navigation.navigationIntent != _pendingPushIntent) {
+    final pending = _pendingPush;
+    if (pending == null || !mounted || _exitPending || _addingAccount) return;
+    final (:target, :intent, :interactions) = pending;
+    bool current() =>
+        _navigation.navigationIntent == intent &&
+        mapEquals(interactions, _mobileInteractions);
+    if (!current()) {
       _pendingPush = null;
       return;
     }
-    final intent = _pendingPushIntent;
     final sequence = _pushTapSequence;
     final controller = _accounts[target.account]?.controller;
     final room = controller?.rooms.value
@@ -148,7 +163,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           _signingOut.contains(target.account) ||
           sequence != _pushTapSequence ||
           _accounts[target.account]?.controller != controller ||
-          _navigation.navigationIntent != intent) {
+          !current()) {
         return;
       }
       _navigation.selectAccount(target.account, userInitiated: false);
@@ -741,8 +756,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
             .start(_refreshMobilePush, (target) {
               if (!mounted) return;
               _pushTapSequence++;
-              _pendingPush = target;
-              _pendingPushIntent = _navigation.navigationIntent;
+              _pendingPush = (
+                target: target,
+                intent: _navigation.navigationIntent,
+                interactions: _mobileInteractions,
+              );
               _routeMobilePush();
             })
             .catchError((Object _) {}),
