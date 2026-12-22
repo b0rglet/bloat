@@ -1,9 +1,23 @@
 # Building releases
 
-Build local Release candidates with the workflows below. macOS has an audited
-ARM64 app/ZIP packager; Windows has an audited ZIP and NSIS setup packager;
-Linux has a native bundle auditor and packager. Publishing and distribution
-signing are separate from these commands.
+Build each beta candidate on its target operating system and CPU. For the
+first desktop beta, keep one download per platform. Keep audit manifests,
+extra ZIPs and build logs with the build records.
+
+| Build host | Candidate for testers |
+| --- | --- |
+| Apple Silicon Mac | `Bloat-beta-macos-arm64.dmg` with an Applications shortcut |
+| Windows x64 | `bloat-windows-x86_64-setup.exe` from the NSIS packager |
+| Linux x64 | `bloat-linux-x86_64.tar.gz` containing the complete bundle |
+
+These commands create local candidates. Public distribution signing and
+publishing are separate steps.
+
+The beta warns at startup that a future stable app ID will have a separate
+sandbox. **Don’t show again** applies to this installation. Keep the current
+ID for beta updates. When switching to the stable ID, also review explicit
+data paths, credential namespaces and desktop registrations on platforms
+where a new ID alone does not isolate them.
 
 Run commands from the repository root unless a block changes directory.
 
@@ -33,9 +47,12 @@ before packaging. An ordinary app release uses the existing verified lock.
 
 ## macOS: build and package
 
-Use an Apple Silicon Mac with Nix and the pinned Xcode installed at
-`/Applications/Xcode.app`. The Matrix library has reference hashes for Apple
-Silicon and Intel macOS. The local release script targets Apple Silicon.
+Use an Apple Silicon Mac with Nix and the Xcode version and build in
+[`dnix.json`](../packages/bloat_matrix/dnix.json). If multiple versions are
+installed, set `DEVELOPER_DIR` to the pinned Xcode's `Contents/Developer`
+directory for this shell and check `xcodebuild -version`. The Matrix library
+has reference hashes for Apple Silicon and Intel macOS. The local packager
+targets Apple Silicon.
 
 For an ad-hoc signed local release, run `./build_unsigned_macos_release.sh`.
 It selects the pinned Xcode for this build and writes the app to
@@ -52,11 +69,16 @@ The private key stays in Keychain. A first signed build may prompt for
 `codesign` access; see [local signing](development.md#toolchains-and-running).
 This is a local development certificate, not a notarized distribution identity.
 
-Build the normal application and create the local package:
+Build the drag-and-drop disk image with the pinned Flutter and Dart on `PATH`.
+When using FVM, run the command through `fvm exec`.
 
 ```sh
-fvm dart tool/package_alpha.dart
+dart tool/package_alpha.dart --dmg
 ```
+
+Open the DMG and drag Bloat into Applications. The packager verifies the
+compressed disk image before replacing any existing DMG. Omit `--dmg` for
+the original ZIP workflow.
 
 The packager selects Release mode, ARM64, `lib/main.dart`, and the production
 window host. It finalizes and verifies signatures, app identity, hardened-runtime
@@ -67,8 +89,9 @@ absence of fixture entrypoints. It audits the copied app before archiving it.
 | --- | --- |
 | Ready-to-run app | `.tools/alpha/current/Bloat.app` |
 | App audit manifest | `.tools/alpha/current/manifest.json` |
-| ZIP | `.tools/alpha/Bloat-macos-arm64.zip` |
-| ZIP SHA-256 and size | `.tools/alpha/archive.json` |
+| Disk image with `--dmg` | `.tools/alpha/Bloat-beta-macos-arm64.dmg` |
+| Default ZIP | `.tools/alpha/Bloat-macos-arm64.zip` |
+| Most recent archive's name, SHA-256 and size | `.tools/alpha/archive.json` |
 | Build log | `.tools/alpha/build.log` |
 
 The previous complete app and manifest are retained under `.tools/alpha/previous`.
@@ -89,6 +112,12 @@ fails the build. Without a configured signer, the default is ad-hoc signing.
 The current library-validation exception is permitted only for those local
 signing modes. The packager does not implement public distribution signing,
 notarization, uploading, or automatic updates.
+
+For a public DMG, first add a distribution build without the local exception.
+Sign the nested code, app and DMG with a
+[Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/).
+[Notarize the DMG and staple the ticket](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+before recording the final checksum and testing a downloaded copy on a clean Mac.
 
 ## Windows: build and package on each CPU
 
@@ -154,6 +183,11 @@ release. It does not sign or execute the application, the setup or the
 uninstaller. Authenticode and clean-machine runtime acceptance remain separate
 work on both architectures.
 
+For signed downloads, integrate [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
+into packaging. Sign and timestamp Bloat and the generated uninstaller before
+recording their hashes, then sign and timestamp the final setup before hashing
+it. Changing a payload after packaging invalidates its receipt.
+
 For the complete native Windows validation, build, and packaging sequence:
 
 ```powershell
@@ -176,24 +210,24 @@ On Linux x64:
 
 ```sh
 (
-  cd apps/bloat
+  cd apps/bloat &&
   fvm flutter build linux --release --target=lib/main.dart --target-platform=linux-x64
-)
+) &&
+fvm dart tool/package_linux.dart \
+  --bundle apps/bloat/build/linux/x64/release/bundle \
+  --arch x86_64 --output ".tools/linux-release/$(date +%Y%m%d-%H%M%S)"
 ```
 
-On Linux ARM64, use `--target-platform=linux-arm64`. The resulting directories
-are `apps/bloat/build/linux/x64/release/bundle/` and
-`apps/bloat/build/linux/arm64/release/bundle/`, respectively.
+Use a new output directory each time. Distribute just the `.tar.gz` file.
+It includes optional per-user install and uninstall scripts. On Linux ARM64,
+use `--target-platform=linux-arm64`, `apps/bloat/build/linux/arm64/release/bundle`
+and `--arch arm64`.
 
 Keep the entire bundle: the `bloat` executable needs its adjacent `data/` and
 `lib/` directories. The `share/` directory contains the desktop entry and icon;
 building does not install them into the desktop's search paths. The executable
 under `intermediates_do_not_run` is not a distributable app.
 
-On the target Linux architecture, run
-`dart tool/package_linux.dart --bundle <bundle> --arch x86_64|arm64 --output <directory>`
-to audit and package the bundle. The package includes per-user install and
-uninstall scripts.
 The native hook still verifies the Matrix library during the build. Runtime
 requires the desktop libraries/display, a session bus and a working Secret
 Service/keyring; notifications also depend on the desktop's notification daemon.

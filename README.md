@@ -41,9 +41,13 @@ Run local headless checks with `bash tool/check.sh --headless`. See the
 [development guide](docs/development.md) for detailed setup, app behavior,
 integration tests, and the disposable Matrix server.
 
-## Build a Windows release
+## Build a desktop beta
 
-On Windows, open Git Bash in this repository and run:
+On Apple Silicon, select the pinned Xcode and put Flutter, Dart and Nix on
+`PATH`. Run `dart tool/package_alpha.dart --dmg` to build a local drag-and-drop
+image at `.tools/alpha/Bloat-beta-macos-arm64.dmg`.
+
+On Windows, open Git Bash in this repository and run
 
 ```sh
 ./build_windows_release.sh
@@ -51,8 +55,11 @@ On Windows, open Git Bash in this repository and run:
 
 The script checks for the required tools and lists anything missing. When the
 build finishes, it prints where to find the installer
-(`bloat-windows-<arch>-setup.exe`) and the ZIP. See
-[Building releases](docs/releases.md) for details.
+(`bloat-windows-<arch>-setup.exe`) and the ZIP.
+
+On Linux, [build and package the complete Flutter bundle](docs/releases.md#build-and-package-linux)
+and distribute the `.tar.gz` file. See [Building releases](docs/releases.md)
+for prerequisites, audits and public signing steps.
 
 ## Documentation
 

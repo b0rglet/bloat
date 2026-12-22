@@ -169,7 +169,30 @@ class AlphaPackager {
   Future<Map<String, dynamic>> audit(Directory app) =>
       auditApplication(app, tools: tools);
 
-  Future<Map<String, dynamic>> package() async {
+  Future<void> _createDiskImage(Directory app, File image) async {
+    // Keep the private manifest and build files off the installation volume.
+    final payload = await Directory('${image.parent.path}/payload').create();
+    await tools.run(['/bin/chmod', '-R', 'a+rX', payload.path]);
+    final copy = Directory('${payload.path}/Bloat.app');
+    await tools.run(['/usr/bin/ditto', app.path, copy.path]);
+    await audit(copy);
+    await Link('${payload.path}/Applications').create('/Applications');
+    await tools.run([
+      '/usr/bin/hdiutil',
+      'create',
+      '-quiet',
+      '-format',
+      'UDZO',
+      '-volname',
+      'Bloat Beta',
+      '-srcfolder',
+      payload.path,
+      image.path,
+    ]);
+    await tools.run(['/usr/bin/hdiutil', 'verify', '-quiet', image.path]);
+  }
+
+  Future<Map<String, dynamic>> package({bool dmg = false}) async {
     ensurePrivateUmask();
     final destination = Directory('${tools.root.path}/.tools/alpha');
     await destination.create(recursive: true);
@@ -247,25 +270,34 @@ class AlphaPackager {
           }
           final app = Directory(await promote(destination.path, staged.path));
           await audit(app);
-          final archive = File(
-            '${destination.path}/.Bloat-macos-arm64.zip.tmp',
-          );
-          await tools.run([
-            '/usr/bin/ditto',
-            '-c',
-            '-k',
-            '--sequesterRsrc',
-            '--keepParent',
-            app.path,
-            archive.path,
-          ]);
-          final finalArchive = await archive.rename(
-            '${destination.path}/Bloat-macos-arm64.zip',
-          );
+          final name = dmg
+              ? 'Bloat-beta-macos-arm64.dmg'
+              : 'Bloat-macos-arm64.zip';
+          final scratch = await destination.createTemp('.archive-');
+          final finalArchive = File('${destination.path}/$name');
+          try {
+            final archive = File('${scratch.path}/$name');
+            if (dmg) {
+              await _createDiskImage(app, archive);
+            } else {
+              await tools.run([
+                '/usr/bin/ditto',
+                '-c',
+                '-k',
+                '--sequesterRsrc',
+                '--keepParent',
+                app.path,
+                archive.path,
+              ]);
+            }
+            await archive.rename(finalArchive.path);
+          } finally {
+            await scratch.delete(recursive: true);
+          }
           await writePrivate(
             File('${destination.path}/archive.json'),
             prettyJson({
-              'file': 'Bloat-macos-arm64.zip',
+              'file': name,
               'sha256': native.digest(await finalArchive.readAsBytes()),
               'bytes': await finalArchive.length(),
             }),
@@ -289,20 +321,21 @@ Future<void> packageAlpha(
   List<String> arguments, {
   AlphaPackager? packager,
 }) async {
+  const usage = 'Usage: dart tool/package_alpha.dart [--dmg | --audit-app APP]';
   if (arguments.length == 1 && {'--help', '-h'}.contains(arguments.single)) {
-    stdout.writeln('Usage: dart tool/package_alpha.dart [--audit-app APP]');
+    stdout.writeln(usage);
     return;
   }
   packager ??= AlphaPackager();
   if (arguments.length == 2 && arguments.first == '--audit-app') {
     stdout.writeln(jsonEncode(await packager.audit(Directory(arguments[1]))));
-  } else if (arguments.isEmpty) {
-    stdout.writeln(jsonEncode(await packager.package()));
-  } else {
-    throw const ToolFailure(
-      'Usage: dart tool/package_alpha.dart [--audit-app APP]',
-      exitCode: 2,
+  } else if (arguments.isEmpty ||
+      (arguments.length == 1 && arguments.single == '--dmg')) {
+    stdout.writeln(
+      jsonEncode(await packager.package(dmg: arguments.isNotEmpty)),
     );
+  } else {
+    throw const ToolFailure(usage, exitCode: 2);
   }
 }
 

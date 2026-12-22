@@ -46,6 +46,7 @@ class PackagingTools extends BuildTools {
   PackagingTools({required super.root});
   final events = <String>[];
   String processList = '';
+  bool failImageVerification = false;
   Future<void> assertLocked() async => expectLater(
     withDesktopBuildLock(() async {}, root: root),
     throwsA(isA<ToolFailure>()),
@@ -94,6 +95,29 @@ class PackagingTools extends BuildTools {
       expect(command.sublist(1, 3), ['-R', 'a+rX']);
       final result = await Process.run(command.first, command.skip(1).toList());
       expect(result.exitCode, 0);
+    } else if (command.first == '/usr/bin/hdiutil') {
+      events.add(command[1]);
+      if (command[1] == 'create') {
+        final payload = Directory(command[command.indexOf('-srcfolder') + 1]);
+        expect(
+          await payload.list(followLinks: false).map((e) => e.path).toList(),
+          unorderedEquals([
+            '${payload.path}/Bloat.app',
+            '${payload.path}/Applications',
+          ]),
+        );
+        expect(
+          await Link('${payload.path}/Applications').target(),
+          '/Applications',
+        );
+        await File(command.last).writeAsString('mock disk image');
+      } else {
+        expect(command[1], 'verify');
+        expect(await File(command.last).readAsString(), 'mock disk image');
+        if (failImageVerification) {
+          throw const ToolFailure('Damaged disk image');
+        }
+      }
     } else if (command[1] == '-c') {
       events.add('archive');
       await File(command.last).writeAsString('mock archive');
@@ -586,6 +610,62 @@ void main() {
           17,
         );
         await withDesktopBuildLock(() async {}, root: root);
+      },
+      onPlatform: macosBuildLock,
+    );
+    test('DMG contains only the audited app and Applications link', () async {
+      final result = await TestPackager(tools).package(dmg: true);
+      expect(tools.events, [
+        'build',
+        'finalize',
+        'audit',
+        'copy',
+        'audit',
+        'audit',
+        'copy',
+        'audit',
+        'create',
+        'verify',
+      ]);
+      const name = 'Bloat-beta-macos-arm64.dmg';
+      final folder = '${root.path}/.tools/alpha';
+      expect(result['archive'], '$folder/$name');
+      final bytes = await File('$folder/$name').readAsBytes();
+      expect(jsonDecode(await File('$folder/archive.json').readAsString()), {
+        'file': name,
+        'sha256': sha256.convert(bytes).toString(),
+        'bytes': bytes.length,
+      });
+    }, onPlatform: macosBuildLock);
+    test(
+      'a failed image check leaves the last archive and its receipt intact',
+      () async {
+        final folder = await Directory('${root.path}/.tools/alpha')
+            .create(recursive: true);
+        final image = await File('${folder.path}/Bloat-beta-macos-arm64.dmg')
+            .writeAsString('known good');
+        final receipt = await File('${folder.path}/archive.json')
+            .writeAsString('prior receipt');
+        tools.failImageVerification = true;
+        await expectLater(
+          TestPackager(tools).package(dmg: true),
+          throwsA(
+            isA<ToolFailure>().having(
+              (e) => e.message,
+              'message',
+              'Damaged disk image',
+            ),
+          ),
+        );
+        expect(await image.readAsString(), 'known good');
+        expect(await receipt.readAsString(), 'prior receipt');
+        expect(
+          await folder
+              .list()
+              .where((e) => e.path.contains('/.archive-'))
+              .length,
+          0,
+        );
       },
       onPlatform: macosBuildLock,
     );
