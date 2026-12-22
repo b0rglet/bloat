@@ -35,7 +35,12 @@ enum ConversationCacheLimit {
 }
 
 typedef _Key = ({Object account, String room, String? thread});
-typedef _Window = ({List<ChatMessage> messages, String? focus, int bytes});
+typedef _Window = ({
+  List<ChatMessage> messages,
+  List<ChatMessage>? messagesWithMembership,
+  String? focus,
+  int bytes,
+});
 
 /// Display snapshots only. Entries never own SDK timelines or decoded media.
 class ConversationCache extends ChangeNotifier {
@@ -63,7 +68,8 @@ class ConversationCache extends ChangeNotifier {
     final key = (account: account, room: room.id, thread: state.threadRootId);
     final hadEntry = _windows.containsKey(key);
     _remove(key);
-    if (_maxBytes == 0 || state.messages.isEmpty) {
+    final rows = state.messagesWithMembership ?? state.messages;
+    if (_maxBytes == 0 || rows.isEmpty) {
       if (hadEntry) notifyListeners();
       return;
     }
@@ -72,7 +78,11 @@ class ConversationCache extends ChangeNotifier {
         _string(room.id) +
         _string(state.threadRootId) +
         _string(state.focusEventId);
-    for (final message in state.messages) {
+    // The two lists share message objects. Charge the extra references once.
+    if (state.messagesWithMembership != null) {
+      bytes += 32 + 8 * state.messages.length;
+    }
+    for (final message in rows) {
       bytes += _messageBytes(message);
       if (bytes > _maxBytes) {
         if (hadEntry) notifyListeners();
@@ -81,6 +91,7 @@ class ConversationCache extends ChangeNotifier {
     }
     _windows[key] = (
       messages: state.messages,
+      messagesWithMembership: state.messagesWithMembership,
       focus: state.focusEventId,
       bytes: bytes,
     );
@@ -95,6 +106,7 @@ class ConversationCache extends ChangeNotifier {
     String room,
     String? thread, {
     String? focus,
+    bool showJoinsAndLeaves = false,
   }) {
     final key = (account: account, room: room, thread: thread);
     final window = _windows[key];
@@ -108,7 +120,9 @@ class ConversationCache extends ChangeNotifier {
     }
     _windows.remove(key);
     _windows[key] = window;
-    return window.messages;
+    return showJoinsAndLeaves
+        ? window.messagesWithMembership ?? window.messages
+        : window.messages;
   }
 
   void forgetWindow(Object account, String room, String? thread) {

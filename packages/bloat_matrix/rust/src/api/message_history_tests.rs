@@ -274,6 +274,61 @@ async fn rows(session: &ChatSession) -> Vec<TimelineMessage> {
 }
 
 #[tokio::test]
+async fn room_notices_follow_sdk_order_and_only_show_joins_and_voluntary_leaves() {
+    let member = |id: &str, sender: &str, from: &str, to: &str| {
+        json!({
+            "type": "m.room.member", "event_id": id, "state_key": "@new:test",
+            "origin_server_ts": 2, "sender": sender,
+            "content": {"membership": to, "displayname": "New name"},
+            "unsigned": {"prev_content": {"membership": from, "displayname": "Old name"}}
+        })
+    };
+    let fixture = Fixture::new(
+        vec![sync(
+            vec![
+                member("$join", "@new:test", "leave", "join"),
+                message("$one", 2, "one", "@me:test"),
+                member("$rename", "@new:test", "join", "join"),
+                member("$leave", "@new:test", "join", "leave"),
+                member("$invite", "@peer:test", "leave", "invite"),
+                member("$accept", "@new:test", "invite", "join"),
+                member("$kick", "@peer:test", "join", "leave"),
+                message("$two", 2, "two", "@peer:test"),
+                member("$rejoin", "@new:test", "leave", "join"),
+            ],
+            true,
+        )],
+        json!({"chunk": []}),
+    );
+    let store = tempfile::tempdir().unwrap();
+    let session = fixture.session(store.path()).await;
+    let room = session.room(ROOM).unwrap();
+    let timeline = session.open_timeline(&room, None, None).await.unwrap();
+    let items = timeline.items().await;
+    let messages = crate::api::presentation::map_window_for_user(
+        items.iter().map(Arc::as_ref),
+        session.client.user_id(),
+    );
+    let changes =
+        crate::api::presentation::membership_changes(items.iter().map(Arc::as_ref), &messages);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(
+        changes
+            .iter()
+            .map(|c| (c.message_index, c.joined))
+            .collect::<Vec<_>>(),
+        [(0, true), (1, false), (1, true), (2, true)]
+    );
+    assert!(
+        changes
+            .iter()
+            .all(|c| c.user_id == "@new:test" && c.timestamp_ms == 2)
+    );
+    drop(timeline);
+    session.shutdown().await;
+}
+
+#[tokio::test]
 async fn edit_history_lists_the_original_then_each_edit_by_its_sender() {
     let fixture = Fixture::new(
         vec![sync(

@@ -139,9 +139,34 @@ Future<void> main() async {
       throw StateError('Room settings/invitation did not sync.');
     }
     marker('directory_management_passed');
+    // Exercise real sync through the shipping timeline codec. The invite
+    // itself must not look like a join, and neither notice is a chat message.
+    TimelineUpdate? groupTimeline;
+    timeline = session
+        .watchTimeline(roomId: createdId, subscriptionId: 1)
+        .listen((u) => groupTimeline = u, onError: (Object e) => error = e);
+    await until(() => groupTimeline != null);
+    List<TimelineMembership> peerChanges() => groupTimeline!.membershipChanges
+        .where((change) => change.userId == '@bob:bloat.local')
+        .toList();
+    if (peerChanges().isNotEmpty) throw StateError('Invite shown as a join.');
+    writeProbeRecord('bloat_maintenance', {
+      'stage': 'watching_membership',
+      'room': createdId,
+    });
+    await until(() => peerChanges().length == 1);
+    if (!peerChanges().single.joined) throw StateError('Missing join.');
+    marker('peer_joined');
+    await until(() => peerChanges().length == 2);
+    if (peerChanges().last.joined ||
+        groupTimeline!.messages.any((m) => m.senderId == '@bob:bloat.local')) {
+      throw StateError('Unexpected membership timeline.');
+    }
+    await timeline.cancel();
+    marker('membership_passed');
     TimelineMessage? target;
     timeline = session
-        .watchTimeline(roomId: config['room'] as String, subscriptionId: 1)
+        .watchTimeline(roomId: config['room'] as String, subscriptionId: 2)
         .listen((u) {
           for (final message in u.messages) {
             if (message.eventId == config['event']) target = message;
@@ -244,6 +269,7 @@ Future<void> main() async {
       'current_device_guard': true,
       'media_controls': true,
       'members_and_room_management': true,
+      'room_joins_and_leaves': true,
       'paused_cancellation': true,
       'isolate_teardown': true,
     });

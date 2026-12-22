@@ -507,6 +507,13 @@ void main() {
       ],
       [21, 22, 2, r'$read-marker', null, true],
     );
+    final membership = timeline.membershipChanges.single;
+    expect(membership.messageIndex, 1);
+    expect(membership.id, 'member-row');
+    expect(membership.userId, '@alex:test');
+    expect(membership.name, 'Alex 🦀');
+    expect(membership.timestampMs, 1800000000123);
+    expect(membership.joined, isTrue);
     // Actions keep their kind of message on both records.
     expect(timeline.messages[0].emote, isFalse);
     expect(timeline.messages[0].reply!.emote, isTrue);

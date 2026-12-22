@@ -12,7 +12,7 @@ diff -ruN a/.cargo_vcs_info.json b/.cargo_vcs_info.json
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,119 @@
 +# Private timeline coherence patches
 +
 +Published matrix-sdk-ui 0.19.1 source snapshot, Cargo registry package SHA-256:
@@ -112,6 +112,26 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +attribute on `<time>` is removed, other elements are sanitized as before, and
 +the reply fallback is still removed when asked. A regression checks each of
 +these. Notification bodies keep the compat mode.
++
++## Reactions outside focused history
++
++A reaction can arrive long after its message. Opening a permalink, search hit
++or saved position used to count only reactions in the loaded context and new
++ones arriving over sync. The same message could show two likes in the live
++room and one in history.
++
++On opening, paging or resetting a focused timeline, the controller now looks
++up stored annotations for newly loaded messages in the room event cache. It
++limits concurrent lookups to eight and makes no network requests for them.
++Direct, unredacted reactions from visible users outside the page enter the
++existing aggregation registry. The SDK retains the reaction event IDs for
++removal and counts each sender once per key. The focused timeline's event
++order and pagination boundaries stay intact.
++
++Some servers accept duplicate annotations for the same emoji from one user.
++On an explicit toggle off, the SDK now redacts each known event ID for that
++sender, key and target. The regression verifies that removing both copies
++of one like preserves the other sender's like and our second emoji.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -1985,7 +2005,30 @@ diff -ruN a/src/timeline/controller/aggregations.rs b/src/timeline/controller/ag
              | AggregationKind::BeaconStop { .. }
              | AggregationKind::CallDeclined { .. } => false,
          }
-@@ -1220,12 +1254,6 @@
+@@ -924,15 +958,14 @@
+         self.inverted_map.get(item)
+     }
+ 
+-    /// Find the latest reaction with the given key sent by `sender` on
+-    /// `target`.
+-    pub fn find_reaction(
+-        &self,
++    /// A single displayed reaction may have several underlying event IDs.
++    pub fn reactions_by<'a>(
++        &'a self,
+         target: &TimelineEventItemId,
+-        key: &str,
+-        sender: &UserId,
+-    ) -> Option<&Aggregation> {
+-        self.related_events.get(target)?.iter().rev().find(|agg| {
++        key: &'a str,
++        sender: &'a UserId,
++    ) -> impl DoubleEndedIterator<Item = &'a Aggregation> {
++        self.related_events.get(target).into_iter().flatten().filter(move |agg| {
+             matches!(&agg.kind, AggregationKind::Reaction { key: k, sender: s, .. } if k == key && s == sender)
+         })
+     }
+@@ -1220,12 +1253,6 @@
  
  #[derive(Debug, thiserror::Error)]
  pub(crate) enum AggregationError {
@@ -2009,7 +2052,116 @@ diff -ruN a/src/timeline/controller/mod.rs b/src/timeline/controller/mod.rs
  // Copyright 2023 The Matrix.org Foundation C.I.C.
  //
  // Licensed under the Apache License, Version 2.0 (the "License");
-@@ -1448,11 +1452,12 @@
+@@ -583,7 +587,7 @@
+             reactions.get(key).is_some_and(|by_user| by_user.contains_key(user_id))
+         });
+         let previous = has_reaction
+-            .then(|| state.meta.aggregations.find_reaction(&target, key, user_id).cloned())
++            .then(|| state.meta.aggregations.reactions_by(&target, key, user_id).next_back().cloned())
+             .flatten();
+ 
+         if has_reaction && previous.is_none() {
+@@ -644,6 +648,18 @@
+             return Ok(false);
+         };
+ 
++        // Remove the whole selection on an explicit toggle off. Some
++        // homeservers accept several identical annotations from one sender.
++        let duplicates: BTreeSet<_> = state
++            .meta
++            .aggregations
++            .reactions_by(&target, key, user_id)
++            .filter_map(|reaction| match &reaction.own_id {
++                TimelineEventItemId::EventId(id) if id != &event_id => Some(id.clone()),
++                _ => None,
++            })
++            .collect();
++
+         // Assume the redaction will work; we'll re-add the reaction if it didn't.
+         let Some(annotated_event_id) =
+             item.as_remote().map(|event_item| event_item.event_id.clone())
+@@ -669,7 +685,13 @@
+         drop(state);
+ 
+         trace!("sending redact for a previous reaction");
+-        if let Err(err) = self.room_data_provider.redact(&event_id, None, None).await {
++        let remove = async {
++            for duplicate in duplicates {
++                self.room_data_provider.redact(&duplicate, None, None).await?;
++            }
++            self.room_data_provider.redact(&event_id, None, None).await
++        };
++        if let Err(err) = remove.await {
+             if let Some(reaction_info) = reaction_info {
+                 debug!("sending redact failed, adding the reaction back to the list");
+ 
+@@ -1444,15 +1466,78 @@
+         &self.room_data_provider
+     }
+ 
++    /// A context page ends at its pagination boundary, but a reaction can be
++    /// much newer than the message it annotates. Feed stored reactions into
++    /// the normal aggregation registry without inserting rows into the page.
++    pub(super) async fn restore_focused_reactions(&self, added: BTreeSet<OwnedEventId>) {
++        if added.is_empty() {
++            return;
++        }
++        let items = self.items().await;
++        let ids: Vec<_> = items
++            .iter()
++            .filter_map(|item| item.as_event())
++            .filter(|event| event.content().reactions().is_some())
++            .filter_map(|event| event.event_id())
++            .filter(|id| added.contains(*id))
++            .collect();
++        let Ok((cache, _handles)) = self.room().event_cache().await else {
++            return;
++        };
++        let ignored = self.room().client().subscribe_to_ignore_user_list_changes().get();
++        let mut reactions = Vector::new();
++        for targets in ids.chunks(8) {
++            let lookups = targets.iter().map(|id| {
++                cache.find_event_relations(id, Some(vec![RelationType::Annotation]))
++            });
++            let pages = futures_util::future::join_all(lookups).await;
++            for (id, page) in targets.iter().zip(pages) {
++                let Ok(events) = page else { continue };
++                for event in events {
++                    // The store walks relations transitively. Only accept a
++                    // direct, unredacted reaction by a non-ignored sender.
++                    if let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Reaction(
++                        reaction,
++                    ))) = event.raw().deserialize()
++                        && let Some(original) = reaction.as_original()
++                        && original.content.relates_to.event_id == **id
++                        && !added.contains(&original.event_id)
++                        && !ignored.iter().any(|user| user == original.sender.as_str())
++                    {
++                        reactions.push_back(event);
++                    }
++                }
++            }
++        }
++        if !reactions.is_empty() {
++            self.handle_remote_aggregations(
++                vec![VectorDiff::Append { values: reactions }],
++                RemoteEventOrigin::Cache,
++            )
++            .await;
++        }
++    }
++
++    pub(super) async fn replace_focused_events(
++        &self,
++        events: Vec<TimelineEvent>,
++        origin: RemoteEventOrigin,
++    ) {
++        let ids = events.iter().filter_map(|e| e.event_id().map(ToOwned::to_owned)).collect();
++        self.replace_with_initial_remote_events(events, origin).await;
++        self.restore_focused_reactions(ids).await;
++    }
++
+     /// Initializes the configured timeline focus with appropriate data.
      ///
      /// Should be called only once after creation of the [`TimelineController`],
      /// with all its fields set.
@@ -2025,6 +2177,16 @@ diff -ruN a/src/timeline/controller/mod.rs b/src/timeline/controller/mod.rs
  
                  let has_events = !events.is_empty();
  
+@@ -1489,8 +1574,7 @@
+                     focus_thread_root.get_or_init(|| thread_root);
+                 }
+ 
+-                self.replace_with_initial_remote_events(events, RemoteEventOrigin::Pagination)
+-                    .await;
++                self.replace_focused_events(events, RemoteEventOrigin::Pagination).await;
+ 
+                 let task = self
+                     .room_data_provider
 diff -ruN a/src/timeline/controller/observable_items.rs b/src/timeline/controller/observable_items.rs
 --- a/src/timeline/controller/observable_items.rs
 +++ b/src/timeline/controller/observable_items.rs
@@ -2295,7 +2457,7 @@ diff -ruN a/src/timeline/mod.rs b/src/timeline/mod.rs
 diff -ruN a/src/timeline/tasks/bloat_tests.rs b/src/timeline/tasks/bloat_tests.rs
 --- a/src/timeline/tasks/bloat_tests.rs
 +++ b/src/timeline/tasks/bloat_tests.rs
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,563 @@
 +// Bloat regression coverage for this crate.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -2552,6 +2714,74 @@ diff -ruN a/src/timeline/tasks/bloat_tests.rs b/src/timeline/tasks/bloat_tests.r
 +        actual, expected,
 +        "thread reset replayed diffs included in its snapshot"
 +    );
++}
++
++#[async_test]
++async fn test_bloat_focused_history_includes_later_cached_reactions() {
++    use crate::timeline::{RoomExt, TimelineEventFocusThreadMode};
++    use matrix_sdk::test_utils::mocks::RoomContextResponseTemplate;
++
++    let server = MatrixMockServer::new().await;
++    let client = server.client_builder().build().await;
++    let room = server
++        .sync_joined_room(&client, room_id!("!likes:bloat.test"))
++        .await;
++    client.event_cache().subscribe().unwrap();
++    let (_cache, _owner) = room.event_cache().await.unwrap();
++    let peer = user_id!("@peer:bloat.test");
++    let own = client.user_id().unwrap();
++    let f = EventFactory::new().room(room.room_id()).sender(peer);
++    let id = EventId::parse("$older-message").unwrap();
++    let target = f.text_msg("Older message").event_id(&id).into_event();
++    let early = f.reaction(&id, "👍").into_event();
++    let late = f.reaction(&id, "👍").sender(own).into_event();
++    for event in [
++        target.clone(),
++        early.clone(),
++        f.text_msg("Outside the context").into_event(),
++        late,
++        f.reaction(&id, "👍").sender(own).into_event(),
++        f.reaction(&id, "❤️").sender(own).into_event(),
++    ] {
++        append(&client, &room, event).await;
++    }
++    server
++        .mock_room_event_context()
++        .match_event_id()
++        .ok(RoomContextResponseTemplate::new(target).events_after(vec![early]))
++        .mock_once()
++        .mount()
++        .await;
++    let timeline = room
++        .timeline_builder()
++        .with_focus(TimelineFocus::Event {
++            target: id.clone(),
++            num_context_events: 2,
++            thread_mode: TimelineEventFocusThreadMode::Automatic { hide_threaded_events: true },
++        })
++        .build()
++        .await
++        .unwrap();
++    let items = timeline.items().await;
++    let mut events = items.iter().filter_map(|item| item.as_event());
++    let row = events.next().unwrap();
++    assert_eq!(row.event_id(), Some(id.as_ref()));
++    assert!(events.next().is_none(), "live rows leaked into the context");
++    let likes = &row.content().reactions().unwrap()["👍"];
++    assert_eq!(likes.len(), 2);
++    assert!(likes.contains_key(own) && likes.contains_key(peer));
++
++    // A single removal clears both copies of our like. The peer's like
++    // and our other emoji stay selected for their respective senders.
++    for event in [ruma::event_id!("$remove-one"), ruma::event_id!("$remove-two")] {
++        server.mock_room_redact().ok(event).mock_once().mount().await;
++    }
++    assert!(!timeline.toggle_reaction(&row.identifier(), "👍").await.unwrap());
++    let row = timeline.item_by_event_id(&id).await.unwrap();
++    let likes = &row.content().reactions().unwrap()["👍"];
++    assert_eq!(likes.len(), 1);
++    assert!(likes.contains_key(peer));
++    assert!(row.content().reactions().unwrap()["❤️"].contains_key(own));
 +}
 +
 +#[async_test]
@@ -2852,7 +3082,7 @@ diff -ruN a/src/timeline/tasks.rs b/src/timeline/tasks.rs
  
                  timeline_controller
                      .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
-@@ -120,10 +132,8 @@
+@@ -120,13 +132,11 @@
                  // The updates might have lagged, but the room event cache might have
                  // events, so retrieve them and add them back again to the timeline,
                  // after clearing it.
@@ -2864,8 +3094,38 @@ diff -ruN a/src/timeline/tasks.rs b/src/timeline/tasks.rs
 +                event_focused_events_recv = subscriber;
  
                  timeline_controller
-                     .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
-@@ -164,7 +174,8 @@
+-                    .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
++                    .replace_focused_events(initial_events, RemoteEventOrigin::Cache)
+                     .await;
+ 
+                 continue;
+@@ -139,7 +149,25 @@
+             EventsOrigin::Pagination => RemoteEventOrigin::Pagination,
+             EventsOrigin::Cache => RemoteEventOrigin::Cache,
+         };
++        // A newly paged message can also have reactions outside this page.
++        use eyeball_im::VectorDiff;
++        let mut added = BTreeSet::new();
++        for diff in &update.diffs {
++            match diff {
++                VectorDiff::Append { values } | VectorDiff::Reset { values } => {
++                    added.extend(values.iter().filter_map(|e| e.event_id().map(ToOwned::to_owned)));
++                }
++                VectorDiff::PushFront { value }
++                | VectorDiff::PushBack { value }
++                | VectorDiff::Insert { value, .. }
++                | VectorDiff::Set { value, .. } => {
++                    added.extend(value.event_id().map(ToOwned::to_owned));
++                }
++                _ => {}
++            }
++        }
+         timeline_controller.handle_remote_events_with_diffs(update.diffs, origin).await;
++        timeline_controller.restore_focused_reactions(added).await;
+     }
+ }
+ 
+@@ -164,7 +192,8 @@
                  // The updates might have lagged, but the room event cache might
                  // have events, so retrieve them and add them back again to the
                  // timeline, after clearing it.
@@ -2875,7 +3135,7 @@ diff -ruN a/src/timeline/tasks.rs b/src/timeline/tasks.rs
  
                  continue;
              }
-@@ -223,21 +234,19 @@
+@@ -223,21 +252,19 @@
                  // The updates might have lagged, but the room event cache might have
                  // events, so retrieve them and add them back again to the timeline,
                  // after clearing it.
@@ -2909,7 +3169,7 @@ diff -ruN a/src/timeline/tasks.rs b/src/timeline/tasks.rs
                  continue;
              }
          };
-@@ -378,3 +387,6 @@
+@@ -378,3 +405,6 @@
          }
      }
  }

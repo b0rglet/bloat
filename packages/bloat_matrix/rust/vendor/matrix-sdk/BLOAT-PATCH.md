@@ -195,3 +195,20 @@ while the setting is turned off cannot outlive the erase that follows. A
 failure to keep loses only the copy; the redaction applies regardless. Changes
 of the setting are observable, so presentations can show or hide kept content.
 A patched SDK test covers the choice of content.
+
+## Reaction delivery
+
+A room may have a reaction the local device has not synced. Another client
+can have sent it while offline, or the server can have accepted a send just
+before the sending process exited. Some servers store a second annotation
+and others reject even an identical transaction as a duplicate, leaving
+the room queue blocked.
+
+For reactions only, the queue checks the target's annotations at delivery.
+It accepts an existing, unredacted reaction from the current account with
+the same target and key as completion, using its real event ID for dependent
+operations. It reads at most three pages of 100 within a three-second budget.
+If relations are unavailable or there is no match, normal delivery with the
+original transaction ID still applies. This cannot make simultaneous sends
+atomic across devices. The Tuwunel and Dendrite regressions count requests
+and raw stored events through a lost response, offline delivery and removal.

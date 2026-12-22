@@ -587,7 +587,7 @@ impl<P: RoomDataProvider> TimelineController<P> {
             reactions.get(key).is_some_and(|by_user| by_user.contains_key(user_id))
         });
         let previous = has_reaction
-            .then(|| state.meta.aggregations.find_reaction(&target, key, user_id).cloned())
+            .then(|| state.meta.aggregations.reactions_by(&target, key, user_id).next_back().cloned())
             .flatten();
 
         if has_reaction && previous.is_none() {
@@ -648,6 +648,18 @@ impl<P: RoomDataProvider> TimelineController<P> {
             return Ok(false);
         };
 
+        // Remove the whole selection on an explicit toggle off. Some
+        // homeservers accept several identical annotations from one sender.
+        let duplicates: BTreeSet<_> = state
+            .meta
+            .aggregations
+            .reactions_by(&target, key, user_id)
+            .filter_map(|reaction| match &reaction.own_id {
+                TimelineEventItemId::EventId(id) if id != &event_id => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+
         // Assume the redaction will work; we'll re-add the reaction if it didn't.
         let Some(annotated_event_id) =
             item.as_remote().map(|event_item| event_item.event_id.clone())
@@ -673,7 +685,13 @@ impl<P: RoomDataProvider> TimelineController<P> {
         drop(state);
 
         trace!("sending redact for a previous reaction");
-        if let Err(err) = self.room_data_provider.redact(&event_id, None, None).await {
+        let remove = async {
+            for duplicate in duplicates {
+                self.room_data_provider.redact(&duplicate, None, None).await?;
+            }
+            self.room_data_provider.redact(&event_id, None, None).await
+        };
+        if let Err(err) = remove.await {
             if let Some(reaction_info) = reaction_info {
                 debug!("sending redact failed, adding the reaction back to the list");
 
@@ -1448,6 +1466,68 @@ impl TimelineController {
         &self.room_data_provider
     }
 
+    /// A context page ends at its pagination boundary, but a reaction can be
+    /// much newer than the message it annotates. Feed stored reactions into
+    /// the normal aggregation registry without inserting rows into the page.
+    pub(super) async fn restore_focused_reactions(&self, added: BTreeSet<OwnedEventId>) {
+        if added.is_empty() {
+            return;
+        }
+        let items = self.items().await;
+        let ids: Vec<_> = items
+            .iter()
+            .filter_map(|item| item.as_event())
+            .filter(|event| event.content().reactions().is_some())
+            .filter_map(|event| event.event_id())
+            .filter(|id| added.contains(*id))
+            .collect();
+        let Ok((cache, _handles)) = self.room().event_cache().await else {
+            return;
+        };
+        let ignored = self.room().client().subscribe_to_ignore_user_list_changes().get();
+        let mut reactions = Vector::new();
+        for targets in ids.chunks(8) {
+            let lookups = targets.iter().map(|id| {
+                cache.find_event_relations(id, Some(vec![RelationType::Annotation]))
+            });
+            let pages = futures_util::future::join_all(lookups).await;
+            for (id, page) in targets.iter().zip(pages) {
+                let Ok(events) = page else { continue };
+                for event in events {
+                    // The store walks relations transitively. Only accept a
+                    // direct, unredacted reaction by a non-ignored sender.
+                    if let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Reaction(
+                        reaction,
+                    ))) = event.raw().deserialize()
+                        && let Some(original) = reaction.as_original()
+                        && original.content.relates_to.event_id == **id
+                        && !added.contains(&original.event_id)
+                        && !ignored.iter().any(|user| user == original.sender.as_str())
+                    {
+                        reactions.push_back(event);
+                    }
+                }
+            }
+        }
+        if !reactions.is_empty() {
+            self.handle_remote_aggregations(
+                vec![VectorDiff::Append { values: reactions }],
+                RemoteEventOrigin::Cache,
+            )
+            .await;
+        }
+    }
+
+    pub(super) async fn replace_focused_events(
+        &self,
+        events: Vec<TimelineEvent>,
+        origin: RemoteEventOrigin,
+    ) {
+        let ids = events.iter().filter_map(|e| e.event_id().map(ToOwned::to_owned)).collect();
+        self.replace_with_initial_remote_events(events, origin).await;
+        self.restore_focused_reactions(ids).await;
+    }
+
     /// Initializes the configured timeline focus with appropriate data.
     ///
     /// Should be called only once after creation of the [`TimelineController`],
@@ -1494,8 +1574,7 @@ impl TimelineController {
                     focus_thread_root.get_or_init(|| thread_root);
                 }
 
-                self.replace_with_initial_remote_events(events, RemoteEventOrigin::Pagination)
-                    .await;
+                self.replace_focused_events(events, RemoteEventOrigin::Pagination).await;
 
                 let task = self
                     .room_data_provider

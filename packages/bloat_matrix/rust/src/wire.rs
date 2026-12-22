@@ -222,13 +222,23 @@ record!(
 );
 record!(MessageVersion, body, formatted_body, timestamp_ms);
 record!(
+    TimelineMembership,
+    message_index,
+    id,
+    user_id,
+    name,
+    timestamp_ms,
+    joined
+);
+record!(
     TimelineUpdate,
     subscription_id,
     sequence,
     messages,
     read_event_id,
     fully_read_event_id,
-    read_start_known
+    read_start_known,
+    membership_changes
 );
 record!(
     VerificationUpdate,

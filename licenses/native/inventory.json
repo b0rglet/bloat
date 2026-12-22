@@ -7802,7 +7802,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-ui",
         "upstream_archive_sha256": "e43a190b56df060b5a901d0e783e04002612981d1fef9562a44bf69330bb5257",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-ui/matrix-sdk-ui-0.19.1.crate",
-        "source_tree_sha256": "7533113e7e47943acbbb1b3e8dd1c428a3bbb90ae7a3a174d5419a1c58982e1a"
+        "source_tree_sha256": "c9341a3626312c3a1d9baa17d4b7130364bc3e95bb63c28c505189386a0400ae"
       },
       "notices": [
         {
@@ -7835,7 +7835,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "4e5eb8a8a9d105c5d0fa48c8ab1e31e9ff7aeeb6849caaa6d1faed0779246f26"
+        "source_tree_sha256": "c2879c0be03acfe4bf8e66aee715c50d191ae12b7dc1be0eb853b4d878e226b3"
       },
       "notices": [
         {

@@ -288,6 +288,23 @@ TimelineBatch toTimelineBatch(
   messages: update.messages
       .map((message) => _timelineMessage(message, userId: userId))
       .toList(growable: false),
+  membershipChanges: [
+    for (final change in update.membershipChanges)
+      (
+        messageIndex: change.messageIndex,
+        notice: ChatMessage(
+          id: change.id,
+          senderId: change.userId,
+          senderName: change.name,
+          body: change.joined ? 'joined the room' : 'left the room',
+          timestamp: matrixTimestamp(change.timestampMs),
+          timestampKnown: isKnownMatrixTimestamp(change.timestampMs),
+          kind: MessageKind.membership,
+          isOwn: change.userId == userId,
+          notifiable: false,
+        ),
+      ),
+  ],
 );
 
 ChatMessage _timelineMessage(

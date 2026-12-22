@@ -558,6 +558,13 @@ Flutter textures, so frames go from VideoToolbox or the camera to the
 screen without passing through Dart. A block address the app did not make
 is undefined behaviour, as with any pointer.
 
+ABI 48 appends a list of up to 500 joins and voluntary leaves to each
+`TimelineUpdate`. Each record carries the number of preceding messages in
+that update (u32), row ID, user ID, display name, timestamp (i64 ms) and
+joined flag. SDK order is preserved even when timestamps coincide. The
+list is empty in threads. These notices never consume the 500-message
+window or participate in read tracking.
+
 ABI 40 adds operation 223, which takes a room, a read-through event and at
 most 100 event IDs, and returns those that the room's event cache places at
 or before that event, leaving out thread replies by their cleartext
@@ -735,6 +742,23 @@ its current SDK identifier across local-echo acknowledgement. Cancellation and
 retry take SDK transaction IDs. Replies and edits use the SDK's relation-aware
 APIs, and mutations remain on its durable send queue. Failed removals expose
 cancel rather than retry because the SDK removal handle has no retry operation.
+
+Focused history also uses the SDK room cache for reactions received outside
+the loaded page. The summary, selected state, participant list and removal
+action all use the same SDK aggregation. After adding a reaction, Bloat keeps
+the room lock until the SDK timeline observes its local echo, with a one-second
+limit. This closes the gap in which an immediate second toggle could enqueue
+a duplicate reaction and block later sends.
+
+Before delivering a reaction, the SDK queue checks the message's server
+annotations for the current user's exact emoji. This also runs after offline
+delivery resumes or a send loses its acknowledgement. An existing reaction
+satisfies the queued request with its original event ID. The lookup is
+limited to three pages of 100 events and three seconds. If it cannot find a
+match, the usual transaction-ID-based send proceeds. Two devices sending
+simultaneously can still race on a server that allows duplicate annotations.
+On explicit removal, the SDK redacts all loaded copies for that user, message
+and emoji. No reactions are removed in the background.
 
 ## Validation on macOS ARM64
 

@@ -271,6 +271,8 @@ class TimelinePosition {
     _snapshotAtLatest = pixels <= 2;
     final completeAnchors = <ScrollAnchor>[], partialAnchors = <ScrollAnchor>[];
     for (final row in rows) {
+      // Membership notices can disappear as soon as the setting changes.
+      if (row.message.kind == MessageKind.membership) continue;
       (complete(row) ? completeAnchors : partialAnchors).add(
         ScrollAnchor(
           messageId: row.message.id,

@@ -11,7 +11,6 @@ use matrix_sdk::ruma::{
 };
 use serde_json::{Value, json};
 
-use super::tests::map_window;
 use super::*;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 
@@ -514,7 +513,10 @@ impl Worker {
                     .timelines
                     .get(text(args, "room")?)
                     .ok_or("Timeline is not open")?;
-                let mut messages = map_window(timeline.items().await.iter().map(Arc::as_ref));
+                let mut messages = map_window_for_user(
+                    timeline.items().await.iter().map(Arc::as_ref),
+                    session.client.user_id(),
+                );
                 super::super::message_actions::attach_pending_changes(
                     timeline.room(),
                     &mut messages,
@@ -534,6 +536,10 @@ impl Worker {
                     "edited": message.edited, "deleted_body": message.deleted_body,
                     "deleted_formatted_body": message.deleted_formatted_body,
                     "formatted": message.formatted_body,
+                    "reactions": message.reactions.iter().map(|reaction| json!({
+                        "key":reaction.key,"count":reaction.count,"selected":reaction.selected,
+                        "pending":reaction.pending,"failed":reaction.failed
+                    })).collect::<Vec<_>>(),
                     "changes": message.pending_changes.iter().map(|change| json!({"transaction":change.transaction_id,
                         "kind":change.kind,"failed":change.failed,"retry":change.can_retry})).collect::<Vec<_>>()
                 })).collect::<Vec<_>>()))

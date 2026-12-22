@@ -429,6 +429,7 @@ impl ChatSession {
             return Ok(());
         }
         let timeline = opened?;
+        let is_room = thread_root.is_none();
         let opened_us = trace.map(|start| start.elapsed().as_micros());
         let cancel = self.stop.child_token();
         {
@@ -510,6 +511,11 @@ impl ChatSession {
                 .or_else(|| initial_anchor.clone());
             let (fully_read_event_id, read_start_known) =
                 super::read_state::read_context(items.iter().map(Arc::as_ref), &messages, anchor);
+            let membership_changes = if is_room {
+                super::presentation::membership_changes(items.iter().map(Arc::as_ref), &messages)
+            } else {
+                Vec::new()
+            };
             let diagnostic_counts = trace.filter(|_| sequence == 0).map(|_| {
                 (
                     messages.len(),
@@ -530,6 +536,7 @@ impl ChatSession {
                         .map(|r| r.event_id.to_string()),
                     fully_read_event_id,
                     read_start_known,
+                    membership_changes,
                 })
                 .await
                 .is_err()

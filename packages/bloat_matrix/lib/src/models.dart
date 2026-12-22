@@ -456,6 +456,24 @@ class RoomMediaPage {
   final int scanned, missingKeys, skippedItems;
 }
 
+/// A join or voluntary departure, ordered by the SDK alongside messages.
+class TimelineMembership {
+  const TimelineMembership({
+    required this.messageIndex,
+    required this.id,
+    required this.userId,
+    required this.name,
+    required this.timestampMs,
+    required this.joined,
+  });
+
+  /// Number of messages preceding this change in the same update.
+  final int messageIndex;
+  final String id, userId, name;
+  final int timestampMs;
+  final bool joined;
+}
+
 class TimelineUpdate {
   const TimelineUpdate({
     required this.subscriptionId,
@@ -464,12 +482,14 @@ class TimelineUpdate {
     this.readEventId,
     this.fullyReadEventId,
     this.readStartKnown = false,
+    this.membershipChanges = const [],
   });
   final int subscriptionId;
   final int sequence;
   final List<TimelineMessage> messages;
   final String? readEventId, fullyReadEventId;
   final bool readStartKnown;
+  final List<TimelineMembership> membershipChanges;
 }
 
 class VerificationUpdate {

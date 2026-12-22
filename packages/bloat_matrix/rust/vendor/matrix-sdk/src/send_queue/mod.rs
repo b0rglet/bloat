@@ -1126,6 +1126,46 @@ impl RoomSendQueue {
         info!("exited sending task");
     }
 
+    /// A reaction can already exist on another device or after the server
+    /// accepted a send whose response we lost. Check at delivery time, when
+    /// offline work also runs. The local echo needn't wait for this lookup.
+    async fn existing_reaction(room: &Room, target: &Annotation) -> Option<OwnedEventId> {
+        use ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, relation::RelationType};
+
+        use crate::room::{IncludeRelations, RelationsOptions};
+
+        let mut options = RelationsOptions {
+            include_relations: IncludeRelations::RelationsOfTypeAndEventType(
+                RelationType::Annotation,
+                TimelineEventType::Reaction,
+            ),
+            limit: Some(ruma::uint!(100)),
+            ..Default::default()
+        };
+        // Bound the work even on messages with thousands of reactions.
+        for _ in 0..3 {
+            let page = room.relations(target.event_id.clone(), options.clone()).await.ok()?;
+            for event in page.chunk {
+                if let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Reaction(
+                    reaction,
+                ))) = event.raw().deserialize()
+                    && let Some(original) = reaction.as_original()
+                    && original.sender == room.own_user_id()
+                    && original.content.relates_to.event_id == target.event_id
+                    && original.content.relates_to.key == target.key
+                {
+                    return Some(original.event_id.clone());
+                }
+            }
+            let Some(next) = page.next_batch_token else { break };
+            if options.from.as_ref() == Some(&next) {
+                break;
+            }
+            options.from = Some(next);
+        }
+        None
+    }
+
     /// Handles a single request and returns the [`SentRequestKey`] on success
     /// (unless the request was cancelled, in which case it'll return
     /// `None`).
@@ -1137,6 +1177,20 @@ impl RoomSendQueue {
     ) -> Result<(Option<SentRequestKey>, Option<EncryptionInfo>), crate::Error> {
         match request.kind {
             QueuedRequestKind::Event { content } => {
+                // Reuse the actual event ID for queue dependents, in particular
+                // an undo. Slow or unsupported relations must not block sends.
+                if content.raw().1 == "m.reaction"
+                    && let Ok(AnyMessageLikeEventContent::Reaction(reaction)) = content.deserialize()
+                    && let Ok(Some(event_id)) = matrix_sdk_common::timeout::timeout(
+                        Self::existing_reaction(room, &reaction.relates_to),
+                        Duration::from_secs(3),
+                    )
+                    .await
+                {
+                    let (event, event_type) = content.into_raw();
+                    return Ok((Some(SentRequestKey::Event { event_id, event, event_type }), None));
+                }
+
                 let (event, event_type) = content.into_raw();
 
                 let result = room

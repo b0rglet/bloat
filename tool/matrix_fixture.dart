@@ -623,6 +623,7 @@ class FaultProxy {
   final acceptedUpload = FixtureSignal(), releaseUpload = FixtureSignal();
   final acceptedSend = FixtureSignal(), releaseSend = FixtureSignal();
   final sendTransactions = <String>[], rejectedTransactions = <String>[];
+  final reactionTransactions = <String>[];
   final _connections = <_ProxyConnection>{};
   bool _closed = false;
 
@@ -996,8 +997,10 @@ class FaultProxy {
         }
       }
       final send = path.contains('/send/m.room.encrypted/');
+      final reaction = path.contains('/send/m.reaction/');
       if (send) sendTransactions.add(path.split('/').last);
-      if (send && success && holdNextSend) {
+      if (reaction) reactionTransactions.add(path.split('/').last);
+      if ((send || reaction) && success && holdNextSend) {
         holdNextSend = false;
         acceptedSend.set();
         try {

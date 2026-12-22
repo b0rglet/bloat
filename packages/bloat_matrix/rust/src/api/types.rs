@@ -326,6 +326,18 @@ pub struct VerificationOffer {
     pub device_id: String,
 }
 
+/// A display-only room notice. The index counts preceding messages in this
+/// snapshot, preserving SDK order even when timestamps match or run backwards.
+#[derive(Clone, Debug)]
+pub struct TimelineMembership {
+    pub message_index: u32,
+    pub id: String,
+    pub user_id: String,
+    pub name: String,
+    pub timestamp_ms: i64,
+    pub joined: bool,
+}
+
 /// Each update is a complete, bounded view, so a consumer can safely resynchronize.
 #[derive(Clone, Debug)]
 pub struct TimelineUpdate {
@@ -335,6 +347,7 @@ pub struct TimelineUpdate {
     pub read_event_id: Option<String>,
     pub fully_read_event_id: Option<String>,
     pub read_start_known: bool,
+    pub membership_changes: Vec<TimelineMembership>,
 }
 
 // Deliberately no Debug implementation: this contains an access token.

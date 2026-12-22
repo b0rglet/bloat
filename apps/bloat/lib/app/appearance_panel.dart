@@ -286,6 +286,14 @@ class _AppearanceContentState extends State<AppearanceContent> {
                   _change(_preferences.copyWith(showInlineImages: value)),
             ),
             BloatSwitchTile(
+              key: const ValueKey('show-joins-and-leaves'),
+              dense: true,
+              title: const Text('Show joins and leaves'),
+              value: _preferences.showJoinsAndLeaves,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(showJoinsAndLeaves: value)),
+            ),
+            BloatSwitchTile(
               key: const ValueKey('show-deleted-messages'),
               dense: true,
               title: const Text('Show deleted messages'),

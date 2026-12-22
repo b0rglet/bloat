@@ -476,6 +476,14 @@ fn main() -> io::Result<()> {
         read_event_id: Some("$read-marker".into()),
         fully_read_event_id: None,
         read_start_known: true,
+        membership_changes: vec![TimelineMembership {
+            message_index: 1,
+            id: "member-row".into(),
+            user_id: "@alex:test".into(),
+            name: "Alex 🦀".into(),
+            timestamp_ms: 1_800_000_000_123,
+            joined: true,
+        }],
     }
     .write(&mut bytes);
     RoomChange {

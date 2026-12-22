@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,214 @@
 +# Private room-cache publication ordering patch
 +
 +The local echo snapshot also omits requests with a persisted cancellation
@@ -199,6 +199,23 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +failure to keep loses only the copy; the redaction applies regardless. Changes
 +of the setting are observable, so presentations can show or hide kept content.
 +A patched SDK test covers the choice of content.
++
++## Reaction delivery
++
++A room may have a reaction the local device has not synced. Another client
++can have sent it while offline, or the server can have accepted a send just
++before the sending process exited. Some servers store a second annotation
++and others reject even an identical transaction as a duplicate, leaving
++the room queue blocked.
++
++For reactions only, the queue checks the target's annotations at delivery.
++It accepts an existing, unredacted reaction from the current account with
++the same target and key as completion, using its real event ID for dependent
++operations. It reads at most three pages of 100 within a three-second budget.
++If relations are unavailable or there is no match, normal delivery with the
++original transaction ID still applies. This cannot make simultaneous sends
++atomic across devices. The Tuwunel and Dendrite regressions count requests
++and raw stored events through a lost response, offline delivery and removal.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -7293,7 +7310,75 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                          {
                              warn!("unable to mark request as wedged: {storage_error}");
                          }
-@@ -1110,64 +1168,117 @@
+@@ -1068,6 +1126,46 @@
+         info!("exited sending task");
+     }
+ 
++    /// A reaction can already exist on another device or after the server
++    /// accepted a send whose response we lost. Check at delivery time, when
++    /// offline work also runs. The local echo needn't wait for this lookup.
++    async fn existing_reaction(room: &Room, target: &Annotation) -> Option<OwnedEventId> {
++        use ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, relation::RelationType};
++
++        use crate::room::{IncludeRelations, RelationsOptions};
++
++        let mut options = RelationsOptions {
++            include_relations: IncludeRelations::RelationsOfTypeAndEventType(
++                RelationType::Annotation,
++                TimelineEventType::Reaction,
++            ),
++            limit: Some(ruma::uint!(100)),
++            ..Default::default()
++        };
++        // Bound the work even on messages with thousands of reactions.
++        for _ in 0..3 {
++            let page = room.relations(target.event_id.clone(), options.clone()).await.ok()?;
++            for event in page.chunk {
++                if let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Reaction(
++                    reaction,
++                ))) = event.raw().deserialize()
++                    && let Some(original) = reaction.as_original()
++                    && original.sender == room.own_user_id()
++                    && original.content.relates_to.event_id == target.event_id
++                    && original.content.relates_to.key == target.key
++                {
++                    return Some(original.event_id.clone());
++                }
++            }
++            let Some(next) = page.next_batch_token else { break };
++            if options.from.as_ref() == Some(&next) {
++                break;
++            }
++            options.from = Some(next);
++        }
++        None
++    }
++
+     /// Handles a single request and returns the [`SentRequestKey`] on success
+     /// (unless the request was cancelled, in which case it'll return
+     /// `None`).
+@@ -1079,6 +1177,20 @@
+     ) -> Result<(Option<SentRequestKey>, Option<EncryptionInfo>), crate::Error> {
+         match request.kind {
+             QueuedRequestKind::Event { content } => {
++                // Reuse the actual event ID for queue dependents, in particular
++                // an undo. Slow or unsupported relations must not block sends.
++                if content.raw().1 == "m.reaction"
++                    && let Ok(AnyMessageLikeEventContent::Reaction(reaction)) = content.deserialize()
++                    && let Ok(Some(event_id)) = matrix_sdk_common::timeout::timeout(
++                        Self::existing_reaction(room, &reaction.relates_to),
++                        Duration::from_secs(3),
++                    )
++                    .await
++                {
++                    let (event, event_type) = content.into_raw();
++                    return Ok((Some(SentRequestKey::Event { event_id, event, event_type }), None));
++                }
++
+                 let (event, event_type) = content.into_raw();
+ 
+                 let result = room
+@@ -1110,64 +1222,117 @@
                  trace!(%relates_to, "uploading media related to event");
  
                  let fut = async move {
@@ -7459,7 +7544,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                      };
  
                      let uri = match &media_source {
-@@ -1210,13 +1321,21 @@
+@@ -1210,13 +1375,21 @@
  
              QueuedRequestKind::Redaction { redacts, reason } => {
                  let result = room
@@ -7483,7 +7568,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                      None,
                  ))
              }
-@@ -1244,10 +1363,10 @@
+@@ -1244,10 +1417,10 @@
      /// [`SendQueueUpdate`].
      fn send_update(&self, update: RoomSendQueueUpdate) {
          let _ = self.inner.update_sender.send(update.clone());
@@ -7498,7 +7583,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  }
  
-@@ -1258,7 +1377,10 @@
+@@ -1258,7 +1431,10 @@
      update: RoomSendQueueUpdate,
  ) {
      let _ = update_sender.send(update.clone());
@@ -7510,7 +7595,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  }
  
  impl From<&crate::Error> for QueueWedgeError {
-@@ -1268,11 +1390,15 @@
+@@ -1268,11 +1444,15 @@
              crate::Error::OlmError(error) => match &**error {
                  OlmError::SessionRecipientCollectionError(error) => match error {
                      SessionRecipientCollectionError::VerifiedUserHasUnsignedDevice(user_map) => {
@@ -7528,7 +7613,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                      }
  
                      SessionRecipientCollectionError::CrossSigningNotSetup
-@@ -1280,13 +1406,17 @@
+@@ -1280,13 +1460,17 @@
                          QueueWedgeError::CrossVerificationRequired
                      }
                  },
@@ -7548,7 +7633,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          }
      }
  }
-@@ -1391,7 +1521,9 @@
+@@ -1391,7 +1575,9 @@
  impl StoreLockGuard {
      /// Get a client from the locked state, useful to get a handle on a store.
      fn client(&self) -> Result<Client, RoomSendQueueStorageError> {
@@ -7559,7 +7644,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  }
  
-@@ -1430,11 +1562,32 @@
+@@ -1430,11 +1616,32 @@
      fn new(client: WeakClient, room: OwnedRoomId) -> Self {
          Self {
              room_id: room,
@@ -7593,7 +7678,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      /// Push a new event to be sent in the queue, with a default priority of 0.
      ///
      /// Returns the transaction id chosen to identify the request.
-@@ -1471,8 +1624,11 @@
+@@ -1471,8 +1678,11 @@
      ) -> Result<Option<(QueuedRequest, Option<oneshot::Receiver<()>>)>, RoomSendQueueStorageError>
      {
          let mut guard = self.store.lock().await;
@@ -7607,7 +7692,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          // Only ever consider the head of the queue: requests must be sent in the
          // order they were queued, so a wedged request (which failed to be sent with an
-@@ -1512,7 +1668,9 @@
+@@ -1512,7 +1722,9 @@
      async fn mark_as_not_being_sent(&self, transaction_id: &TransactionId) {
          let was_being_sent = self.store.lock().await.being_sent.take();
  
@@ -7618,7 +7703,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          if prev_txn != Some(transaction_id) {
              error!(prev_txn = ?prev_txn, "previous active request didn't match that we expect (after transient error)");
          }
-@@ -1530,7 +1688,9 @@
+@@ -1530,7 +1742,9 @@
          let mut guard = self.store.lock().await;
          let was_being_sent = guard.being_sent.take();
  
@@ -7629,7 +7714,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          if prev_txn != Some(transaction_id) {
              error!(
                  ?prev_txn,
-@@ -1572,7 +1732,9 @@
+@@ -1572,7 +1786,9 @@
          let mut guard = self.store.lock().await;
          let was_being_sent = guard.being_sent.take();
  
@@ -7640,7 +7725,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          if prev_txn != Some(transaction_id) {
              error!(
                  ?prev_txn,
-@@ -1588,7 +1750,9 @@
+@@ -1588,7 +1804,9 @@
              .mark_dependent_queued_requests_as_ready(&self.room_id, transaction_id, parent_key)
              .await?;
  
@@ -7651,7 +7736,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          if !removed {
              warn!(txn_id = %transaction_id, "request marked as sent was missing from storage");
-@@ -1612,7 +1776,10 @@
+@@ -1612,7 +1830,10 @@
      ) -> Result<bool, RoomSendQueueStorageError> {
          let guard = self.store.lock().await;
  
@@ -7663,7 +7748,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              == Some(transaction_id)
          {
              // Save the intent to redact the event.
-@@ -1655,7 +1822,10 @@
+@@ -1655,7 +1876,10 @@
      ) -> Result<bool, RoomSendQueueStorageError> {
          let guard = self.store.lock().await;
  
@@ -7675,7 +7760,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              == Some(transaction_id)
          {
              // Save the intent to edit the associated event.
-@@ -1667,7 +1837,9 @@
+@@ -1667,7 +1891,9 @@
                      transaction_id,
                      ChildTransactionId::new(),
                      MilliSecondsSinceUnixEpoch::now(),
@@ -7686,7 +7771,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  )
                  .await?;
  
-@@ -1705,35 +1877,104 @@
+@@ -1705,35 +1931,104 @@
          // There's only a single media to be sent, so it has at most one thumbnail.
          let thumbnail_file_sizes = vec![thumbnail.as_ref().map(|t| t.file_size)];
  
@@ -7818,7 +7903,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          Ok(())
      }
-@@ -1761,8 +2002,12 @@
+@@ -1761,8 +2056,12 @@
              return Ok(());
          };
  
@@ -7833,7 +7918,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          let thumbnail_info = self
              .push_thumbnail_and_media_uploads(
-@@ -1776,8 +2021,10 @@
+@@ -1776,8 +2075,10 @@
              )
              .await?;
  
@@ -7846,7 +7931,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          thumbnail_file_sizes.push(thumbnail.as_ref().map(|t| t.file_size));
  
          let mut last_upload_file_txn = upload_file_txn.clone();
-@@ -1863,7 +2110,9 @@
+@@ -1863,7 +2164,9 @@
              )
              .await?;
  
@@ -7857,7 +7942,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          Ok(())
      }
-@@ -1874,9 +2123,10 @@
+@@ -1874,9 +2177,10 @@
      /// the media itself. Otherwise, pushes a
      /// [`QueuedRequestKind::MediaUpload`] to upload the media directly.
      #[allow(clippy::too_many_arguments)]
@@ -7869,7 +7954,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          content_type: &Mime,
          send_event_txn: OwnedTransactionId,
          created_at: MilliSecondsSinceUnixEpoch,
-@@ -1893,8 +2143,24 @@
+@@ -1893,8 +2197,24 @@
          {
              let upload_thumbnail_txn = thumbnail_info.txn.clone();
  
@@ -7895,7 +7980,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  .save_send_queue_request(
                      &self.room_id,
                      upload_thumbnail_txn.clone(),
-@@ -1909,24 +2175,11 @@
+@@ -1909,24 +2229,11 @@
                      },
                      Self::LOW_PRIORITY,
                  )
@@ -7924,7 +8009,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              Ok(Some(thumbnail_info))
          } else {
              // Save the file upload as its own request, not a dependent one.
-@@ -1966,7 +2219,10 @@
+@@ -1966,7 +2273,10 @@
          let requests = store.load_send_queue_requests(&self.room_id).await?;
  
          // If the target event has been already sent, abort immediately.
@@ -7936,7 +8021,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              // We didn't find it as a queued request; try to find it as a dependent queued
              // request.
              let dependent_requests = store.load_dependent_queued_requests(&self.room_id).await?;
-@@ -2007,20 +2263,40 @@
+@@ -2007,20 +2317,40 @@
  
          let queued_requests = store.load_send_queue_requests(&self.room_id).await?;
  
@@ -7980,7 +8065,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              Some(LocalEcho {
                  transaction_id: queued.transaction_id.clone(),
                  content: match queued.kind {
-@@ -2056,10 +2332,13 @@
+@@ -2056,10 +2386,13 @@
              })
          });
  
@@ -7998,7 +8083,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  DependentQueuedRequestKind::EditEvent { .. }
                  | DependentQueuedRequestKind::RedactEvent
                  | DependentQueuedRequestKind::RedactEventWithReason { .. } => {
-@@ -2123,7 +2402,10 @@
+@@ -2123,7 +2456,10 @@
                  }
  
                  #[cfg(feature = "unstable-msc4274")]
@@ -8010,7 +8095,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                      // Materialize as an event local echo.
                      self.create_gallery_local_echo(
                          dep.own_transaction_id,
-@@ -2153,7 +2435,9 @@
+@@ -2153,7 +2489,9 @@
          // If any of the uploads wedged, the gallery event is wedged too.
          let send_error = item_infos.iter().find_map(|i| {
              media_upload_errors.remove(&i.file_upload).or_else(|| {
@@ -8021,7 +8106,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              })
          });
  
-@@ -2411,7 +2695,10 @@
+@@ -2411,7 +2749,10 @@
              }
  
              #[cfg(feature = "unstable-msc4274")]
@@ -8033,7 +8118,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  let Some(parent_key) = parent_key else {
                      // Not finished yet, we should retry later => false.
                      return Ok(false);
-@@ -2477,7 +2764,10 @@
+@@ -2477,7 +2818,10 @@
          for dependent in canonicalized_dependent_requests {
              let dependent_id = dependent.own_transaction_id.clone();
  
@@ -8045,7 +8130,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  Ok(should_remove) => {
                      if should_remove {
                          // The dependent request has been successfully applied, forget about it.
-@@ -2820,7 +3110,12 @@
+@@ -2820,7 +3164,12 @@
          transaction_id: OwnedTransactionId,
          created_at: MilliSecondsSinceUnixEpoch,
      ) -> Self {
@@ -8059,7 +8144,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      fn nyi_for_uploads(&self) -> Result<(), RoomSendQueueStorageError> {
-@@ -2864,9 +3159,10 @@
+@@ -2864,9 +3213,10 @@
                  self.room.inner.notifier.notify_one();
  
                  // Propagate a cancelled update.
@@ -8073,7 +8158,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
                  return Ok(true);
              }
-@@ -2883,9 +3179,10 @@
+@@ -2883,9 +3233,10 @@
              self.room.inner.notifier.notify_one();
  
              // Propagate a cancelled update too.
@@ -8087,7 +8172,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -2909,17 +3206,24 @@
+@@ -2909,17 +3260,24 @@
  
          let serializable = SerializableEventContent::from_raw(new_content, event_type);
  
@@ -8117,7 +8202,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -2969,10 +3273,11 @@
+@@ -2969,10 +3327,11 @@
                  .map_err(RoomSendQueueStorageError::JsonSerialization)?;
  
              // Propagate a replaced update too.
@@ -8133,7 +8218,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -3004,7 +3309,10 @@
+@@ -3004,7 +3363,10 @@
                  .map_err(RoomSendQueueError::StorageError)?;
  
              if let Some(txn) = &handles.upload_thumbnail_txn {
@@ -8145,7 +8230,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              }
          }
  
-@@ -3030,8 +3338,12 @@
+@@ -3030,8 +3392,12 @@
          trace!("received an intent to react");
  
          let created_at = MilliSecondsSinceUnixEpoch::now();
@@ -8160,7 +8245,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          {
              trace!("successfully queued react");
  
-@@ -3044,16 +3356,17 @@
+@@ -3044,16 +3410,17 @@
                  transaction_id: reaction_txn_id.clone(),
              };
  
@@ -8188,7 +8273,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(Some(send_handle))
          } else {
-@@ -3076,7 +3389,10 @@
+@@ -3076,7 +3443,10 @@
      /// Creates a new [`SendReactionHandle`].
      #[cfg(test)]
      pub(crate) fn new(room: RoomSendQueue, transaction_id: ChildTransactionId) -> Self {
@@ -8200,7 +8285,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      /// Abort the sending of the reaction.
-@@ -3084,13 +3400,20 @@
+@@ -3084,13 +3454,20 @@
      /// Will return true if the reaction could be aborted, false if it's been
      /// sent (and there's no matching local echo anymore).
      pub async fn abort(&self) -> Result<bool, RoomSendQueueStorageError> {
@@ -8225,7 +8310,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              return Ok(true);
          }
-@@ -3128,7 +3451,10 @@
+@@ -3128,7 +3505,10 @@
      /// Creates a new [`SendRedactionHandle`].
      #[cfg(test)]
      pub(crate) fn new(room: RoomSendQueue, transaction_id: OwnedTransactionId) -> Self {
@@ -8237,7 +8322,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      /// Abort the sending of the redaction.
-@@ -3147,9 +3473,10 @@
+@@ -3147,9 +3527,10 @@
              self.room.inner.notifier.notify_one();
  
              // Propagate a cancelled update too.
@@ -8251,7 +8336,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -3217,7 +3544,10 @@
+@@ -3217,7 +3598,10 @@
          }
      }
  
@@ -8263,7 +8348,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  }
  
  #[cfg(all(test, not(target_family = "wasm")))]
-@@ -3239,6 +3569,134 @@
+@@ -3239,6 +3623,134 @@
      use super::canonicalize_dependent_requests;
      use crate::{client::WeakClient, test_utils::logged_in_client};
  
@@ -8398,7 +8483,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      #[test]
      fn test_canonicalize_dependent_events_created_at() {
          // Test to ensure the created_at field is being serialized and retrieved
-@@ -3385,7 +3843,10 @@
+@@ -3385,7 +3897,10 @@
          let res = canonicalize_dependent_requests(&inputs);
  
          assert_eq!(res.len(), 1);
@@ -8410,7 +8495,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          assert_eq!(res[0].parent_transaction_id, txn);
      }
  
-@@ -3481,7 +3942,9 @@
+@@ -3481,7 +3996,9 @@
          let react_id = ChildTransactionId::new();
          let react = DependentQueuedRequest {
              own_transaction_id: react_id.clone(),

@@ -336,6 +336,12 @@ Future<void> desktopTests() async {
         'The native thread fixture capture did not complete.',
       );
     }
+    // One picker reaction and one quick thumbs up. An SDK timeline can
+    // collapse duplicates from the same sender into a single visible like.
+    if (proxy.reactionTransactions.length != 2 ||
+        proxy.reactionTransactions.toSet().length != 2) {
+      throw const ToolFailure('Expected one request per reaction gesture.');
+    }
   } finally {
     try {
       await proxy?.close();
@@ -406,7 +412,11 @@ Future<void> main(List<String> arguments) => toolMain(() async {
       } finally {
         // macOS rebuilds the normal application after the fixture identity.
         if (Platform.isMacOS) {
-          await restoreNormalBuilds(Platform.environment, 'debug', debug: false);
+          await restoreNormalBuilds(
+            Platform.environment,
+            'debug',
+            debug: false,
+          );
         }
       }
     }

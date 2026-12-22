@@ -958,15 +958,14 @@ impl Aggregations {
         self.inverted_map.get(item)
     }
 
-    /// Find the latest reaction with the given key sent by `sender` on
-    /// `target`.
-    pub fn find_reaction(
-        &self,
+    /// A single displayed reaction may have several underlying event IDs.
+    pub fn reactions_by<'a>(
+        &'a self,
         target: &TimelineEventItemId,
-        key: &str,
-        sender: &UserId,
-    ) -> Option<&Aggregation> {
-        self.related_events.get(target)?.iter().rev().find(|agg| {
+        key: &'a str,
+        sender: &'a UserId,
+    ) -> impl DoubleEndedIterator<Item = &'a Aggregation> {
+        self.related_events.get(target).into_iter().flatten().filter(move |agg| {
             matches!(&agg.kind, AggregationKind::Reaction { key: k, sender: s, .. } if k == key && s == sender)
         })
     }

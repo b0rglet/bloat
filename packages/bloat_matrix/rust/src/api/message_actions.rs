@@ -207,15 +207,42 @@ impl ChatSession {
         }
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
-        if item.event_id().is_none()
-            || (item.content().as_message().is_none() && !item.content().is_sticker())
-        {
+        let Some(event_id) = item
+            .event_id()
+            .filter(|_| item.content().as_message().is_some() || item.content().is_sticker())
+        else {
             return Err(CoreError::invalid("This message cannot be reacted to yet."));
-        }
-        timeline
+        };
+        let added = timeline
             .toggle_reaction(&item.identifier(), &key)
             .await
             .map_err(|_| storage("Could not update this reaction. Try again."))?;
+        if added {
+            // Enqueue completes before the SDK timeline sees its local echo.
+            // Keep the room guard through that handoff. A second toggle in
+            // the gap would queue a duplicate and stall subsequent sends.
+            use futures_util::StreamExt;
+            let (_, updates) = timeline.subscribe().await;
+            futures_util::pin_mut!(updates);
+            let echo = async {
+                while let Some(row) = timeline.item_by_event_id(event_id).await {
+                    if row.content().reactions().is_some_and(|reactions| {
+                        reactions.get(&key).is_some_and(|senders| {
+                            senders.contains_key(timeline.room().own_user_id())
+                        })
+                    }) || updates.next().await.is_none()
+                    {
+                        break;
+                    }
+                }
+            };
+            // Never wait for a network acknowledgement or hold a closing
+            // timeline indefinitely. The SDK already owns the queued send.
+            tokio::select! {
+                _ = self.stop.cancelled() => {}
+                _ = tokio::time::timeout(std::time::Duration::from_secs(1), echo) => {}
+            }
+        }
         Ok(())
     }
 

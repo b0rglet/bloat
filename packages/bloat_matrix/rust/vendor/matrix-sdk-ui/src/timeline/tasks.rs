@@ -136,7 +136,7 @@ pub(in crate::timeline) async fn event_focused_task(
                 event_focused_events_recv = subscriber;
 
                 timeline_controller
-                    .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
+                    .replace_focused_events(initial_events, RemoteEventOrigin::Cache)
                     .await;
 
                 continue;
@@ -149,7 +149,25 @@ pub(in crate::timeline) async fn event_focused_task(
             EventsOrigin::Pagination => RemoteEventOrigin::Pagination,
             EventsOrigin::Cache => RemoteEventOrigin::Cache,
         };
+        // A newly paged message can also have reactions outside this page.
+        use eyeball_im::VectorDiff;
+        let mut added = BTreeSet::new();
+        for diff in &update.diffs {
+            match diff {
+                VectorDiff::Append { values } | VectorDiff::Reset { values } => {
+                    added.extend(values.iter().filter_map(|e| e.event_id().map(ToOwned::to_owned)));
+                }
+                VectorDiff::PushFront { value }
+                | VectorDiff::PushBack { value }
+                | VectorDiff::Insert { value, .. }
+                | VectorDiff::Set { value, .. } => {
+                    added.extend(value.event_id().map(ToOwned::to_owned));
+                }
+                _ => {}
+            }
+        }
         timeline_controller.handle_remote_events_with_diffs(update.diffs, origin).await;
+        timeline_controller.restore_focused_reactions(added).await;
     }
 }
 

@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'lib/matrix_case.dart';
 import 'lib/matrix_worker.dart';
+import 'lib/reaction_delivery.dart';
 import 'matrix_fixture.dart';
 
 void main() {
@@ -221,10 +222,19 @@ final coreProcessCases = <String, MatrixTest>{
           await c.a('paginate');
           return null;
         }, description: 'loaded history including the edit target');
+        // The seed burst can replace the sender's live window during a
+        // limited sync. Resolve a fresh edit handle for the same event
+        // without touching the reader's retained timeline.
+        await c.b('open', {'room': c.room, 'event': target['event']});
+        final editable = await c.waitMessage(
+          c.bob,
+          'Retained encrypted target',
+        );
+        expect(editable['event'], target['event']);
         await c.a('close_view', {'room': c.room});
         await c.b('edit', {
           'room': c.room,
-          'row': target['id'],
+          'row': editable['id'],
           'body': 'Updated while another room is open',
         });
         await c.waitMessage(c.bob, 'Updated while another room is open');
@@ -474,6 +484,72 @@ final coreProcessCases = <String, MatrixTest>{
           await restored.call('failed_room_send', args: {'room': c.room}),
           isNull,
         );
+      },
+  'ProcessReliabilityTests.test_one_like_even_after_lost_ack_and_stale_sync':
+      checkReactionDelivery,
+  'ProcessReliabilityTests.test_late_like_survives_focused_history_and_can_be_removed':
+      (c) async {
+        const peerFirst = 'Encrypted baseline';
+        const ownFirst = 'I reacted first';
+        final original = await c.waitMessage(c.alice, peerFirst);
+        final peer = await c.waitMessage(c.bob, peerFirst);
+        Map<String, dynamic> like(Map<String, dynamic> row) => {
+          'room': c.room,
+          'row': row['id'],
+          'key': '👍',
+        };
+        Future<Map<String, dynamic>> waitForLikes(
+          String body,
+          int count, {
+          required bool selected,
+        }) async {
+          final match = await eventually(() async {
+            final row = await c.waitMessage(c.alice, body);
+            final likes = (row['reactions'] as List).singleOrNull;
+            return likes != null &&
+                    likes['count'] == count &&
+                    likes['selected'] == selected &&
+                    likes['pending'] == false &&
+                    likes['failed'] == false
+                ? row
+                : null;
+          }, description: 'matching live and focused reaction counts');
+          return match!;
+        }
+
+        await c.b('react', like(peer));
+        await waitForLikes(peerFirst, 1, selected: false);
+        await c.b('send', {'room': c.room, 'body': ownFirst});
+        await c.a('react', like(await c.waitMessage(c.alice, ownFirst)));
+        final second = await waitForLikes(ownFirst, 1, selected: true);
+        // Either participant's like can fall outside the 30-event context.
+        // Let the reader sync between batches to keep the live window.
+        for (var i = 0; i < 40; i++) {
+          await c.b('send', {'room': c.room, 'body': 'Later message $i'});
+          if (i % 8 == 7) await c.waitMessage(c.alice, 'Later message $i');
+        }
+        await c.b('open', {'room': c.room, 'event': second['event']});
+        await c.b('react', like(await c.waitMessage(c.bob, ownFirst)));
+        await c.a('react', like(original));
+        await waitForLikes(ownFirst, 2, selected: true);
+        await waitForLikes(peerFirst, 2, selected: true);
+        await c.a('open', {'room': c.room, 'event': original['event']});
+        await waitForLikes(ownFirst, 2, selected: true);
+        final focused = await waitForLikes(peerFirst, 2, selected: true);
+        await c.a('react', like(focused));
+        await waitForLikes(peerFirst, 1, selected: false);
+        await c.a('open', {'room': c.room});
+        await waitForLikes(peerFirst, 1, selected: false);
+        await waitForLikes(ownFirst, 2, selected: true);
+
+        // Immediate toggles must not wedge the queue with a duplicate.
+        await c.b('open', {'room': c.room});
+        final latest = await c.waitMessage(c.alice, 'Later message 39');
+        await c.a('react', like(latest));
+        await c.a('react', like(latest));
+        await c.a('send', {'room': c.room, 'body': 'After quick toggles'});
+        await c.waitMessage(c.bob, 'After quick toggles');
+        expect(await c.a('failed_room_send', {'room': c.room}), isNull);
       },
   'ProcessReliabilityTests.test_cancelled_failed_reaction_restores_healthy_sending':
       (c) async {

@@ -62,6 +62,7 @@ class AppearancePreferences {
     this.conversationCacheLimit = ConversationCacheLimit.gib1,
     this.sendKey = SendKey.enter,
     this.showInlineImages = true,
+    this.showJoinsAndLeaves = false,
     this.showMessageDates = true,
     this.showMessageSeconds = true,
     this.clockFormat = ClockFormat.twentyFourHour,
@@ -78,6 +79,7 @@ class AppearancePreferences {
   final ConversationCacheLimit conversationCacheLimit;
   final SendKey sendKey;
   final bool showInlineImages, showMessageDates, showMessageSeconds;
+  final bool showJoinsAndLeaves;
   final ClockFormat clockFormat;
   final Set<MessageHoverAction> hoverActions;
 
@@ -104,6 +106,7 @@ class AppearancePreferences {
     ConversationCacheLimit? conversationCacheLimit,
     SendKey? sendKey,
     bool? showInlineImages,
+    bool? showJoinsAndLeaves,
     bool? showMessageDates,
     bool? showMessageSeconds,
     ClockFormat? clockFormat,
@@ -121,6 +124,7 @@ class AppearancePreferences {
         conversationCacheLimit ?? this.conversationCacheLimit,
     sendKey: sendKey ?? this.sendKey,
     showInlineImages: showInlineImages ?? this.showInlineImages,
+    showJoinsAndLeaves: showJoinsAndLeaves ?? this.showJoinsAndLeaves,
     showMessageDates: showMessageDates ?? this.showMessageDates,
     showMessageSeconds: showMessageSeconds ?? this.showMessageSeconds,
     clockFormat: clockFormat ?? this.clockFormat,
@@ -139,6 +143,7 @@ class AppearancePreferences {
     'conversationCacheMiB': conversationCacheLimit.mebibytes,
     'sendKey': sendKey.name,
     'showInlineImages': showInlineImages,
+    'showJoinsAndLeaves': showJoinsAndLeaves,
     'showMessageDates': showMessageDates,
     'showMessageSeconds': showMessageSeconds,
     'clockFormat': clockFormat.name,
@@ -179,6 +184,7 @@ class AppearancePreferences {
               .firstOrNull ??
           SendKey.enter,
       showInlineImages: value['showInlineImages'] as bool? ?? true,
+      showJoinsAndLeaves: value['showJoinsAndLeaves'] as bool? ?? false,
       showMessageDates: value['showMessageDates'] as bool? ?? true,
       showMessageSeconds: value['showMessageSeconds'] as bool? ?? true,
       clockFormat:

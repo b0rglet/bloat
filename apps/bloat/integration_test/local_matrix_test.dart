@@ -1183,6 +1183,20 @@ Future<void> main() async {
         ),
         'clicking the chip removes the own reaction',
       );
+      // Exercise the one-click reaction row separately from the picker.
+      // The runner also checks the number of requests sent to the server.
+      await actionMenu(original);
+      await tester.tap(find.bySemanticsLabel('React with thumbs up'));
+      await until(
+        () => received.any(
+          (m) =>
+              m.eventId == originalEvent &&
+              m.reactions.singleOrNull?.key == '👍' &&
+              m.reactions.single.count == 1 &&
+              !m.reactions.single.selected,
+        ),
+        'one thumbs up reaches the second client',
+      );
       original = controller.timeline.value.messages.firstWhere(
         (m) => m.eventId == originalEvent,
       );

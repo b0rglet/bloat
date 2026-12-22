@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::types::{
     Authenticity, CoreError, MessageKind, MessageReaction, MessageReader, MessageStatus,
-    ReactionDetailsPage, ReactionParticipant, ReplyPreview, TimelineMessage,
+    ReactionDetailsPage, ReactionParticipant, ReplyPreview, TimelineMembership, TimelineMessage,
 };
 use matrix_sdk::{
     Room,
@@ -12,8 +12,8 @@ use matrix_sdk::{
     ruma::{OwnedUserId, UserId, events::receipt::Receipt},
 };
 use matrix_sdk_ui::timeline::{
-    EventSendState, EventTimelineItem, MsgLikeKind, TimelineDetails, TimelineEventShieldState,
-    TimelineEventShieldStateCode, TimelineItem, TimelineItemContent,
+    EventSendState, EventTimelineItem, MembershipChange, MsgLikeKind, TimelineDetails,
+    TimelineEventShieldState, TimelineEventShieldStateCode, TimelineItem, TimelineItemContent,
 };
 
 const MAX_VISIBLE_MESSAGES: usize = 500;
@@ -276,6 +276,63 @@ fn send_status(value: &EventSendState) -> MessageStatus {
     }
 }
 
+fn profile_name(event: &EventTimelineItem) -> String {
+    match event.sender_profile() {
+        TimelineDetails::Ready(profile) => format_sender_name(
+            event.sender(),
+            profile.display_name.as_deref(),
+            profile.display_name_ambiguous,
+        ),
+        _ => event.sender().to_string(),
+    }
+}
+
+/// Keep notices separate so even a burst of joins cannot displace chat,
+/// move its read frontier or change the targets for message actions.
+pub(super) fn membership_changes<'a>(
+    items: impl DoubleEndedIterator<Item = &'a TimelineItem>,
+    messages: &[TimelineMessage],
+) -> Vec<TimelineMembership> {
+    let mut changes = Vec::new();
+    let mut before = messages.len();
+    for item in items.rev() {
+        if before > 0 && messages[before - 1].id == item.unique_id().0 {
+            before -= 1;
+            if before == 0 && messages.len() == MAX_VISIBLE_MESSAGES {
+                break;
+            }
+            continue;
+        }
+        let Some(event) = item.as_event() else {
+            continue;
+        };
+        let TimelineItemContent::MembershipChange(member) = event.content() else {
+            continue;
+        };
+        let joined = match member.change() {
+            Some(MembershipChange::Joined | MembershipChange::InvitationAccepted) => true,
+            Some(MembershipChange::Left) => false,
+            _ => continue,
+        };
+        if event.sender() != member.user_id() {
+            continue;
+        }
+        changes.push(TimelineMembership {
+            message_index: before as u32,
+            id: item.unique_id().0.clone(),
+            user_id: member.user_id().to_string(),
+            name: profile_name(event),
+            timestamp_ms: u64::from(event.timestamp().get()).min(i64::MAX as u64) as i64,
+            joined,
+        });
+        if changes.len() == MAX_VISIBLE_MESSAGES {
+            break;
+        }
+    }
+    changes.reverse();
+    changes
+}
+
 pub(super) fn map_window_for_user<'a>(
     items: impl DoubleEndedIterator<Item = &'a TimelineItem>,
     user: Option<&matrix_sdk::ruma::UserId>,
@@ -297,14 +354,6 @@ pub(super) fn map_window_for_user<'a>(
         .iter()
         .filter_map(|(_, event)| event.event_id().map(|id| (id.as_str(), *event)))
         .collect();
-    let profile_name = |event: &EventTimelineItem| match event.sender_profile() {
-        TimelineDetails::Ready(profile) => format_sender_name(
-            event.sender(),
-            profile.display_name.as_deref(),
-            profile.display_name_ambiguous,
-        ),
-        _ => event.sender().to_string(),
-    };
     events
         .iter()
         .map(|(item, event)| {

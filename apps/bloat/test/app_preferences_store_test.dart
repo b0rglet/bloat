@@ -33,6 +33,7 @@ void main() {
         const WorkspaceSnapshot(
           appearance: AppearancePreferences(
             showInlineImages: false,
+            showJoinsAndLeaves: true,
             palette: BloatPalette.orange,
             clockFormat: ClockFormat.twelveHour,
           ),
@@ -45,6 +46,8 @@ void main() {
       final restored = (await store.read())!;
       expect(AppearancePreferences.fromJson({}).showInlineImages, isTrue);
       expect(restored.appearance.showInlineImages, isFalse);
+      expect(AppearancePreferences.fromJson({}).showJoinsAndLeaves, isFalse);
+      expect(restored.appearance.showJoinsAndLeaves, isTrue);
       expect(restored.appearance.palette, BloatPalette.orange);
       expect(restored.appearance.clockFormat, ClockFormat.twelveHour);
       expect(restored.usernameWidth, 180);

@@ -257,6 +257,74 @@ async fn test_bloat_thread_overflow_replaces_snapshot_and_subscription() {
 }
 
 #[async_test]
+async fn test_bloat_focused_history_includes_later_cached_reactions() {
+    use crate::timeline::{RoomExt, TimelineEventFocusThreadMode};
+    use matrix_sdk::test_utils::mocks::RoomContextResponseTemplate;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!likes:bloat.test"))
+        .await;
+    client.event_cache().subscribe().unwrap();
+    let (_cache, _owner) = room.event_cache().await.unwrap();
+    let peer = user_id!("@peer:bloat.test");
+    let own = client.user_id().unwrap();
+    let f = EventFactory::new().room(room.room_id()).sender(peer);
+    let id = EventId::parse("$older-message").unwrap();
+    let target = f.text_msg("Older message").event_id(&id).into_event();
+    let early = f.reaction(&id, "👍").into_event();
+    let late = f.reaction(&id, "👍").sender(own).into_event();
+    for event in [
+        target.clone(),
+        early.clone(),
+        f.text_msg("Outside the context").into_event(),
+        late,
+        f.reaction(&id, "👍").sender(own).into_event(),
+        f.reaction(&id, "❤️").sender(own).into_event(),
+    ] {
+        append(&client, &room, event).await;
+    }
+    server
+        .mock_room_event_context()
+        .match_event_id()
+        .ok(RoomContextResponseTemplate::new(target).events_after(vec![early]))
+        .mock_once()
+        .mount()
+        .await;
+    let timeline = room
+        .timeline_builder()
+        .with_focus(TimelineFocus::Event {
+            target: id.clone(),
+            num_context_events: 2,
+            thread_mode: TimelineEventFocusThreadMode::Automatic { hide_threaded_events: true },
+        })
+        .build()
+        .await
+        .unwrap();
+    let items = timeline.items().await;
+    let mut events = items.iter().filter_map(|item| item.as_event());
+    let row = events.next().unwrap();
+    assert_eq!(row.event_id(), Some(id.as_ref()));
+    assert!(events.next().is_none(), "live rows leaked into the context");
+    let likes = &row.content().reactions().unwrap()["👍"];
+    assert_eq!(likes.len(), 2);
+    assert!(likes.contains_key(own) && likes.contains_key(peer));
+
+    // A single removal clears both copies of our like. The peer's like
+    // and our other emoji stay selected for their respective senders.
+    for event in [ruma::event_id!("$remove-one"), ruma::event_id!("$remove-two")] {
+        server.mock_room_redact().ok(event).mock_once().mount().await;
+    }
+    assert!(!timeline.toggle_reaction(&row.identifier(), "👍").await.unwrap());
+    let row = timeline.item_by_event_id(&id).await.unwrap();
+    let likes = &row.content().reactions().unwrap()["👍"];
+    assert_eq!(likes.len(), 1);
+    assert!(likes.contains_key(peer));
+    assert!(row.content().reactions().unwrap()["❤️"].contains_key(own));
+}
+
+#[async_test]
 async fn test_bloat_room_lag_preserves_permalink() {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;

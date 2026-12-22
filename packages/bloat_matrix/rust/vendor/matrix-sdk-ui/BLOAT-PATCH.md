@@ -97,3 +97,23 @@ a message states into its own zone, whichever client sent it. Every other
 attribute on `<time>` is removed, other elements are sanitized as before, and
 the reply fallback is still removed when asked. A regression checks each of
 these. Notification bodies keep the compat mode.
+
+## Reactions outside focused history
+
+A reaction can arrive long after its message. Opening a permalink, search hit
+or saved position used to count only reactions in the loaded context and new
+ones arriving over sync. The same message could show two likes in the live
+room and one in history.
+
+On opening, paging or resetting a focused timeline, the controller now looks
+up stored annotations for newly loaded messages in the room event cache. It
+limits concurrent lookups to eight and makes no network requests for them.
+Direct, unredacted reactions from visible users outside the page enter the
+existing aggregation registry. The SDK retains the reaction event IDs for
+removal and counts each sender once per key. The focused timeline's event
+order and pagination boundaries stay intact.
+
+Some servers accept duplicate annotations for the same emoji from one user.
+On an explicit toggle off, the SDK now redacts each known event ID for that
+sender, key and target. The regression verifies that removing both copies
+of one like preserves the other sender's like and our second emoji.

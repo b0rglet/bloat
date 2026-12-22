@@ -577,6 +577,11 @@ Enter or ⌘/Ctrl Enter to send. Message timestamps use the local timezone and
 include the date and seconds in 24-hour time by default. Appearance can hide
 the date or seconds and select 12-hour or System time.
 
+**Appearance → Messages → Show joins and leaves** adds a timestamped line
+when someone joins a room or leaves voluntarily. It is off by default and
+applies to all rooms on this device, including loaded history. These lines
+do not appear in threads or count as unread messages.
+
 On macOS, Windows and Linux, **Appearance → Hover actions** turns on icon
 buttons for Reply, Reply in thread, React, Edit message, Copy text and Forward.
 They are all off by default. The chosen buttons appear left of the message

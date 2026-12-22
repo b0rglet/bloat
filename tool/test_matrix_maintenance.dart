@@ -25,6 +25,7 @@ Future<void> main() => toolMain(
           )
           .firstOrNull,
     );
+    late final String group;
     await runJsonProbe(
       'tool/maintenance_probe.dart',
       {
@@ -39,7 +40,12 @@ Future<void> main() => toolMain(
       recordKey: 'bloat_maintenance',
       timeout: const Duration(seconds: 240),
       onRecord: (record, input) async {
-        if (record['stage'] == 'watching') {
+        if (record['stage'] == 'watching_membership') {
+          group = record['room'] as String;
+          await bob.call('join', args: {'room': group});
+        } else if (record['stage'] == 'peer_joined') {
+          await bob.call('leave_room', args: {'room': group});
+        } else if (record['stage'] == 'watching') {
           await bob.call(
             'edit',
             args: {

@@ -30,7 +30,13 @@ class CachedConversationView extends StatelessWidget {
       final anchor =
           controller.workspace.scrollAnchors[conversationKey(room, thread)];
       final target = focus ?? anchor?.eventId ?? anchor?.messageId;
-      final messages = controller.cachedMessages(room, thread, focus: target);
+      final theme = BloatTheme.of(context);
+      final messages = controller.cachedMessages(
+        room,
+        thread,
+        focus: target,
+        showJoinsAndLeaves: theme.preferences.showJoinsAndLeaves,
+      );
       if (messages == null) {
         return const Center(child: BloatActivityIndicator());
       }
@@ -43,7 +49,6 @@ class CachedConversationView extends StatelessWidget {
       final index = target == null
           ? -1
           : rows.indexWhere((m) => m.eventId == target || m.id == target);
-      final theme = BloatTheme.of(context);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

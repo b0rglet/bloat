@@ -9,10 +9,13 @@ import 'package:test/test.dart';
 import 'matrix_fixture.dart';
 import 'lib/matrix_case.dart';
 import 'lib/matrix_worker.dart';
+import 'lib/reaction_delivery.dart';
 import 'dendrite_fixture.dart';
 import 'lib/matrix_probe.dart';
 
 void main() => matrixTests({
+  'DendriteTests.test_one_like_even_after_lost_ack_and_stale_sync': (c) =>
+      checkReactionDelivery(c, seedDuplicate: true),
   'DendriteTests.test_encryption_recovery_media_queue_search_and_cold_restore': (c) async {
     Future<dynamic> readMarker() async {
       final session = jsonDecode(c.aliceRecord['session'] as String)['session'];

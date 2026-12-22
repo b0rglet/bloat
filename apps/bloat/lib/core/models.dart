@@ -41,7 +41,15 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
   };
 }
 
-enum MessageKind { text, missingKeys, redacted, unsupported, poll, sticker }
+enum MessageKind {
+  text,
+  missingKeys,
+  redacted,
+  unsupported,
+  poll,
+  sticker,
+  membership,
+}
 
 typedef SearchResultTarget = ({
   String roomId,
@@ -476,6 +484,7 @@ class TimelineBatch {
     required this.subscriptionId,
     required this.sequence,
     required this.messages,
+    this.membershipChanges = const [],
     this.readEventId,
     this.fullyReadEventId,
     this.readStartKnown = false,
@@ -484,8 +493,21 @@ class TimelineBatch {
   final int subscriptionId;
   final int sequence;
   final List<ChatMessage> messages;
+  final List<({int messageIndex, ChatMessage notice})> membershipChanges;
   final String? readEventId, fullyReadEventId;
   final bool readStartKnown;
+
+  /// Merge before removing thread replies, since indices count the entire
+  /// SDK message window. Multiple notices can share the same position.
+  Iterable<ChatMessage> get withMembership sync* {
+    var start = 0;
+    for (final change in membershipChanges) {
+      yield* messages.getRange(start, change.messageIndex);
+      yield change.notice;
+      start = change.messageIndex;
+    }
+    yield* messages.skip(start);
+  }
 }
 
 @immutable
@@ -493,6 +515,7 @@ class TimelineState {
   const TimelineState({
     this.room,
     this.messages = const [],
+    this.messagesWithMembership,
     this.loading = false,
     this.loadingEarlier = false,
     this.loadingNewer = false,
@@ -511,6 +534,9 @@ class TimelineState {
 
   final ChatRoom? room;
   final List<ChatMessage> messages;
+
+  /// Optional display rows. Reads, actions and paging use [messages] only.
+  final List<ChatMessage>? messagesWithMembership;
   final bool loading,
       loadingEarlier,
       loadingNewer,
@@ -539,6 +565,7 @@ class TimelineState {
   }) => TimelineState(
     room: room ?? this.room,
     messages: messages ?? this.messages,
+    messagesWithMembership: messages == null ? messagesWithMembership : null,
     loading: loading ?? this.loading,
     loadingEarlier: loadingEarlier ?? this.loadingEarlier,
     loadingNewer: loadingNewer ?? this.loadingNewer,

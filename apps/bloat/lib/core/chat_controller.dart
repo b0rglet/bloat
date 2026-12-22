@@ -64,7 +64,14 @@ class ChatController {
     String room,
     String? thread, {
     String? focus,
-  }) => conversationCache.lookup(_cacheOwner, room, thread, focus: focus);
+    bool showJoinsAndLeaves = false,
+  }) => conversationCache.lookup(
+    _cacheOwner,
+    room,
+    thread,
+    focus: focus,
+    showJoinsAndLeaves: showJoinsAndLeaves,
+  );
 
   String? get requestedThreadFocus => _requestedThreadFocus;
 
@@ -2324,18 +2331,19 @@ class ChatController {
             : _threadMessages(batch.messages, threadRootId);
         _composer.rebindTarget(draftKey, messages);
         final previous = timeline.value;
+        bool inRoom(ChatMessage message) =>
+            message.threadRootId == null ||
+            message.threadRootId == message.eventId;
         final shown = List<ChatMessage>.unmodifiable(
-          threadRootId == null
-              ? messages.where(
-                  (message) =>
-                      message.threadRootId == null ||
-                      message.threadRootId == message.eventId,
-                )
-              : messages,
+          threadRootId == null ? messages.where(inRoom) : messages,
         );
         timeline.value = TimelineState(
           room: selection.value ?? room,
           messages: shown,
+          messagesWithMembership:
+              threadRootId == null && batch.membershipChanges.isNotEmpty
+              ? List.unmodifiable(batch.withMembership.where(inRoom))
+              : null,
           // A return keeps showing the reader's cached copy until the history
           // is back: a thread until its replies arrive, a room until it holds
           // as many messages as the copy. Otherwise a room the SDK no longer

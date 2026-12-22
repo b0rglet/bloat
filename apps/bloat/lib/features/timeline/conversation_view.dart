@@ -81,6 +81,18 @@ class ConversationView extends StatefulWidget {
 
 class _ConversationViewState extends State<ConversationView> {
   late TimelinePosition _position;
+  bool _showJoinsAndLeaves = false;
+  List<ChatMessage> get _rows => _showJoinsAndLeaves
+      ? widget.state.messagesWithMembership ?? widget.state.messages
+      : widget.state.messages;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _showJoinsAndLeaves = BloatTheme.of(context).preferences.showJoinsAndLeaves;
+    _position.update(_rows);
+  }
+
   ScrollController get _scroll => _position.scroll;
   bool _awayFromLatest = false;
   final _viewportKey = GlobalKey();
@@ -220,7 +232,7 @@ class _ConversationViewState extends State<ConversationView> {
           ? null
           : widget.state.focusEventId,
     );
-    _position.update(widget.state.messages);
+    _position.update(_rows);
     _restoring = _position.restoring;
     _positionUnavailable = false;
     _prefetchedBefore = null;
@@ -241,7 +253,7 @@ class _ConversationViewState extends State<ConversationView> {
       // Let the old lazy viewport detach before disposing its controller.
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     } else {
-      _position.update(widget.state.messages);
+      _position.update(_rows);
       final target = _navigationTarget;
       if (!_userMovedSinceNavigation &&
           target != null &&
@@ -273,7 +285,7 @@ class _ConversationViewState extends State<ConversationView> {
         state.awaitingHistory ||
         state.loadingEarlier ||
         state.loadingNewer ||
-        state.messages.isEmpty ||
+        _rows.isEmpty ||
         !state.canLoadEarlier ||
         _restoring) {
       _historyControlTimer?.cancel();
@@ -425,7 +437,7 @@ class _ConversationViewState extends State<ConversationView> {
         state.isHistorical && !state.isThread ||
         !state.canLoadEarlier ||
         state.error != null ||
-        state.messages.isEmpty ||
+        _rows.isEmpty ||
         !_scroll.hasClients) {
       return;
     }
@@ -436,7 +448,7 @@ class _ConversationViewState extends State<ConversationView> {
         position.viewportDimension) {
       return;
     }
-    final boundary = state.messages.first.id;
+    final boundary = _rows.first.id;
     // A page can hold only events the timeline hides: memberships, or
     // reactions and edits folded into messages already shown. Page past a few
     // of those, but never in a loop: Load history remains for longer runs.
@@ -499,7 +511,7 @@ class _ConversationViewState extends State<ConversationView> {
           final timestamps = TimestampLayout.forViewport(
             context,
             constraints.maxWidth,
-            timestamps: state.messages
+            timestamps: _rows
                 .where((message) => message.timestampKnown)
                 .map((message) => message.timestamp),
           );
@@ -648,7 +660,7 @@ class _ConversationViewState extends State<ConversationView> {
                           shrinkWrap: widget.alignShortHistoryToTop,
                           extents: _position.extents,
                           revision: (
-                            state.messages,
+                            _rows,
                             firstUnread,
                             nameWidth,
                             _revealedEvent,

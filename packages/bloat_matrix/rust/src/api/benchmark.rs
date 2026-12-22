@@ -24,6 +24,7 @@ pub(crate) fn timeline(rows: u32, body_bytes: u32, sequence: u32) -> TimelineUpd
         read_event_id: None,
         fully_read_event_id: None,
         read_start_known: false,
+        membership_changes: Vec::new(),
         messages: (0..rows)
             .map(|i| TimelineMessage {
                 poll: None,
