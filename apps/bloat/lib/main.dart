@@ -11,9 +11,13 @@ Future<void> main() async {
   if (Platform.isWindows) unawaited(resumeWindowsSignInCleanupAtStartup());
   PaintingBinding.instance.imageCache.maximumSizeBytes = 64 * 1024 * 1024;
   final windows = await openAppWindows();
+  final app = BloatApp(
+    windows: windows,
+    showBetaNotice: !const bool.fromEnvironment('BLOAT_PREVIEW'),
+  );
   if (windows == null) {
-    runApp(const BloatApp());
+    runApp(app);
   } else {
-    runWidget(BloatApp(windows: windows));
+    runWidget(app);
   }
 }

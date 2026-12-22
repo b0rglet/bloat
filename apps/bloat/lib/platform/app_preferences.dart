@@ -16,6 +16,7 @@ class AppPreferences {
     this.sidebarWidth = 280,
     this.grouped = true,
     this.recentRoomsFirst = false,
+    this.hideBetaNotice = false,
     this.selectedAccountId,
     this.selectedSpaceAccountId,
     this.selectedSpaceId,
@@ -25,7 +26,7 @@ class AppPreferences {
   final AppearancePreferences appearance;
   final ExperimentalPreferences experimental;
   final double usernameWidth, sidebarWidth;
-  final bool grouped, recentRoomsFirst;
+  final bool grouped, recentRoomsFirst, hideBetaNotice;
   final String? selectedAccountId, selectedSpaceAccountId, selectedSpaceId;
 
   /// The zone Share my time zone put on each account's profile, by account
@@ -46,6 +47,7 @@ class AppPreferences {
     double? sidebarWidth,
     bool? grouped,
     bool? recentRoomsFirst,
+    bool? hideBetaNotice,
     Object? selectedAccountId = _unchanged,
     Object? selectedSpaceAccountId = _unchanged,
     Object? selectedSpaceId = _unchanged,
@@ -57,6 +59,7 @@ class AppPreferences {
     sidebarWidth: sidebarWidth ?? this.sidebarWidth,
     grouped: grouped ?? this.grouped,
     recentRoomsFirst: recentRoomsFirst ?? this.recentRoomsFirst,
+    hideBetaNotice: hideBetaNotice ?? this.hideBetaNotice,
     selectedAccountId: identical(selectedAccountId, _unchanged)
         ? this.selectedAccountId
         : selectedAccountId as String?,
@@ -77,6 +80,7 @@ class AppPreferences {
     'sidebarWidth': sidebarWidth,
     'grouped': grouped,
     'recentRoomsFirst': recentRoomsFirst,
+    'hideBetaNotice': hideBetaNotice,
     'selectedAccountId': selectedAccountId,
     'selectedSpaceAccountId': selectedSpaceAccountId,
     'selectedSpaceId': selectedSpaceId,
@@ -124,6 +128,7 @@ class AppPreferences {
       sidebarWidth: sidebarWidth,
       grouped: value['grouped'] as bool,
       recentRoomsFirst: value['recentRoomsFirst'] as bool? ?? false,
+      hideBetaNotice: value['hideBetaNotice'] as bool? ?? false,
       selectedAccountId: account,
       selectedSpaceAccountId: spaceAccount,
       selectedSpaceId: space,

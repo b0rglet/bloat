@@ -8,6 +8,7 @@ class BloatButton extends StatelessWidget {
     super.key,
     required this.onPressed,
     required this.child,
+    this.autofocus = false,
     this.style = GlassButtonStyle.filled,
     this.padding,
   });
@@ -16,6 +17,7 @@ class BloatButton extends StatelessWidget {
     required this.onPressed,
     required Widget icon,
     required Widget label,
+    this.autofocus = false,
     this.style = GlassButtonStyle.filled,
     this.padding,
   }) : child = Row(
@@ -28,6 +30,7 @@ class BloatButton extends StatelessWidget {
        );
   final VoidCallback? onPressed;
   final Widget child;
+  final bool autofocus;
   final GlassButtonStyle style;
   final EdgeInsetsGeometry? padding;
   @override
@@ -46,6 +49,7 @@ class BloatButton extends StatelessWidget {
           : theme.foreground,
       child: GlassButton(
         shadow: false,
+        autofocus: autofocus,
         onPressed: onPressed,
         style: effectiveStyle,
         padding: padding,

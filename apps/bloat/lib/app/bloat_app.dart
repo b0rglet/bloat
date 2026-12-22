@@ -22,6 +22,7 @@ import 'conversation_route_observer.dart';
 import 'settings_panel.dart';
 import 'mobile_side_navigation.dart';
 import 'app_windows.dart';
+import 'beta_notice.dart';
 import 'preferences_writer.dart';
 
 import '../core/chat_backend.dart';
@@ -59,6 +60,7 @@ import '../platform/mobile_platform.dart';
 class BloatApp extends StatefulWidget {
   const BloatApp({
     super.key,
+    this.showBetaNotice = false,
     this.initialBackend,
     this.initialBackends = const [],
     this.restoreSession,
@@ -71,6 +73,7 @@ class BloatApp extends StatefulWidget {
     this.quitPresentation = const QuitPresentation(),
     this.windows,
   });
+  final bool showBetaNotice;
   final ChatBackend? initialBackend;
   final List<ChatBackend> initialBackends;
   final Future<ChatBackend?> Function()? restoreSession;
@@ -233,6 +236,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     space: _navigation.preferredSpace,
   );
   bool _addingAccount = false;
+  bool _betaNoticePresented = false;
   AppPreferences? _preferences;
   bool get _persistPreferences =>
       widget.preferencesStore != null ||
@@ -302,6 +306,33 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
 
   void _syncSettingsAvailability() {
     _settingsAppearanceUnavailable.value = _appearanceUnavailable;
+  }
+
+  void _maybeShowBetaNotice() {
+    // With a legacy workspace, wait for the first restored account to
+    // migrate its settings before offering to save a new preference.
+    if (!widget.showBetaNotice ||
+        _betaNoticePresented ||
+        _appearanceUnavailable != null ||
+        _preferences?.hideBetaNotice == true) {
+      return;
+    }
+    _betaNoticePresented = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final context = _navigator.currentContext;
+      if (!mounted || context == null || _exitPending) return;
+      final hide = await showBloatDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const BetaNoticeDialog(),
+      );
+      if (hide != true || !mounted || _exitPending) return;
+      final next = (_preferences ?? const AppPreferences()).copyWith(
+        hideBetaNotice: true,
+      );
+      _preferences = next;
+      if (_persistPreferences) _preferenceWriter.schedule(next);
+    });
   }
 
   bool _requestSettings({
@@ -842,6 +873,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _restoreError = null;
     _syncSettingsAvailability();
     _queuePreferences();
+    _maybeShowBetaNotice();
   }
 
   void _attachPendingBackend() {
@@ -1207,6 +1239,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         _restoring = false;
         _syncViews();
       });
+      _maybeShowBetaNotice();
       final preferences = _preferences;
       if (preferences?.selectedSpaceAccountId != null &&
           preferences?.selectedSpaceId != null) {
