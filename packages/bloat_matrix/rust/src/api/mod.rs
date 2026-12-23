@@ -16,6 +16,7 @@ mod room_notifications;
 pub mod rooms;
 mod runtime_value;
 pub mod security;
+mod send_recovery;
 pub mod session;
 mod stickers;
 mod thread_names;

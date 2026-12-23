@@ -5,6 +5,7 @@ import '../../app/glass_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/thread_names.dart';
+import '../rooms/conversation_tools_dialog.dart';
 
 class ThreadNameBuilder extends StatefulWidget {
   const ThreadNameBuilder({
@@ -84,11 +85,8 @@ Future<void> showThreadNameDialog(
     await showBloatDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _ThreadNameDialog(
-        names: controller.threadNames,
-        room: room,
-        root: root,
-      ),
+      builder: (_) =>
+          _ThreadNameDialog(controller: controller, room: room, root: root),
     );
   } finally {
     reveal();
@@ -97,11 +95,12 @@ Future<void> showThreadNameDialog(
 
 class _ThreadNameDialog extends StatefulWidget {
   const _ThreadNameDialog({
-    required this.names,
+    required this.controller,
     required this.room,
     required this.root,
   });
-  final ThreadNamesController names;
+  final ChatController controller;
+  ThreadNamesController get names => controller.threadNames;
   final String room, root;
   @override
   State<_ThreadNameDialog> createState() => _ThreadNameDialogState();
@@ -152,6 +151,13 @@ class _ThreadNameDialogState extends State<_ThreadNameDialog> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  Future<void> _recover({required bool retry}) => withSendReview(
+    context,
+    widget.controller,
+    widget.room,
+    () => widget.names.updateSend(widget.room, widget.root, retry: retry),
+  );
 
   @override
   Widget build(BuildContext context) => ThreadNameBuilder(
@@ -240,28 +246,15 @@ class _ThreadNameDialogState extends State<_ThreadNameDialog> {
                           onPressed: _busy || !enabled
                               ? null
                               : () => unawaited(
-                                  _run(
-                                    () => widget.names.updateSend(
-                                      widget.room,
-                                      widget.root,
-                                      retry: true,
-                                    ),
-                                  ),
+                                  _run(() => _recover(retry: true)),
                                 ),
                           child: const Text('Retry sending'),
                         ),
                       BloatTextButton(
                         onPressed: _busy || !enabled
                             ? null
-                            : () => unawaited(
-                                _run(
-                                  () => widget.names.updateSend(
-                                    widget.room,
-                                    widget.root,
-                                    retry: false,
-                                  ),
-                                ),
-                              ),
+                            : () =>
+                                  unawaited(_run(() => _recover(retry: false))),
                         child: const Text('Cancel queued name'),
                       ),
                     ],

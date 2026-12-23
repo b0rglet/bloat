@@ -292,8 +292,12 @@ impl ChatSession {
             .unwrap_or_default();
         let mut info_open = true;
         let mut send_errors = self.client.send_queue().subscribe_errors();
+        // Subscribe before the initial snapshot so a previously failed upload
+        // stays visible even if its room is never opened this session.
+        let mut sends = self.client.send_queue().subscribe();
         let mut retry_sends_after = None;
         let mut retry_seconds = 1;
+        let mut retry_delay = None;
         let mut status = SyncStatus::Connecting;
         self.client
             .send_queue()
@@ -307,9 +311,20 @@ impl ChatSession {
             if status == SyncStatus::SessionExpired {
                 break;
             }
-            let sync = self
-                .client
-                .sync_once(SyncSettings::default().timeout(Duration::from_secs(25)));
+            // Keep listening to local queue and room changes during network
+            // backoff. A cancellation must not wait up to 30s for a new sync.
+            let delay = retry_delay.take();
+            let sync = async {
+                if let Some(delay) = delay {
+                    tokio::time::sleep(delay).await;
+                    return None;
+                }
+                Some(
+                    self.client
+                        .sync_once(SyncSettings::default().timeout(Duration::from_secs(25)))
+                        .await,
+                )
+            };
             tokio::pin!(sync);
             let metadata_refresh = tokio::time::sleep(Duration::from_millis(50));
             tokio::pin!(metadata_refresh);
@@ -319,13 +334,30 @@ impl ChatSession {
             let result = loop {
                 tokio::select! {
                     _ = self.stop.cancelled() => break 'sync,
-                    result = &mut sync => break result,
+                    result = &mut sync => match result {
+                        Some(result) => break result,
+                        None => continue 'sync,
+                    },
                     error = send_errors.recv() => match error {
                         Ok(error) if error.is_recoverable => { retry_sends_after.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(30)); }
                         Err(broadcast::error::RecvError::Lagged(_)) => { retry_sends_after.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(30)); }
                         Err(broadcast::error::RecvError::Closed) => break 'sync,
                         Ok(_) => {}
                     },
+                    update = sends.recv() => {
+                        use matrix_sdk::send_queue::RoomSendQueueUpdate;
+                        match update {
+                            Err(broadcast::error::RecvError::Closed) => break 'sync,
+                            Ok(event) if matches!(event.update, RoomSendQueueUpdate::MediaUpload { .. }) => continue,
+                            // Refresh after a lag too. A queue is authoritative even
+                            // if individual broadcasts were lost during a burst.
+                            _ => {}
+                        }
+                        if !metadata_dirty {
+                            metadata_refresh.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(50));
+                        }
+                        metadata_dirty = true;
+                    }
                     update = room_info.recv(), if info_open => {
                         if matches!(update, Err(broadcast::error::RecvError::Closed)) { info_open = false; continue; }
                         if !metadata_dirty {
@@ -346,6 +378,7 @@ impl ChatSession {
                         sequence += 1;
                     }
                     _ = self.room_changes.notified() => {
+                        if delay.is_some() { continue 'sync; }
                         if !publish(self.room_update(sequence, status.clone()).await).await { break 'sync; }
                         sequence += 1;
                     }
@@ -370,16 +403,7 @@ impl ChatSession {
                 }
                 Err(_) => {
                     status = SyncStatus::Reconnecting;
-                    // Publish the offline state before backing off.
-                    if !publish(self.room_update(sequence, status.clone()).await).await {
-                        break;
-                    }
-                    sequence += 1;
-                    tokio::select! {
-                        _ = self.stop.cancelled() => break,
-                        _ = self.room_changes.notified() => {},
-                        _ = tokio::time::sleep(Duration::from_secs(retry_seconds)) => {}
-                    }
+                    retry_delay = Some(Duration::from_secs(retry_seconds));
                     retry_seconds = (retry_seconds * 2).min(30);
                 }
             }
@@ -822,52 +846,6 @@ impl ChatSession {
         Ok(())
     }
 
-    pub async fn retry_message(
-        &self,
-        room_id: String,
-        transaction_id: String,
-    ) -> Result<(), CoreError> {
-        use matrix_sdk::send_queue::LocalEchoContent;
-        self.ensure_open()?;
-        let _guard = self.lock_room(&room_id).await?;
-        let room = self.room(&room_id)?;
-        let queue = room.send_queue();
-        let (echoes, _) = queue.subscribe().await.map_err(|_| {
-            CoreError::new(
-                CoreErrorKind::Storage,
-                "Could not read the queued message.",
-                true,
-            )
-        })?;
-        let echo = echoes
-            .into_iter()
-            .find(|echo| echo.transaction_id.as_str() == transaction_id)
-            .ok_or_else(|| {
-                CoreError::new(
-                    CoreErrorKind::RoomUnavailable,
-                    "This message has already left the send queue.",
-                    false,
-                )
-            })?;
-        if let LocalEchoContent::Event { send_handle, .. } = echo.content {
-            send_handle.unwedge().await.map_err(|_| {
-                CoreError::new(
-                    CoreErrorKind::Storage,
-                    "Could not retry the queued message.",
-                    true,
-                )
-            })?;
-            self.resume_room_queue(&queue).await?;
-        } else {
-            return Err(CoreError::new(
-                CoreErrorKind::InvalidInput,
-                "Cancel this queued change and try the action again.",
-                false,
-            ));
-        }
-        Ok(())
-    }
-
     pub(super) async fn resume_room_queue(
         &self,
         queue: &matrix_sdk::send_queue::RoomSendQueue,
@@ -1129,6 +1107,7 @@ impl ChatSession {
         // during this snapshot will wake the owner to publish a newer revision.
         let action_revision = self.action_revision.load(Ordering::SeqCst);
         RoomUpdate {
+            send_issues: self.room_send_issues().await,
             sequence,
             status,
             action_revision,

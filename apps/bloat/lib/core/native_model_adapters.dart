@@ -237,7 +237,34 @@ RoomChange toRoomChange(matrix.RoomChange value) => RoomChange(
   room: value.room == null ? null : toChatRoom(value.room!),
 );
 
+PendingChange appSendIssue(matrix.RoomSendIssue issue) => PendingChange(
+  transactionId: issue.transactionId,
+  kind: issue.kind,
+  failed: issue.failed,
+  canRetry: issue.canRetry,
+  reason: issue.reason,
+  createdAtMs: issue.createdAtMs,
+  reviewToken: issue.reviewToken,
+  waitingOffset: issue.waitingOffset,
+  waitingCount: issue.waitingCount,
+  waiting: [
+    for (final item in issue.waiting)
+      (
+        transactionId: item.transactionId,
+        kind: item.kind,
+        preview: item.preview,
+        createdAtMs: item.createdAtMs,
+      ),
+  ],
+);
+
 RoomListUpdate toRoomListUpdate(matrix.RoomUpdate update) => RoomListUpdate(
+  sendIssues: switch (update.sendIssues) {
+    null => null,
+    final issues => {
+      for (final issue in issues) issue.roomId: appSendIssue(issue),
+    },
+  },
   rooms: update.rooms.map(toChatRoom).toList(growable: false),
   invitations: update.invitations
       .map(

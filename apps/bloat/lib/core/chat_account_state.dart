@@ -46,6 +46,7 @@ class ChatAccountState {
   int composerEditRevision = 0;
   final typingActivity = TypingActivity();
   final rooms = ValueNotifier<List<ChatRoom>>(const []);
+  final sendIssues = ValueNotifier<Map<String, PendingChange>>(const {});
   final connection = ValueNotifier(ConnectionStatus.connecting);
   final roomActions = ValueNotifier<Map<String, RoomActionState>>(const {});
   final messageRequests = ValueNotifier<Set<String>>(const {});
@@ -247,6 +248,7 @@ class ChatAccountState {
     _pausedForShutdown.clear();
     composer.dispose();
     rooms.dispose();
+    sendIssues.dispose();
     connection.dispose();
     roomActions.dispose();
     messageRequests.dispose();

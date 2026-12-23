@@ -240,13 +240,31 @@ class MessageReaction {
   final bool selected, pending, failed;
 }
 
+typedef WaitingSend = ({
+  String transactionId,
+  String kind,
+  int? createdAtMs,
+  String preview,
+});
+
 class PendingChange {
   const PendingChange({
     required this.transactionId,
     required this.kind,
     required this.failed,
     required this.canRetry,
+    this.reason,
+    this.createdAtMs,
+    this.reviewToken,
+    this.waitingOffset = 0,
+    this.waitingCount = 0,
+    this.waiting = const [],
   });
+  final String? reason;
+  final int? createdAtMs;
+  final String? reviewToken;
+  final int waitingOffset, waitingCount;
+  final List<WaitingSend> waiting;
   final String transactionId, kind;
   final bool failed, canRetry;
 }
@@ -435,7 +453,10 @@ class ChatMessage {
 
 @immutable
 class RoomListUpdate {
+  /// An unreadable queue leaves the last known indicators in place.
+  final Map<String, PendingChange>? sendIssues;
   const RoomListUpdate({
+    this.sendIssues = const {},
     required this.rooms,
     required this.status,
     this.invitations = const [],

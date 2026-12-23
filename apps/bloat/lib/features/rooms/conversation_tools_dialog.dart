@@ -72,6 +72,128 @@ Future<void> showConversationTool(
   }
 }
 
+String _waitingLabel(int count) =>
+    count == 1 ? '1 later send is waiting.' : '$count later sends are waiting.';
+
+String _sendTime(int? milliseconds) {
+  if (milliseconds == null) return '';
+  final time = DateTime.fromMillisecondsSinceEpoch(milliseconds);
+  String pad(int v) => v.toString().padLeft(2, '0');
+  return '${time.year}-${pad(time.month)}-${pad(time.day)} ${pad(time.hour)}:${pad(time.minute)}';
+}
+
+/// Account and thread views share the same per-room queue.
+class SendQueueBanner extends StatelessWidget {
+  const SendQueueBanner({
+    super.key,
+    required this.controller,
+    required this.room,
+  });
+  final ChatController controller;
+  final ChatRoom room;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller.sendIssues,
+    builder: (context, issues, _) {
+      final issue = issues[room.id];
+      if (issue == null || !issue.failed) return const SizedBox.shrink();
+      final colors = BloatTheme.of(context).colors;
+      final label = 'Sending blocked · Failed ${issue.kind}';
+      final waiting = issue.waitingCount > 0
+          ? _waitingLabel(issue.waitingCount)
+          : 'New sends will wait.';
+      return Semantics(
+        liveRegion: true,
+        child: ColoredBox(
+          color: colors.error.withValues(alpha: .09),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Row(
+              children: [
+                Icon(
+                  CupertinoIcons.exclamationmark_triangle_fill,
+                  color: colors.error,
+                  size: 17,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$label\n$waiting',
+                    style: TextStyle(color: colors.text, fontSize: 13),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                BloatTextButton(
+                  key: ValueKey('review-queue-${room.id}'),
+                  onPressed: () => showConversationTool(
+                    context,
+                    controller,
+                    room,
+                    RoomTool.failedSends,
+                  ),
+                  child: const Text('Review'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// The timeline can report a failure before the room-list stream catches up.
+/// Read the SDK queue for every shortcut. The native operation also checks it
+/// under the room lock in case the state changes during this lookup.
+Future<void> withSendReview(
+  BuildContext context,
+  ChatController controller,
+  String roomId,
+  Future<void> Function() whenUnblocked, {
+  String? cancelTransaction,
+}) async {
+  final backend = controller.accountBackend;
+  if (backend is! RoomSendRecoveryBackend) return whenUnblocked();
+  final issue = await (backend as RoomSendRecoveryBackend).failedRoomSend(
+    roomId,
+  );
+  if (!context.mounted) return;
+  if (issue == null) return whenUnblocked();
+  if (cancelTransaction != null && cancelTransaction != issue.transactionId) {
+    final applied = await controller.recoverRoomSend(
+      roomId,
+      issue,
+      SendRecoveryAction.cancelWaiting,
+      waitingId: cancelTransaction,
+    );
+    if (applied || !context.mounted) return;
+  }
+  if (ModalRoute.of(context)?.isCurrent == false) return;
+  final room = controller.rooms.value.where((r) => r.id == roomId).firstOrNull;
+  if (room == null) {
+    throw const ChatFailure('This room is no longer available.');
+  }
+  await showConversationTool(context, controller, room, RoomTool.failedSends);
+}
+
+Future<void> recoverMessageFromShortcut(
+  BuildContext context,
+  ChatController controller,
+  String room,
+  String transaction, {
+  required bool retry,
+}) => withSendReview(
+  context,
+  controller,
+  room,
+  () => retry
+      ? controller.retryMessage(room, transaction)
+      : controller.cancelMessage(room, transaction),
+  cancelTransaction: retry ? null : transaction,
+);
+
 class _ConversationTools extends StatefulWidget {
   const _ConversationTools({
     required this.controller,
@@ -101,6 +223,8 @@ class _ConversationToolsState extends State<_ConversationTools> {
   String query = '';
   ConversationPolicy? policy;
   PendingChange? failedSend;
+  RoomSendRecoveryBackend get recovery =>
+      widget.controller.accountBackend as RoomSendRecoveryBackend;
   bool? canPin;
   NotificationOverride? notification;
   List<String> pins = const [];
@@ -133,10 +257,7 @@ class _ConversationToolsState extends State<_ConversationTools> {
         case RoomTool.policy:
           policy = await tools.roomPolicy(room);
         case RoomTool.failedSends:
-          failedSend =
-              await (widget.controller.accountBackend
-                      as RoomSendRecoveryBackend)
-                  .failedRoomSend(room);
+          failedSend = await recovery.failedRoomSend(room);
         case RoomTool.pins:
           canPin = null;
           previews.clear();
@@ -195,37 +316,132 @@ class _ConversationToolsState extends State<_ConversationTools> {
     onPressed: busy ? null : action,
     child: Align(alignment: Alignment.centerLeft, child: Text(label)),
   );
+
+  void _queueChanged() => showBloatNotice(
+    context,
+    'The queue changed. Review it again before continuing.',
+  );
+
+  Future<void> _reviewPage(PendingChange entry, int offset) => _save(() async {
+    final page = await recovery.failedRoomSend(room, offset: offset);
+    if (!mounted) return;
+    if (page == null || page.reviewToken != entry.reviewToken) {
+      await _load();
+      if (mounted) _queueChanged();
+      return;
+    }
+    setState(() => failedSend = page);
+  });
+
+  Future<void> _applyRecovery(
+    PendingChange entry,
+    SendRecoveryAction action, {
+    String? waitingId,
+  }) => _save(() async {
+    final applied = await widget.controller.recoverRoomSend(
+      room,
+      entry,
+      action,
+      waitingId: waitingId,
+    );
+    if (!mounted) return;
+    if (applied && waitingId != null && entry.waitingOffset > 0) {
+      final page = await recovery.failedRoomSend(
+        room,
+        offset: entry.waitingOffset,
+      );
+      if (mounted) setState(() => failedSend = page);
+    } else {
+      await _load();
+    }
+    if (!applied && mounted) _queueChanged();
+  });
+
+  Widget _queuePages(PendingChange entry) {
+    final first = entry.waitingOffset;
+    final last = first + entry.waiting.length;
+    final range = entry.waiting.length == 1 ? '$last' : '${first + 1}–$last';
+    return Wrap(
+      spacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (first > 0)
+          BloatTextButton(
+            onPressed: busy
+                ? null
+                : () => _reviewPage(entry, (first - 50).clamp(0, first)),
+            child: const Text('Previous'),
+          ),
+        Text('$range of ${entry.waitingCount} waiting sends'),
+        if (last < entry.waitingCount)
+          BloatTextButton(
+            onPressed: busy ? null : () => _reviewPage(entry, last),
+            child: const Text('Next'),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _cancelWaiting(PendingChange entry, WaitingSend item) async {
+    final cancel = await showBloatDialog<bool>(
+      context: context,
+      builder: (context) => BloatDialog(
+        title: Text('Cancel queued ${item.kind}?'),
+        content: Text(
+          item.preview.isEmpty ? 'This item will not be sent.' : item.preview,
+        ),
+        actions: [
+          BloatTextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          BloatButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel send'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || cancel != true) return;
+    await _applyRecovery(
+      entry,
+      SendRecoveryAction.cancelWaiting,
+      waitingId: item.transactionId,
+    );
+  }
+
   Future<void> _recoverSend(PendingChange entry, {required bool retry}) async {
-    if (!retry) {
-      final discard = await showBloatDialog<bool>(
+    if (!retry || entry.waitingCount > 0) {
+      final proceed = await showBloatDialog<bool>(
         context: context,
         builder: (context) => BloatDialog(
-          title: Text('Discard failed ${entry.kind}?'),
+          title: Text('${retry ? 'Retry' : 'Discard'} failed ${entry.kind}?'),
           content: Text(
-            'Remove this unsent ${entry.kind} from ${widget.room.name} and allow later sends to proceed.',
+            [
+              if (!retry)
+                'This removes the unsent ${entry.kind} from ${widget.room.name}.',
+              if (entry.waitingCount > 0)
+                '${_waitingLabel(entry.waitingCount)} Once the blockage clears, Bloat will send them automatically. Review any duplicates first.',
+            ].join('\n\n'),
           ),
           actions: [
             BloatTextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep'),
+              child: Text(retry ? 'Back' : 'Keep'),
             ),
             BloatButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard'),
+              child: Text(retry ? 'Retry' : 'Discard'),
             ),
           ],
         ),
       );
-      if (discard != true || !mounted) return;
+      if (proceed != true || !mounted) return;
     }
-    await _save(() async {
-      if (retry) {
-        await widget.controller.retryMessage(room, entry.transactionId);
-      } else {
-        await widget.controller.cancelMessage(room, entry.transactionId);
-      }
-      if (mounted) await _load();
-    });
+    await _applyRecovery(
+      entry,
+      retry ? SendRecoveryAction.retry : SendRecoveryAction.discard,
+    );
   }
 
   Widget _selected(String label, bool selected, VoidCallback? action) =>
@@ -513,6 +729,9 @@ class _ConversationToolsState extends State<_ConversationTools> {
         content: SizedBox(
           width: 430,
           child: SingleChildScrollView(
+            key: widget.tool == RoomTool.failedSends
+                ? ValueKey(failedSend?.waitingOffset)
+                : null,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -550,8 +769,45 @@ class _ConversationToolsState extends State<_ConversationTools> {
                     error == null)
                   if (failedSend case final entry?) ...[
                     Text(
-                      'A ${entry.kind} failed to send. Later sends in this room are waiting.',
+                      'Failed ${entry.kind}${entry.createdAtMs == null ? '' : ' · ${_sendTime(entry.createdAtMs)}'}',
+                      style: BloatTheme.of(context).text.title,
                     ),
+                    if (entry.reason case final reason?) Text(reason),
+                    if (entry.waitingCount > 0) ...[
+                      const SizedBox(height: 10),
+                      Text(_waitingLabel(entry.waitingCount)),
+                      const Text(
+                        'These will send automatically when the blockage clears. Cancel any duplicates first.',
+                      ),
+                      for (final item in entry.waiting)
+                        Padding(
+                          key: ValueKey('queued-${item.transactionId}'),
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.createdAtMs == null
+                                    ? item.kind
+                                    : '${item.kind} · ${_sendTime(item.createdAtMs)}',
+                              ),
+                              if (item.preview.isNotEmpty)
+                                Text(
+                                  item.preview,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              _button(
+                                'Cancel queued ${item.kind}…',
+                                () => _cancelWaiting(entry, item),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (entry.waiting.length < entry.waitingCount)
+                        _queuePages(entry),
+                    ],
+                    const SizedBox(height: 8),
                     if (entry.canRetry)
                       _button(
                         'Retry ${entry.kind}',

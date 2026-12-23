@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v48; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v50; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Replies end with optional image attachment metadata. 216 takes room, target event,
  * and image revision and returns optional thumbnail bytes.
  * Room summaries end with an optional activity timestamp (u64 ms), optional room avatar key,
@@ -29,7 +29,11 @@ extern "C" {
  * 209 streams archive search (query, optional room, oldest first); 210 requests its next page (u32).
  * 217 registers or removes a mobile pusher (app ID, push key, scope, optional gateway,
  * device name, default_payload JSON object).
- * 218 reads an optional failed send for a room; 222 streams local device verification state.
+ * Room updates end with optional per-room send issues without previews.
+ * 218 reads a failed send (room, u32 offset) and up to 50 waiting items.
+ * 238 takes room, transaction, u32 action (retry 0, discard 1, cancel waiting 2)
+ * and review token. False means the queue changed and no action was taken.
+ * 222 streams local device verification state.
  * 223 lists which of at most 100 events the room's cache places at or before an event,
  * leaving out thread replies (room, read-through event, events) -> events.
  * 219 reads a room's sticker catalog (room) -> packs and readable notices; 220 fetches a

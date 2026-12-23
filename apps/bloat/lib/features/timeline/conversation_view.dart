@@ -975,9 +975,12 @@ class _ConversationViewState extends State<ConversationView> {
 
   Future<void> _retry(ChatMessage message) async {
     try {
-      await widget.controller.retryMessage(
+      await recoverMessageFromShortcut(
+        context,
+        widget.controller,
         widget.state.room!.id,
         message.transactionId!,
+        retry: true,
       );
     } catch (error) {
       if (mounted) {
@@ -1171,14 +1174,20 @@ class _ConversationViewState extends State<ConversationView> {
       );
     }
 
-    final composer = MessageComposer(
-      key: ValueKey('composer-${state.draftKey}'),
-      focusRequests: widget.composerFocus,
-      draftKey: state.draftKey,
-      active: widget.visible,
-      threadRootId: state.threadRootId,
-      controller: widget.controller,
-      room: room,
+    final composer = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SendQueueBanner(controller: widget.controller, room: room),
+        MessageComposer(
+          key: ValueKey('composer-${state.draftKey}'),
+          focusRequests: widget.composerFocus,
+          draftKey: state.draftKey,
+          active: widget.visible,
+          threadRootId: state.threadRootId,
+          controller: widget.controller,
+          room: room,
+        ),
+      ],
     );
     return Column(
       children: [

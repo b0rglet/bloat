@@ -87,10 +87,7 @@ void main() {
             )
             .firstOrNull,
       );
-      await c.a('cancel', {
-        'room': c.room,
-        'transaction': failed!['transaction'],
-      });
+      await c.recoverFailed(failed!['transaction'] as String);
       await c.a('send', {
         'room': c.room,
         'body': 'Recovered after local read failure',

@@ -492,10 +492,31 @@ class ChatSession extends NativeHandle {
     return _call(71, w, (r) {});
   }
 
-  Future<PendingChange?> failedRoomSend(String roomId) => _call(
-    218,
-    WireWriter()..string(roomId),
-    (r) => r.optional(() => readPendingChange(r)),
+  Future<RoomSendIssue?> failedRoomSend(String roomId, {int offset = 0}) =>
+      _call(
+        218,
+        WireWriter()
+          ..string(roomId)
+          ..u32(
+            RangeError.checkValueInInterval(offset, 0, 0xffffffff, 'offset'),
+          ),
+        (r) => r.optional(() => readRoomSendIssue(r)),
+      );
+
+  /// False means the queue changed and the caller must refresh the review.
+  Future<bool> recoverRoomSend({
+    required String roomId,
+    required String transactionId,
+    required SendRecoveryAction action,
+    required String reviewToken,
+  }) => _call(
+    238,
+    WireWriter()
+      ..string(roomId)
+      ..string(transactionId)
+      ..u32(action.index)
+      ..string(reviewToken),
+    (r) => r.boolean(),
   );
 
   Future<void> retryMessage({

@@ -558,6 +558,30 @@ Flutter textures, so frames go from VideoToolbox or the camera to the
 screen without passing through Dart. A block address the app did not make
 is undefined behaviour, as with any pointer.
 
+ABI 50 adds an optional list of per-room send issues to `RoomUpdate`. A
+missing list means the SDK queue could not be read, so retain the previous
+indicators. An empty list clears them. Each summary identifies the room,
+transaction, kind, optional timestamp, safe reason, retry state and waiting
+count. Summaries omit previews and review tokens.
+
+Operation 218 on the account session takes a joined room ID and a zero-based
+`u32` offset. It returns an optional `RoomSendIssue` for a blocked queue,
+even when the originating timeline is closed. The explicit review includes
+an opaque token for the full queue, the effective offset and up to 50 waiting
+items in SDK queue order. An offset past the last item returns the first
+page. If the token changes between pages, restart the review.
+
+Operation 238 takes the room ID, target transaction ID, action (`u32` with
+0 for retry, 1 for discard and 2 for cancelling a waiting item) and review
+token. Under the shared room lock Rust checks the current queue and the
+target's role before acting. A stale review returns `false` without changing
+the queue. Refresh the review and require a new user action. Failed removals
+support discard only. Cancelling a waiting item leaves the blocker in place.
+Operations 9 and 34 reject direct recovery while the room is blocked.
+
+ABI 50 is incompatible with ABI 48 and the ABI 49 prototype. Rebuild and
+verify each native target against the updated lock before use.
+
 ABI 48 appends a list of up to 500 joins and voluntary leaves to each
 `TimelineUpdate`. Each record carries the number of preceding messages in
 that update (u32), row ID, user ID, display name, timestamp (i64 ms) and
@@ -607,11 +631,8 @@ later start and logged; cleanup never stops the current index from opening.
 SQLite records pending work for the current index separately
 from older releases so one consumer cannot acknowledge another’s work.
 
-Operation 218 takes a joined room ID on the account session and returns an
-optional `PendingChange` for a failed request in the SDK's durable queue.
-It works when the room or thread timeline that created the request is closed.
-The existing transaction-scoped retry and cancellation operations apply to
-the returned handle. A failed removal supports cancellation only.
+ABI 36 introduced operation 218 for failed sends. ABI 50 supersedes its
+original `PendingChange` reply and transaction-only recovery.
 
 ABI 35 adds `MessageKind.sticker`. Sticker rows carry an image `Attachment` resolved through
 the existing download operations. Operation 219 returns a

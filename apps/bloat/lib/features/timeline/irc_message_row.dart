@@ -60,6 +60,39 @@ class MessageRow extends StatelessWidget {
   final String? roomId;
   final MemberDirectory? members;
 
+  Widget _deliveryStatus(Color error, Color secondary) {
+    final owner = controller;
+    final room = roomId;
+    final failed = message.status == SendStatus.failed;
+    Widget label(String text, {bool alert = false}) => Text(
+      text,
+      style: TextStyle(fontSize: 10, color: alert ? error : secondary),
+    );
+    if (owner == null || room == null) {
+      return label(failed ? 'Send failed' : 'Queued', alert: failed);
+    }
+    return ListenableBuilder(
+      listenable: Listenable.merge([owner.connection, owner.sendIssues]),
+      builder: (context, _) {
+        final issue = owner.sendIssues.value[room];
+        if (issue != null && issue.failed) {
+          return label(
+            issue.transactionId == message.transactionId
+                ? 'Send failed · Review above the composer'
+                : 'Blocked by earlier send',
+            alert: true,
+          );
+        }
+        if (owner.connection.value == ConnectionStatus.reconnecting ||
+            owner.connection.value == ConnectionStatus.stopped) {
+          return label('Queued · Offline');
+        }
+        if (issue != null) return label('Retrying…');
+        return label(failed ? 'Send failed' : 'Sending…', alert: failed);
+      },
+    );
+  }
+
   Widget _threadLabel(
     BuildContext context,
     String? name,
@@ -544,16 +577,9 @@ class MessageRow extends StatelessWidget {
                           SelectionContainer.disabled(
                             child: Padding(
                               padding: const EdgeInsets.only(top: 2),
-                              child: Text(
-                                message.status == SendStatus.pending
-                                    ? 'Queued'
-                                    : 'Send failed',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: message.status == SendStatus.failed
-                                      ? colors.error
-                                      : colors.secondaryText,
-                                ),
+                              child: _deliveryStatus(
+                                colors.error,
+                                colors.secondaryText,
                               ),
                             ),
                           ),

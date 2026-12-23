@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 48;
+const nativeAbiVersion = 50;
 
 void validateNativeAbi({
   required int libraryVersion,
@@ -209,6 +209,28 @@ RoomUpdate readRoomUpdate(WireReader r) => RoomUpdate(
   rooms: r.list(() => readRoomSummary(r)),
   invitations: r.list(() => readRoomInvitation(r)),
   actionRevision: r.u32(),
+  sendIssues: r.optional(() => r.list(() => readRoomSendIssue(r))),
+);
+
+RoomSendIssue readRoomSendIssue(WireReader r) => RoomSendIssue(
+  roomId: r.string(),
+  transactionId: r.string(),
+  kind: r.string(),
+  createdAtMs: r.optional(r.u64),
+  reason: r.string(),
+  canRetry: r.boolean(),
+  retrying: r.boolean(),
+  reviewToken: r.optional(r.string),
+  waitingOffset: r.u32(),
+  waitingCount: r.u32(),
+  waiting: r.list(
+    () => QueuedSend(
+      transactionId: r.string(),
+      kind: r.string(),
+      createdAtMs: r.optional(r.u64),
+      preview: r.string(),
+    ),
+  ),
 );
 SessionRecord readSessionRecord(WireReader r) => SessionRecord(
   homeserver: r.string(),

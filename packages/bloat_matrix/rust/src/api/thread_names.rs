@@ -435,26 +435,40 @@ impl ChatSession {
         let room = self.room(&room_id)?;
         let queue = room.send_queue();
         let (echoes, _) = queue.subscribe().await.map_err(|_| queue_error())?;
+        super::send_recovery::require_unblocked_queue(&echoes)?;
         let (_, _, handle, _) = pending(&echoes, &root)
             .ok_or_else(|| CoreError::invalid("This thread name is no longer queued."))?;
         if retry {
-            let root = EventId::parse(root)
-                .map_err(|_| CoreError::invalid("Invalid thread identifier."))?;
-            let original = root_event(&room, &root, false).await?;
-            if !power_levels(&room).await?.permits(
-                room.own_user_id().as_str(),
-                original["sender"].as_str().ok_or_else(load_error)?,
-            ) {
-                return Err(CoreError::invalid(
-                    "You no longer have permission to name this thread.",
-                ));
-            }
+            check_root_permission(&room, &root).await?;
             handle.unwedge().await.map_err(|_| queue_error())?;
         } else {
             handle.abort().await.map_err(|_| queue_error())?;
         }
         self.resume_room_queue(&queue).await
     }
+}
+
+pub(super) async fn check_retry_permission(room: &Room, raw: &str) -> Result<(), CoreError> {
+    let event: Value = serde_json::from_str(raw).map_err(|_| queue_error())?;
+    let root = event["m.relates_to"]["event_id"]
+        .as_str()
+        .ok_or_else(queue_error)?;
+    check_root_permission(room, root).await
+}
+
+async fn check_root_permission(room: &Room, root: &str) -> Result<(), CoreError> {
+    let root =
+        EventId::parse(root).map_err(|_| CoreError::invalid("Invalid thread identifier."))?;
+    let original = root_event(room, &root, false).await?;
+    if !power_levels(room).await?.permits(
+        room.own_user_id().as_str(),
+        original["sender"].as_str().ok_or_else(load_error)?,
+    ) {
+        return Err(CoreError::invalid(
+            "You no longer have permission to name this thread.",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

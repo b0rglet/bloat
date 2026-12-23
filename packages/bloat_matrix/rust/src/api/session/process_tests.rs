@@ -709,10 +709,25 @@ impl Worker {
                 .map(|bytes| json!(bytes))
                 .map_err(core),
             "failed_room_send" => {
-                let failed = session.failed_room_send(text(args, "room")?.to_owned()).await.map_err(core)?;
+                let failed = session.failed_room_send(text(args, "room")?.to_owned(), 0).await.map_err(core)?;
                 Ok(json!(failed.map(|entry| json!({
-                    "kind": entry.kind, "transaction": entry.transaction_id, "retry": entry.can_retry
+                    "kind": entry.kind, "transaction": entry.transaction_id, "retry": entry.can_retry,
+                    "review": entry.review_token, "waiting": entry.waiting_count
                 }))))
+            }
+            "recover_send" => {
+                let action = match text(args, "action")? {
+                    "retry" => SendRecoveryAction::Retry,
+                    "discard" => SendRecoveryAction::Discard,
+                    "cancel_waiting" => SendRecoveryAction::CancelWaiting,
+                    _ => return Err("Invalid recovery action".into()),
+                };
+                session.recover_room_send(
+                    text(args, "room")?.to_owned(),
+                    text(args, "transaction")?.to_owned(),
+                    action,
+                    text(args, "review")?.to_owned(),
+                ).await.map(Value::Bool).map_err(core)
             }
             "queue" => {
                 let room = session.room(text(args, "room")?).map_err(core)?;

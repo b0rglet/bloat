@@ -15,6 +15,9 @@ import 'package:bloat/features/composer/message_composer.dart';
 import 'package:bloat/features/rooms/conversation_tools_dialog.dart';
 import 'package:bloat/features/rooms/room_dialogs.dart';
 import 'package:bloat/features/rooms/room_directory_dialog.dart';
+import 'package:bloat/features/rooms/room_sidebar.dart';
+import 'package:bloat/features/timeline/conversation_view.dart';
+import 'package:bloat/features/timeline/timeline_layout.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/features/timeline/message_actions.dart';
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
@@ -23,6 +26,118 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
 import 'support/generic_platform.dart';
+import 'thread_panes_test.dart' show settleController;
+
+class _BlockedUpload extends PreviewBackend implements RoomSendRecoveryBackend {
+  final updates = StreamController<RoomListUpdate>.broadcast(sync: true);
+  final actions = <String>[];
+  final recoveryActions = <SendRecoveryAction>[];
+  int sequence = 0;
+  bool blocked = true;
+  final later = <WaitingSend>[
+    for (final value in ['first', 'duplicate', 'last'])
+      (
+        transactionId: value,
+        kind: 'message',
+        createdAtMs: 1700000000010,
+        preview: 'queued $value',
+      ),
+  ];
+  bool readError = false;
+  String get token => later.map((entry) => entry.transactionId).join('/');
+  PendingChange failure({bool review = false, int offset = 0}) => PendingChange(
+    transactionId: 'upload',
+    kind: 'attachment',
+    failed: true,
+    canRetry: true,
+    createdAtMs: 1700000000000,
+    reason: 'The server rejected the upload as too large (HTTP 413).',
+    reviewToken: review ? token : null,
+    waitingOffset: offset,
+    waitingCount: later.length,
+    waiting: review ? later.skip(offset).take(50).toList() : const [],
+  );
+  void publish({
+    ConnectionStatus status = ConnectionStatus.online,
+    bool retrying = false,
+  }) {
+    updates.add(
+      RoomListUpdate(
+        sequence: ++sequence,
+        rooms: const [firstRoom, secondRoom],
+        status: status,
+        sendIssues: {
+          if (blocked)
+            firstRoom.id: failure()
+          else if (retrying)
+            firstRoom.id: const PendingChange(
+              transactionId: 'later',
+              kind: 'message',
+              failed: false,
+              canRetry: false,
+            ),
+        },
+      ),
+    );
+  }
+
+  @override
+  Stream<RoomListUpdate> watchRooms() => updates.stream;
+  @override
+  Future<PendingChange?> failedRoomSend(String roomId, {int offset = 0}) async {
+    if (readError) throw const ChatFailure('Queue read failed');
+    return blocked && roomId == firstRoom.id
+        ? failure(review: true, offset: offset < later.length ? offset : 0)
+        : null;
+  }
+
+  @override
+  Future<bool> recoverRoomSend(
+    String roomId,
+    String transactionId,
+    SendRecoveryAction action,
+    String reviewToken,
+  ) async {
+    recoveryActions.add(action);
+    if (!blocked || roomId != firstRoom.id || reviewToken != token) {
+      return false;
+    }
+    if (action == SendRecoveryAction.cancelWaiting) {
+      if (!later.any((entry) => entry.transactionId == transactionId)) {
+        return false;
+      }
+    } else if (transactionId != 'upload') {
+      return false;
+    }
+    if (action == SendRecoveryAction.retry) {
+      await retryMessage(roomId, transactionId);
+    } else {
+      await cancelMessage(roomId, transactionId);
+    }
+    return true;
+  }
+
+  @override
+  Future<void> retryMessage(String roomId, String transactionId) async {
+    actions.add('retry $transactionId');
+    blocked = false;
+    publish();
+  }
+
+  @override
+  Future<void> cancelMessage(String roomId, String transactionId) async {
+    actions.add('cancel $transactionId');
+    if (transactionId == 'upload') blocked = false;
+    later.removeWhere((item) => item.transactionId == transactionId);
+    publish();
+  }
+
+  @override
+  Future<void> shutdown() async {
+    await updates.close();
+    await super.shutdown();
+  }
+}
 
 class _RecoveryBackend extends PreviewBackend
     implements RoomSendRecoveryBackend {
@@ -31,21 +146,45 @@ class _RecoveryBackend extends PreviewBackend
   final failures = [
     const PendingChange(
       transactionId: 'failed-edit',
+      reviewToken: 'review-failed-edit',
       kind: 'edit',
       failed: true,
       canRetry: true,
     ),
     const PendingChange(
       transactionId: 'failed-removal',
+      reviewToken: 'review-failed-removal',
       kind: 'removal',
       failed: true,
       canRetry: false,
     ),
   ];
   @override
-  Future<PendingChange?> failedRoomSend(String roomId) async {
+  Future<PendingChange?> failedRoomSend(String roomId, {int offset = 0}) async {
     reads.add(roomId);
     return failures.firstOrNull;
+  }
+
+  @override
+  Future<bool> recoverRoomSend(
+    String roomId,
+    String transactionId,
+    SendRecoveryAction action,
+    String reviewToken,
+  ) async {
+    final entry = failures.first;
+    expect(reviewToken, entry.reviewToken);
+    expect(transactionId, entry.transactionId);
+    expect(
+      action,
+      entry.canRetry ? SendRecoveryAction.retry : SendRecoveryAction.discard,
+    );
+    if (action == SendRecoveryAction.retry) {
+      await retryMessage(roomId, transactionId);
+    } else {
+      await cancelMessage(roomId, transactionId);
+    }
+    return true;
   }
 
   @override
@@ -292,6 +431,378 @@ void main() {
   });
 
   genericTestWidgets(
+    'failed attachment blocks its room, survives a thread view and allows duplicate review',
+    (tester) async {
+      final backend = _BlockedUpload();
+      final controller = ChatController(backend)..start();
+      final layout = TimelineLayout();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, controller.dispose());
+        layout.dispose();
+      });
+      backend.publish();
+      await controller.selectRoom(firstRoom);
+      final state = TimelineState(
+        room: firstRoom,
+        threadRootId: r'$root',
+        messages: [
+          ChatMessage(
+            id: 'row',
+            transactionId: 'first',
+            senderId: backend.userId,
+            senderName: 'You',
+            body: 'Message in thread',
+            timestamp: DateTime(2026),
+            isOwn: true,
+            status: SendStatus.pending,
+          ),
+        ],
+      );
+      controller.timeline.value = state;
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Row(
+            children: [
+              SizedBox(
+                width: 260,
+                child: RoomSidebar(
+                  controller: controller,
+                  onSwitchRoom: () {},
+                  onSignOut: () {},
+                  onToggleTheme: () {},
+                ),
+              ),
+              Expanded(
+                child: ConversationView(
+                  controller: controller,
+                  state: state,
+                  layout: layout,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('send-blocked-${firstRoom.id}')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('send-blocked-${secondRoom.id}')),
+        findsNothing,
+      );
+      expect(find.textContaining('3 later sends are waiting.'), findsOneWidget);
+      expect(find.text('Blocked by earlier send'), findsOneWidget);
+      backend.updates.add(
+        RoomListUpdate(
+          sequence: ++backend.sequence,
+          status: ConnectionStatus.online,
+          rooms: const [firstRoom, secondRoom],
+          sendIssues: null,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Blocked by earlier send'), findsOneWidget);
+      expect(find.text('queued duplicate'), findsNothing);
+      await tester.tap(find.byKey(ValueKey('review-queue-${firstRoom.id}')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('HTTP 413'), findsOneWidget);
+      expect(find.text('queued duplicate'), findsOneWidget);
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Cancel queued message…').at(1));
+      await tap(find.text('Cancel send'));
+      expect(backend.actions, ['cancel duplicate']);
+      expect(find.text('queued duplicate'), findsNothing);
+      await tap(find.text('Retry attachment'));
+      expect(find.textContaining('automatically').last, findsOneWidget);
+      await tap(find.text('Back'));
+      expect(backend.actions, ['cancel duplicate']);
+      await tap(find.text('Discard attachment…'));
+      await tap(find.text('Keep'));
+      expect(backend.actions, ['cancel duplicate']);
+      await tap(find.text('Retry attachment'));
+      // A second pane cancels one of the sends while the dialog is open.
+      backend.later.removeLast();
+      backend.publish();
+      await tap(find.text('Retry'));
+      expect(backend.actions, ['cancel duplicate']);
+      expect(find.text('queued last'), findsNothing);
+      await tap(find.text('Retry attachment'));
+      await tap(find.text('Retry'));
+      expect(backend.actions, ['cancel duplicate', 'retry upload']);
+      expect(
+        find.text('There are no failed sends in this room.'),
+        findsOneWidget,
+      );
+      await tap(find.text('Close').last);
+      expect(
+        find.byKey(ValueKey('send-blocked-${firstRoom.id}')),
+        findsNothing,
+      );
+      expect(find.text('Sending…'), findsOneWidget);
+      backend.publish(status: ConnectionStatus.reconnecting);
+      await tester.pump();
+      expect(find.text('Queued · Offline'), findsOneWidget);
+      backend.publish(retrying: true);
+      await tester.pump();
+      expect(find.text('Retrying…'), findsOneWidget);
+      expect(find.text('Review'), findsNothing);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
+
+  genericTestWidgets(
+    'review pages reach the last waiting send and cancel it without releasing the room',
+    (tester) async {
+      final backend = _BlockedUpload();
+      backend.later.addAll([
+        for (int i = 4; i <= 51; i++)
+          (
+            transactionId: 'item-$i',
+            kind: 'message',
+            createdAtMs: null,
+            preview: 'queued item $i',
+          ),
+      ]);
+      final controller = ChatController(backend)..start();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, controller.dispose());
+      });
+      backend.publish();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: SendQueueBanner(controller: controller, room: firstRoom),
+        ),
+      );
+      Future<void> tap(String label) async {
+        final finder = find.text(label);
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Review');
+      expect(find.text('1–50 of 51 waiting sends'), findsOneWidget);
+      expect(find.text('queued item 51'), findsNothing);
+      // A replacement on the hidden page must invalidate the review even
+      // when both the first page and the total count are unchanged.
+      final original = backend.later.removeLast();
+      backend.later.add((
+        transactionId: 'replacement',
+        kind: 'message',
+        createdAtMs: null,
+        preview: 'a different item',
+      ));
+      await tap('Next');
+      expect(find.text('queued first'), findsOneWidget);
+      expect(find.text('a different item'), findsNothing);
+      expect(backend.actions, isEmpty);
+      backend.later.last = original;
+      await tap('Next');
+      expect(find.text('queued first'), findsOneWidget);
+      await tap('Next');
+      expect(find.text('51 of 51 waiting sends'), findsOneWidget);
+      expect(find.text('queued item 51'), findsOneWidget);
+      await tap('Previous');
+      expect(find.text('queued first'), findsOneWidget);
+      await tap('Next');
+      await tap('Cancel queued message…');
+      await tap('Cancel send');
+      expect(backend.actions, ['cancel item-51']);
+      expect(backend.blocked, isTrue);
+      expect(find.text('queued first'), findsOneWidget);
+      expect(find.text('queued item 51'), findsNothing);
+      expect(find.text('Next'), findsNothing);
+    },
+  );
+
+  genericTestWidgets(
+    'a failed row cannot bypass review before the room summary arrives',
+    (tester) async {
+      final backend = _BlockedUpload();
+      final controller = ChatController(backend)..start();
+      final layout = TimelineLayout();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, controller.dispose());
+        layout.dispose();
+      });
+      // The timeline is already aware of a failed send. The debounced room
+      // update has not arrived yet. Reading the SDK directly finds three waiting.
+      backend.updates.add(
+        RoomListUpdate(
+          sequence: ++backend.sequence,
+          rooms: const [firstRoom, secondRoom],
+          status: ConnectionStatus.online,
+        ),
+      );
+      await controller.selectRoom(firstRoom);
+      expect(controller.sendIssues.value, isEmpty);
+      expect((await backend.failedRoomSend(firstRoom.id))?.waitingCount, 3);
+      final state = TimelineState(
+        room: firstRoom,
+        messages: [
+          ChatMessage(
+            id: 'row',
+            transactionId: 'upload',
+            senderId: backend.userId,
+            senderName: 'You',
+            body: 'Attachment',
+            timestamp: DateTime(2026),
+            isOwn: true,
+            status: SendStatus.failed,
+          ),
+        ],
+      );
+      controller.timeline.value = state;
+      await tester.pumpWidget(
+        BloatApplication(
+          home: ConversationView(
+            controller: controller,
+            state: state,
+            layout: layout,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      backend.readError = true;
+      await tester.tap(find.text('Retry send'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, isEmpty);
+      expect(find.text('Queue read failed'), findsOneWidget);
+      backend.readError = false;
+      await tester.tap(find.text('Retry send'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, isEmpty);
+      expect(find.textContaining('HTTP 413'), findsOneWidget);
+    },
+  );
+
+  genericTestWidgets(
+    'the message menu cancels a waiting item but reviews a failed send',
+    (tester) async {
+      final backend = _BlockedUpload();
+      final controller = ChatController(backend)..start();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, controller.dispose());
+      });
+      backend.publish();
+      await controller.selectRoom(firstRoom);
+      Future<void> cancel(String id, SendStatus status) async {
+        await tester.pumpWidget(
+          BloatApplication(
+            home: Center(
+              child: MessageActions(
+                controller: controller,
+                roomId: firstRoom.id,
+                message: ChatMessage(
+                  id: id,
+                  transactionId: id,
+                  senderId: backend.userId,
+                  senderName: 'You',
+                  body: id,
+                  timestamp: DateTime(2026),
+                  isOwn: true,
+                  status: status,
+                ),
+                child: Text(id),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text(id), buttons: kSecondaryMouseButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel send'));
+        await tester.pumpAndSettle();
+      }
+
+      await cancel('duplicate', SendStatus.pending);
+      expect(backend.actions, ['cancel duplicate']);
+      expect(backend.recoveryActions, [SendRecoveryAction.cancelWaiting]);
+      await cancel('upload', SendStatus.failed);
+      expect(backend.actions, ['cancel duplicate']);
+      expect(find.textContaining('HTTP 413'), findsOneWidget);
+      expect(find.text('2 later sends are waiting.'), findsOneWidget);
+    },
+  );
+
+  genericTestWidgets(
+    'inline retry opens review and stale cancellation cannot clear a new blocker',
+    (tester) async {
+      final backend = _BlockedUpload();
+      final controller = ChatController(backend)..start();
+      final layout = TimelineLayout();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, controller.dispose());
+        layout.dispose();
+      });
+      backend.publish();
+      await controller.selectRoom(firstRoom);
+      final state = TimelineState(
+        room: firstRoom,
+        messages: [
+          ChatMessage(
+            id: 'row',
+            transactionId: 'upload',
+            senderId: backend.userId,
+            senderName: 'You',
+            body: 'Attachment',
+            timestamp: DateTime(2026),
+            isOwn: true,
+            status: SendStatus.failed,
+          ),
+        ],
+      );
+      controller.timeline.value = state;
+      await tester.pumpWidget(
+        BloatApplication(
+          home: ConversationView(
+            controller: controller,
+            state: state,
+            layout: layout,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry send'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, isEmpty);
+      expect(find.textContaining('HTTP 413'), findsOneWidget);
+      final cancel = find.text('Cancel queued message…').first;
+      await tester.ensureVisible(cancel);
+      await tester.pumpAndSettle();
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      // Another pane has already resolved the original blocker.
+      backend.blocked = false;
+      backend.publish();
+      await tester.tap(find.text('Cancel send'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, isEmpty);
+      expect(
+        find.text('There are no failed sends in this room.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  genericTestWidgets(
     'Room details recovers off-screen sends by room and transaction',
     (tester) async {
       final backend = _RecoveryBackend();
@@ -326,7 +837,8 @@ void main() {
         find.text('There are no failed sends in this room.'),
         findsOneWidget,
       );
-      expect(backend.reads, [firstRoom.id, firstRoom.id, firstRoom.id]);
+      // The mutation checks the review atomically. Reload after each action.
+      expect(backend.reads, List.filled(3, firstRoom.id));
       await tester.pumpWidget(const SizedBox());
       await controller.dispose();
     },

@@ -122,6 +122,8 @@ pub enum RoomNotificationMode {
 
 #[derive(Clone, Debug)]
 pub struct RoomUpdate {
+    /// None means queue storage was unavailable. Keep the previous indicators.
+    pub send_issues: Option<Vec<RoomSendIssue>>,
     pub sequence: u32,
     pub status: SyncStatus,
     pub rooms: Vec<RoomSummary>,
@@ -246,6 +248,39 @@ pub struct MessageReaction {
     pub selected: bool,
     pub pending: bool,
     pub failed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct QueuedSend {
+    pub transaction_id: String,
+    pub kind: String,
+    pub created_at_ms: Option<u64>,
+    pub preview: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendRecoveryAction {
+    Retry,
+    Discard,
+    CancelWaiting,
+}
+
+/// No previews in room updates. Only explicit room recovery requests
+/// include a bounded page of later items for review.
+#[derive(Clone, Debug)]
+pub struct RoomSendIssue {
+    pub room_id: String,
+    pub transaction_id: String,
+    pub kind: String,
+    pub created_at_ms: Option<u64>,
+    pub reason: String,
+    pub can_retry: bool,
+    pub retrying: bool,
+    /// Present only on a user-initiated review. Covers all pages.
+    pub review_token: Option<String>,
+    pub waiting_offset: u32,
+    pub waiting_count: u32,
+    pub waiting: Vec<QueuedSend>,
 }
 
 #[derive(Clone, Debug)]

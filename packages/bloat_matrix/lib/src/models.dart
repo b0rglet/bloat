@@ -218,8 +218,47 @@ class RoomSummary {
   final bool favourite;
 }
 
+class QueuedSend {
+  const QueuedSend({
+    required this.transactionId,
+    required this.kind,
+    required this.createdAtMs,
+    required this.preview,
+  });
+  final String transactionId, kind, preview;
+  final int? createdAtMs;
+}
+
+enum SendRecoveryAction { retry, discard, cancelWaiting }
+
+class RoomSendIssue {
+  const RoomSendIssue({
+    required this.roomId,
+    required this.transactionId,
+    required this.kind,
+    required this.createdAtMs,
+    required this.reason,
+    required this.canRetry,
+    required this.retrying,
+    required this.reviewToken,
+    required this.waitingOffset,
+    required this.waitingCount,
+    required this.waiting,
+  });
+  final String roomId, transactionId, kind, reason;
+  final int? createdAtMs;
+  final bool canRetry, retrying;
+  bool get failed => !retrying;
+  final String? reviewToken;
+  final int waitingOffset, waitingCount;
+  final List<QueuedSend> waiting;
+}
+
 class RoomUpdate {
+  /// Null when the queue could not be read. An empty list clears all issues.
+  final List<RoomSendIssue>? sendIssues;
   const RoomUpdate({
+    this.sendIssues = const [],
     required this.sequence,
     required this.status,
     required this.rooms,

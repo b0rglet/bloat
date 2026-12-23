@@ -21,10 +21,29 @@ mixin NativeRoomFeatures
   matrix.ChatSession get roomFeatureSession;
 
   @override
-  Future<PendingChange?> failedRoomSend(String roomId) => coreCall(() async {
-    final failed = await roomFeatureSession.failedRoomSend(roomId);
-    return failed == null ? null : appPendingChange(failed);
-  });
+  Future<PendingChange?> failedRoomSend(String roomId, {int offset = 0}) =>
+      coreCall(() async {
+        final failed = await roomFeatureSession.failedRoomSend(
+          roomId,
+          offset: offset,
+        );
+        return failed == null ? null : appSendIssue(failed);
+      });
+
+  @override
+  Future<bool> recoverRoomSend(
+    String roomId,
+    String transactionId,
+    SendRecoveryAction action,
+    String reviewToken,
+  ) => coreCall(
+    () => roomFeatureSession.recoverRoomSend(
+      roomId: roomId,
+      transactionId: transactionId,
+      action: matrix.SendRecoveryAction.values.byName(action.name),
+      reviewToken: reviewToken,
+    ),
+  );
 
   @override
   late final members = MemberDirectory(

@@ -152,8 +152,12 @@ Future<void> main() async {
     );
     final initial = Completer<List<RoomSummary>>();
     bool restoredOnline = false;
+    RoomSendIssue? sendIssue;
     rooms = parent.watchRooms().listen((u) {
       summaries = u.rooms;
+      if (u.sendIssues case final issues?) {
+        sendIssue = issues.where((issue) => issue.roomId == room).firstOrNull;
+      }
       restoredOnline = u.status == SyncStatus.online;
       if (!initial.isCompleted) initial.complete(summaries);
     }, onError: (Object e) => error = e);
@@ -346,7 +350,16 @@ Future<void> main() async {
       );
       await parent.setThreadName(room, root, 'Rejected fixture name');
       await until(() => threadName?.sendFailed == true, () => error);
-      await parent.updateThreadNameSend(room, root, retry: false);
+      final failedName = await parent.failedRoomSend(room);
+      check(failedName?.kind == 'thread name');
+      check(
+        await parent.recoverRoomSend(
+          roomId: room,
+          transactionId: failedName!.transactionId,
+          action: SendRecoveryAction.discard,
+          reviewToken: failedName.reviewToken!,
+        ),
+      );
       await until(() => threadName?.pendingName == null, () => error);
       await parent.sendText(roomId: room, body: 'Send after cancelled name');
       await until(
@@ -685,7 +698,7 @@ Future<void> main() async {
       if (threadRead) break;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    check(threadRead);
+    check(threadRead, 'The SDK did not clear the thread unread count');
     await until(
       () => summaries
           .singleWhere((r) => r.id == room)
@@ -696,6 +709,7 @@ Future<void> main() async {
     );
     check(
       summaries.singleWhere((r) => r.id == room).fullyReadEventId == fullyRead,
+      'Reading a thread changed the room read marker',
     );
     marker('thread_unread_reconciled');
     threadSub.pause();
@@ -840,23 +854,54 @@ Future<void> main() async {
     check(
       main.every((m) => m.threadRootId == null || m.threadRootId == m.eventId),
     );
+    // A thread failure still blocks the main room after the view closes.
+    // Only explicit review should expose the waiting text or a recovery token.
+    const waitingBody = 'Room send queue remains active';
+    final initialReview = await parent.failedRoomSend(room);
+    check(initialReview?.kind == 'edit' && initialReview?.waitingCount == 0);
+    await parent.sendText(roomId: room, body: waitingBody);
+    await until(
+      () =>
+          sendIssue?.transactionId == initialReview!.transactionId &&
+          sendIssue?.waitingCount == 1,
+      () => error,
+      'Room summary shows the failed edit and waiting send',
+    );
+    check(sendIssue!.waiting.isEmpty && sendIssue!.reviewToken == null);
     final blocked = await parent.failedRoomSend(room);
     check(
       blocked != null &&
+          blocked.waiting.single.preview == waitingBody &&
           blocked.kind == 'edit' &&
           blocked.failed &&
           blocked.canRetry,
     );
-    await parent.cancelMessage(
-      roomId: room,
-      transactionId: blocked!.transactionId,
+    check(
+      !await parent.recoverRoomSend(
+        roomId: room,
+        transactionId: blocked!.transactionId,
+        action: SendRecoveryAction.discard,
+        reviewToken: initialReview!.reviewToken!,
+      ),
+    );
+    check(
+      await parent.recoverRoomSend(
+        roomId: room,
+        transactionId: blocked.transactionId,
+        action: SendRecoveryAction.discard,
+        reviewToken: blocked.reviewToken!,
+      ),
     );
     check(await parent.failedRoomSend(room) == null);
-    await parent.sendText(roomId: room, body: 'Room send queue remains active');
+    await until(
+      () => sendIssue == null,
+      () => error,
+      'Account clears the send warning after recovery',
+    );
     await until(
       () => main.any(
         (m) =>
-            m.body == 'Room send queue remains active' &&
+            m.body == waitingBody &&
             m.status == MessageStatus.sent &&
             m.eventId != null,
       ),
@@ -865,9 +910,7 @@ Future<void> main() async {
     final lastMain = await parent.latestEditPage(room);
     check(
       lastMain.eventId ==
-          main
-              .singleWhere((m) => m.body == 'Room send queue remains active')
-              .eventId,
+          main.singleWhere((m) => m.body == waitingBody).eventId,
     );
     marker('queue_survived');
     view = await parent.createTimelineView();

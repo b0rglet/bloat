@@ -1,10 +1,10 @@
 // Use the shipping encoders and model declarations directly. This fixture has
 // no Cargo dependencies and adds no operation to the public native library.
 #![allow(dead_code)]
-#[path = "../../rust/src/api/types.rs"]
-pub mod types;
 #[path = "../../rust/src/api/calls/state.rs"]
 pub mod call_state;
+#[path = "../../rust/src/api/types.rs"]
+pub mod types;
 mod api {
     pub use crate::types;
     pub mod calls {
@@ -13,8 +13,8 @@ mod api {
 }
 #[path = "../../rust/src/wire.rs"]
 mod wire;
-use std::io::{self, Write};
 use call_state::*;
+use std::io::{self, Write};
 use types::*;
 use wire::Wire;
 
@@ -75,7 +75,20 @@ fn main() -> io::Result<()> {
         next_cursor: Some("continue".into()),
     }
     .write(&mut bytes);
-    RoomUpdate {
+    let mut rooms = RoomUpdate {
+        send_issues: Some(vec![RoomSendIssue {
+            room_id: "!blocked:test".into(),
+            transaction_id: "upload".into(),
+            kind: "attachment".into(),
+            created_at_ms: Some(1_700_000_000_000),
+            reason: "Upload failed (HTTP 413).".into(),
+            can_retry: true,
+            retrying: false,
+            review_token: None,
+            waiting_offset: 0,
+            waiting_count: 3,
+            waiting: vec![],
+        }]),
         sequence: 11,
         status: SyncStatus::Reconnecting,
         rooms: vec![RoomSummary {
@@ -117,8 +130,12 @@ fn main() -> io::Result<()> {
             is_direct: true,
         }],
         action_revision: 12,
-    }
-    .write(&mut bytes);
+    };
+    rooms.write(&mut bytes);
+    rooms.send_issues = None;
+    rooms.write(&mut bytes);
+    rooms.send_issues = Some(vec![]);
+    rooms.write(&mut bytes);
     Poll {
         question: "Lunch?".into(),
         answers: vec![PollAnswer {
@@ -298,6 +315,25 @@ fn main() -> io::Result<()> {
         scanned_events: 9,
         finished: false,
         limited: true,
+    }
+    .write(&mut bytes);
+    RoomSendIssue {
+        room_id: "!blocked:test".into(),
+        transaction_id: "upload".into(),
+        kind: "attachment".into(),
+        created_at_ms: None,
+        reason: "Upload failed (HTTP 413).".into(),
+        can_retry: true,
+        retrying: false,
+        review_token: Some("revision".into()),
+        waiting_offset: 50,
+        waiting_count: 51,
+        waiting: vec![QueuedSend {
+            transaction_id: "later".into(),
+            kind: "message".into(),
+            created_at_ms: None,
+            preview: "Review ☕".into(),
+        }],
     }
     .write(&mut bytes);
     PendingChange {

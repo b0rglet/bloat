@@ -315,6 +315,160 @@ async fn room_leave_waits_for_invisible_cancelled_send_cleanup() {
 }
 
 #[tokio::test]
+async fn failed_upload_survives_restart_and_only_the_review_exposes_later_sends() {
+    let server = Server::new();
+    let store = tempfile::tempdir().unwrap();
+    let session = Arc::new(server.session_with_store(Some(store.path())).await);
+    let room = session.room(ROOM).unwrap();
+    let queue = room.send_queue();
+    queue.set_enabled(false);
+    let transfer = session
+        .begin_attachment_upload(ROOM.into(), "note.txt".into(), "text/plain".into(), 1, None)
+        .await
+        .unwrap();
+    transfer.write(0, vec![65]).await.unwrap();
+    transfer.enqueue(None).await.unwrap();
+    drop(transfer);
+    assert!(session.room_send_issues().await.unwrap()[0].retrying);
+    session.client.send_queue().set_enabled(false).await;
+    assert!(session.room_send_issues().await.unwrap().is_empty());
+    let state = session.client.state_store();
+    let pending = state
+        .load_send_queue_requests(room.room_id())
+        .await
+        .unwrap();
+    // Exercise the SDK's real persisted representation of a Matrix rejection.
+    use matrix_sdk::ruma::api::{
+        client::uiaa::UiaaResponse,
+        error::{ErrorBody, FromHttpResponseError, StandardErrorBody},
+    };
+    let body: StandardErrorBody =
+        serde_json::from_str(r#"{"errcode":"M_TOO_LARGE","error":"SECRET"}"#).unwrap();
+    let rejected = matrix_sdk::HttpError::Api(Box::new(FromHttpResponseError::Server(
+        UiaaResponse::MatrixError(matrix_sdk::ruma::api::error::Error::new(
+            reqwest::StatusCode::PAYLOAD_TOO_LARGE,
+            ErrorBody::Standard(body),
+        )),
+    )));
+    let error = matrix_sdk::Error::from(rejected);
+    state
+        .update_send_queue_request_status(
+            room.room_id(),
+            &pending[0].transaction_id,
+            Some(matrix_sdk::QueueWedgeError::from(&error)),
+        )
+        .await
+        .unwrap();
+    for text in ["one", "two", "three"] {
+        session.send_text(ROOM.into(), text.into()).await.unwrap();
+    }
+    let problem = session
+        .failed_room_send(ROOM.into(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(problem.kind, "attachment");
+    assert!(problem.can_retry);
+    assert_ne!(problem.transaction_id, pending[0].transaction_id.as_str());
+    drop(queue);
+    drop(room);
+    session.shutdown().await;
+    drop(session);
+
+    let session = server.session_with_store(Some(store.path())).await;
+    session.client.send_queue().set_enabled(false).await;
+    let issues = session.room_send_issues().await.unwrap();
+    assert_eq!(issues.len(), 1);
+    let summary = &issues[0];
+    assert!(!summary.retrying);
+    assert_eq!(summary.transaction_id, problem.transaction_id);
+    assert_eq!(summary.waiting_count, 3);
+    assert!(summary.waiting.is_empty());
+    assert!(summary.reason.contains("HTTP 413"));
+    assert!(!summary.reason.contains("SECRET"));
+    assert!(summary.review_token.is_none());
+    let review = session
+        .failed_room_send(ROOM.into(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    let token = review.review_token.unwrap();
+    let later = &review.waiting[1];
+    assert_eq!(later.preview, "two");
+    assert!(
+        session
+            .recover_room_send(
+                ROOM.into(),
+                later.transaction_id.clone(),
+                SendRecoveryAction::CancelWaiting,
+                token.clone()
+            )
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        session.room_send_issues().await.unwrap()[0].waiting_count,
+        2
+    );
+    // Neither retry nor discard can use the previous confirmation.
+    for action in [SendRecoveryAction::Retry, SendRecoveryAction::Discard] {
+        assert!(
+            !session
+                .recover_room_send(
+                    ROOM.into(),
+                    problem.transaction_id.clone(),
+                    action,
+                    token.clone()
+                )
+                .await
+                .unwrap()
+        );
+    }
+    let fresh = session
+        .failed_room_send(ROOM.into(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        session
+            .recover_room_send(
+                ROOM.into(),
+                problem.transaction_id,
+                SendRecoveryAction::Discard,
+                fresh.review_token.unwrap()
+            )
+            .await
+            .unwrap()
+    );
+    assert!(session.room_send_issues().await.unwrap().is_empty());
+    assert!(
+        session
+            .failed_room_send(ROOM.into(), 0)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let remaining = session
+        .room(ROOM)
+        .unwrap()
+        .send_queue()
+        .subscribe()
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(remaining.len(), 2);
+    assert_eq!(
+        remaining[0].transaction_id.as_str(),
+        problem.waiting[0].transaction_id
+    );
+    assert_eq!(
+        remaining[1].transaction_id.as_str(),
+        problem.waiting[2].transaction_id
+    );
+    session.shutdown().await;
+}
+
+#[tokio::test]
 async fn staged_file_waits_for_leave_and_rechecks_membership_before_enqueue() {
     let server = Server::new();
     let store = tempfile::tempdir().unwrap();
@@ -348,5 +502,223 @@ async fn staged_file_waits_for_leave_and_rechecks_membership_before_enqueue() {
     );
     assert!(!queue.has_pending_requests().await.unwrap());
     transfer.cancel().await;
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn review_pages_preserve_media_order_and_check_items_outside_the_visible_page() {
+    let server = Server::new();
+    let store = tempfile::tempdir().unwrap();
+    let session = Arc::new(server.session_with_store(Some(store.path())).await);
+    session.client.send_queue().set_enabled(false).await;
+    let room = session.room(ROOM).unwrap();
+    let state = session.client.state_store();
+    session
+        .send_text(ROOM.into(), "blocked".into())
+        .await
+        .unwrap();
+    let pending = state
+        .load_send_queue_requests(room.room_id())
+        .await
+        .unwrap();
+    state
+        .update_send_queue_request_status(
+            room.room_id(),
+            &pending[0].transaction_id,
+            Some(matrix_sdk::QueueWedgeError::CrossVerificationRequired),
+        )
+        .await
+        .unwrap();
+
+    let transfer = session
+        .begin_attachment_upload(
+            ROOM.into(),
+            "first.txt".into(),
+            "text/plain".into(),
+            1,
+            None,
+        )
+        .await
+        .unwrap();
+    transfer.write(0, vec![66]).await.unwrap();
+    transfer.enqueue(None).await.unwrap();
+    drop(transfer);
+    let get = || session.failed_room_send(ROOM.into(), 0);
+    let before = get().await.unwrap().unwrap();
+    assert_eq!(before.waiting[0].kind, "attachment");
+    for n in 1..=50 {
+        session
+            .send_text(ROOM.into(), format!("later {n}"))
+            .await
+            .unwrap();
+    }
+    let after = get().await.unwrap().unwrap();
+    assert_eq!(after.waiting_count, 51);
+    assert_eq!(after.waiting.len(), 50);
+    assert_eq!(
+        after.waiting[0].transaction_id,
+        before.waiting[0].transaction_id
+    );
+    assert_eq!(after.waiting[49].preview, "later 49");
+    let final_page = session
+        .failed_room_send(ROOM.into(), 50)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(final_page.waiting_offset, 50);
+    assert_eq!(final_page.waiting.len(), 1);
+    assert_eq!(final_page.waiting[0].preview, "later 50");
+    assert_eq!(final_page.review_token, after.review_token);
+    let old_token = after.review_token.unwrap();
+    assert!(
+        session
+            .recover_room_send(
+                ROOM.into(),
+                final_page.waiting[0].transaction_id.clone(),
+                SendRecoveryAction::CancelWaiting,
+                old_token.clone()
+            )
+            .await
+            .unwrap()
+    );
+    session
+        .send_text(ROOM.into(), "replacement".into())
+        .await
+        .unwrap();
+    let changed = get().await.unwrap().unwrap();
+    assert_eq!(changed.waiting_count, after.waiting_count);
+    assert_eq!(
+        changed.waiting[49].transaction_id,
+        after.waiting[49].transaction_id
+    );
+    assert_ne!(changed.review_token.as_ref(), Some(&old_token));
+    assert!(
+        !session
+            .recover_room_send(
+                ROOM.into(),
+                after.transaction_id,
+                SendRecoveryAction::Retry,
+                old_token
+            )
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        session
+            .failed_room_send(ROOM.into(), 50)
+            .await
+            .unwrap()
+            .unwrap()
+            .waiting[0]
+            .preview,
+        "replacement"
+    );
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn waiting_cancellation_rejects_a_new_blocker_after_last_read() {
+    let server = Server::new();
+    let session = server.session().await;
+    session.client.send_queue().set_enabled(false).await;
+    let room = session.room(ROOM).unwrap();
+    let state = session.client.state_store();
+    for body in ["first blocker", "second blocker", "later send"] {
+        session.send_text(ROOM.into(), body.into()).await.unwrap();
+    }
+    let pending = state
+        .load_send_queue_requests(room.room_id())
+        .await
+        .unwrap();
+    state
+        .update_send_queue_request_status(
+            room.room_id(),
+            &pending[0].transaction_id,
+            Some(matrix_sdk::QueueWedgeError::CrossVerificationRequired),
+        )
+        .await
+        .unwrap();
+
+    let reviewed = session
+        .failed_room_send(ROOM.into(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    let token = reviewed.review_token.unwrap();
+    let cancel_id = reviewed.waiting[0].transaction_id.clone();
+    assert_eq!(cancel_id, pending[1].transaction_id.as_str());
+    // Even the current token cannot turn a waiting cancellation into a discard.
+    for (id, action) in [
+        (
+            reviewed.transaction_id.clone(),
+            SendRecoveryAction::CancelWaiting,
+        ),
+        (cancel_id.clone(), SendRecoveryAction::Discard),
+        (cancel_id.clone(), SendRecoveryAction::Retry),
+    ] {
+        assert!(
+            !session
+                .recover_room_send(ROOM.into(), id, action, token.clone())
+                .await
+                .unwrap()
+        );
+    }
+    // A second pane discards the first blocker, then the SDK wedges the next request.
+    assert!(
+        session
+            .recover_room_send(
+                ROOM.into(),
+                reviewed.transaction_id,
+                SendRecoveryAction::Discard,
+                token.clone()
+            )
+            .await
+            .unwrap()
+    );
+    state
+        .update_send_queue_request_status(
+            room.room_id(),
+            &pending[1].transaction_id,
+            Some(matrix_sdk::QueueWedgeError::CrossVerificationRequired),
+        )
+        .await
+        .unwrap();
+    let current = session
+        .failed_room_send(ROOM.into(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.transaction_id, cancel_id);
+
+    assert!(
+        !session
+            .recover_room_send(
+                ROOM.into(),
+                cancel_id.clone(),
+                SendRecoveryAction::CancelWaiting,
+                token
+            )
+            .await
+            .unwrap()
+    );
+    assert!(
+        session
+            .cancel_message(ROOM.into(), cancel_id.clone())
+            .await
+            .is_err()
+    );
+    assert!(
+        session
+            .retry_message(ROOM.into(), cancel_id.clone())
+            .await
+            .is_err()
+    );
+    let remaining = session
+        .failed_room_send(ROOM.into(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(remaining.transaction_id, cancel_id);
+    assert_eq!(remaining.waiting_count, 1);
     session.shutdown().await;
 }

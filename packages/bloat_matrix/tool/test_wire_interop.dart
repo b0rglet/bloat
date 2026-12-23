@@ -124,6 +124,36 @@ void main() {
       ],
     );
     final rooms = readRoomUpdate(reader), invite = rooms.invitations.single;
+    expect(readRoomUpdate(reader).sendIssues, isNull);
+    expect(readRoomUpdate(reader).sendIssues, isEmpty);
+    final issue = rooms.sendIssues!.single;
+    expect(issue.reviewToken, isNull);
+    expect(issue.waitingOffset, 0);
+    expect(issue.failed, isTrue);
+    expect(
+      [
+        issue.roomId,
+        issue.transactionId,
+        issue.kind,
+        issue.createdAtMs,
+        issue.reason,
+        issue.canRetry,
+        issue.retrying,
+        issue.waitingCount,
+        issue.waiting.isEmpty,
+      ],
+      [
+        '!blocked:test',
+        'upload',
+        'attachment',
+        1700000000000,
+        'Upload failed (HTTP 413).',
+        true,
+        false,
+        3,
+        true,
+      ],
+    );
     expect(
       [
         rooms.sequence,
@@ -467,6 +497,17 @@ void main() {
         exported.limited,
       ],
       [r'$history', '@h:test', 'Snow', -4100, 9, false, true],
+    );
+    final review = readRoomSendIssue(reader);
+    expect(review.transactionId, issue.transactionId);
+    expect(review.reason, issue.reason);
+    expect(review.reviewToken, 'revision');
+    expect(review.waitingOffset, 50);
+    expect(review.waitingCount, 51);
+    final queued = review.waiting.single;
+    expect(
+      [queued.transactionId, queued.kind, queued.createdAtMs, queued.preview],
+      ['later', 'message', null, 'Review ☕'],
     );
     final pending = readPendingChange(reader);
     expect(

@@ -1168,6 +1168,12 @@ and drafts exist only in memory.
 - The SDK timeline and durable send queue provide local echoes, encryption,
   decryption, stable row identity, and queued-message retry with the same
   transaction ID. A failed enqueue retains the draft.
+- A failed send blocks later sends across the room and its threads. Open
+  **Review** above the composer or **Failed sends** in room details to see
+  the reason and browse waiting sends in pages of 50. Cancel duplicates
+  before retrying or discarding the failure. The SDK sends waiting items
+  automatically once the queue resumes. If another pane changes the queue,
+  Bloat refreshes the review and asks you to confirm again.
 - Right-click and keyboard-focusable message actions provide replies, editing
   own text, reactions, copying, queued-send retry/cancel and confirmed removal
   of own sent messages. Reply quotes follow edits/removals of loaded targets;
@@ -1527,7 +1533,9 @@ headless `tool/test_worker_deadlines.dart` regressions exercise all three with
 2 MiB requests, queued deadlines, blocked close and healthy ordered replies.
 
 Action failure tests reject an edit once, retry its same transaction, and cancel
-a rejected removal. A forced-kill case restores a queued edit and proves that a
+a rejected removal. Two encrypted clients verify that cancelling a waiting
+message from a stale review cannot discard a new blocker or deliver the message
+behind it. A forced-kill case restores a queued edit and proves that a
 cancelled send stays cancelled after reopening the same encrypted store.
 
 The desktop test uses the isolated `dev.slopbot.bloat.matrix-fixture` bundle,

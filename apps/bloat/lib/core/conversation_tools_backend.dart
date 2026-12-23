@@ -1,8 +1,16 @@
 import 'room_management_backend.dart';
 import 'models.dart';
 
+enum SendRecoveryAction { retry, discard, cancelWaiting }
+
 abstract interface class RoomSendRecoveryBackend {
-  Future<PendingChange?> failedRoomSend(String roomId);
+  Future<PendingChange?> failedRoomSend(String roomId, {int offset = 0});
+  Future<bool> recoverRoomSend(
+    String roomId,
+    String transactionId,
+    SendRecoveryAction action,
+    String reviewToken,
+  );
 }
 
 enum NotificationOverride {

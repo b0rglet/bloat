@@ -340,6 +340,24 @@ class _MessageActionsState extends State<MessageActions> {
         return;
       }
       final String action = choice;
+      final recoveryId = switch (action) {
+        'retry' || 'cancel' => message.transactionId,
+        _ when action.startsWith('retry-change:') => action.substring(13),
+        _ when action.startsWith('cancel-change:') => action.substring(14),
+        _ => null,
+      };
+      if (recoveryId != null) {
+        await _run(
+          () => recoverMessageFromShortcut(
+            context,
+            controller,
+            room,
+            recoveryId,
+            retry: action.startsWith('retry'),
+          ),
+        );
+        return;
+      }
       final roomTool = switch (action) {
         'forward' => RoomTool.forwarding,
         'pins' => RoomTool.pins,
@@ -449,16 +467,6 @@ class _MessageActionsState extends State<MessageActions> {
             widget.message.canReact) {
           await _run(() => controller.toggleReaction(room, message, key));
         }
-      } else if (action == 'retry') {
-        await _run(() => controller.retryMessage(room, message.transactionId!));
-      } else if (action == 'cancel') {
-        await _run(
-          () => controller.cancelMessage(room, message.transactionId!),
-        );
-      } else if (action.startsWith('retry-change:')) {
-        await _run(() => controller.retryMessage(room, action.substring(13)));
-      } else if (action.startsWith('cancel-change:')) {
-        await _run(() => controller.cancelMessage(room, action.substring(14)));
       } else if (action == 'redact') {
         final confirmed = await showBloatDialog<bool>(
           context: context,

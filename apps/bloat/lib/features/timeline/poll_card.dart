@@ -4,6 +4,7 @@ import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
+import '../rooms/conversation_tools_dialog.dart';
 
 /// Selection is a local draft; all counts and accepted votes come from the SDK.
 class PollCard extends StatefulWidget {
@@ -38,6 +39,15 @@ class _PollCardState extends State<PollCard> {
       _selection.retainAll(_poll.answers.map((a) => a.id));
     }
   }
+
+  Future<void> _recover(PendingChange change, {required bool retry}) =>
+      recoverMessageFromShortcut(
+        context,
+        widget.controller,
+        widget.roomId,
+        change.transactionId,
+        retry: retry,
+      );
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -260,23 +270,15 @@ class _PollCardState extends State<PollCard> {
                           BloatTextButton(
                             onPressed: _busy
                                 ? null
-                                : () => _run(
-                                    () => widget.controller.retryMessage(
-                                      widget.roomId,
-                                      change.transactionId,
-                                    ),
-                                  ),
+                                : () =>
+                                      _run(() => _recover(change, retry: true)),
                             child: Text('Retry ${change.kind}'),
                           ),
                         BloatTextButton(
                           onPressed: _busy
                               ? null
-                              : () => _run(
-                                  () => widget.controller.cancelMessage(
-                                    widget.roomId,
-                                    change.transactionId,
-                                  ),
-                                ),
+                              : () =>
+                                    _run(() => _recover(change, retry: false)),
                           child: Text('Cancel ${change.kind}'),
                         ),
                       ],

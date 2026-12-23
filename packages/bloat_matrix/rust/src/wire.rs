@@ -143,7 +143,23 @@ record!(
     status,
     rooms,
     invitations,
-    action_revision
+    action_revision,
+    send_issues
+);
+record!(QueuedSend, transaction_id, kind, created_at_ms, preview);
+record!(
+    RoomSendIssue,
+    room_id,
+    transaction_id,
+    kind,
+    created_at_ms,
+    reason,
+    can_retry,
+    retrying,
+    review_token,
+    waiting_offset,
+    waiting_count,
+    waiting
 );
 record!(SessionRecord, homeserver, user_id, device_id, session_json);
 record!(VerificationOffer, id, user_id, device_id);

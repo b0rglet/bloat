@@ -99,6 +99,31 @@ class MatrixCase {
       alice.call(op, args: args);
   Future<dynamic> b(String op, [Map<String, dynamic> args = const {}]) =>
       bob.call(op, args: args);
+
+  /// Exercise the same reviewed operation as the UI. Never silently switch
+  /// to recovering a different failure if the requested transaction moved.
+  Future<void> recoverFailed(
+    String transaction, {
+    bool retry = false,
+    Worker? sender,
+  }) async {
+    final client = sender ?? alice;
+    final failure = await client.call('failed_room_send', args: {'room': room});
+    expect(failure['transaction'], transaction);
+    expect(
+      await client.call(
+        'recover_send',
+        args: {
+          'room': room,
+          'transaction': transaction,
+          'action': retry ? 'retry' : 'discard',
+          'review': failure['review'],
+        },
+      ),
+      isTrue,
+    );
+  }
+
   Future<List<Map<String, dynamic>>> rows(
     Worker worker, {
     String? roomId,

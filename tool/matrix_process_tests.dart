@@ -428,6 +428,52 @@ final coreProcessCases = <String, MatrixTest>{
           isFalse,
         );
       },
+  'ProcessReliabilityTests.test_stale_waiting_cancel_cannot_release_later_messages':
+      (c) async {
+        Future<dynamic> failure() => c.a('failed_room_send', {'room': c.room});
+        c.proxy.rejectNextMutation = true;
+        await c.a('send', {'room': c.room, 'body': 'First failure'});
+        final first = await eventually(failure);
+        await c.a('send', {'room': c.room, 'body': 'Originally waiting'});
+        await c.a('send', {'room': c.room, 'body': 'Must remain queued'});
+        final displayed = await c.a('queue', {'room': c.room}) as List;
+        expect(displayed, hasLength(3));
+        expect(displayed.first, first['transaction']);
+        final waiting = displayed[1] as String;
+        final reviewed = await failure();
+        expect(reviewed['transaction'], first['transaction']);
+        expect(reviewed['waiting'], 2);
+
+        // Another pane resolves A after the final read. The server rejects
+        // B, so an old cancellation of waiting B must leave C blocked.
+        c.proxy.rejectNextMutation = true;
+        await c.recoverFailed(first['transaction'] as String);
+        final second = await eventually(failure);
+        expect(second['transaction'], waiting);
+        expect(
+          await c.a('recover_send', {
+            'room': c.room,
+            'transaction': waiting,
+            'action': 'cancel_waiting',
+            'review': reviewed['review'],
+          }),
+          isFalse,
+        );
+        expect(await failure(), second);
+        expect(
+          (await c.a('queue', {'room': c.room}) as List),
+          displayed.skip(1).toList(),
+        );
+        expect(
+          (await c.rows(c.bob)).any((m) => m['body'] == 'Must remain queued'),
+          isFalse,
+        );
+
+        // A new explicit discard releases C exactly once.
+        await c.recoverFailed(waiting);
+        await c.waitMessage(c.bob, 'Must remain queued');
+        await c.assertOnce(c.bob, 'Must remain queued');
+      },
   'ProcessReliabilityTests.test_recovers_failed_edit_from_another_timeline_after_restart':
       (c) async {
         final root = (await c.waitMessage(
@@ -466,18 +512,23 @@ final coreProcessCases = <String, MatrixTest>{
         final restored = await c.restoreAlice();
         await restored.call('start_sync');
         await restored.call('open', args: {'room': c.room});
-        expect(
-          await restored.call('failed_room_send', args: {'room': c.room}),
-          failed,
+        final review = await restored.call(
+          'failed_room_send',
+          args: {'room': c.room},
         );
+        expect(review['transaction'], failed['transaction']);
+        expect(review['kind'], 'edit');
+        expect(review['retry'], isTrue);
+        expect(review['waiting'], 1);
+        expect(review['review'], isNot(failed['review']));
         expect(
           (await c.rows(c.bob))
               .any((row) => row['body'] == 'After the blocked edit'),
           isFalse,
         );
-        await restored.call(
-          'cancel',
-          args: {'room': c.room, 'transaction': failed['transaction']},
+        await c.recoverFailed(
+          failed['transaction'] as String,
+          sender: restored,
         );
         await c.waitMessage(c.bob, 'After the blocked edit');
         expect(
@@ -611,10 +662,7 @@ final coreProcessCases = <String, MatrixTest>{
         );
         expect(change['failed'], isTrue);
         expect(change['retry'], isTrue);
-        await c.a('retry', {
-          'room': c.room,
-          'transaction': change['transaction'],
-        });
+        await c.recoverFailed(change['transaction'] as String, retry: true);
         await c.waitMessage(c.bob, 'Edit retried after rejection');
         expect(c.proxy.rejectedTransactions, contains(change['transaction']));
         expect(
@@ -881,10 +929,7 @@ final coreProcessCases = <String, MatrixTest>{
               )
               .firstOrNull,
         );
-        await c.a('retry', {
-          'room': c.room,
-          'transaction': failed!['transaction'],
-        });
+        await c.recoverFailed(failed!['transaction'] as String, retry: true);
         final remote = await c.waitMessage(c.bob, 'Retry file.txt');
         expect(
           await c.b('download', {'room': c.room, 'row': remote['id']}),
@@ -1140,7 +1185,7 @@ Future<void> _cancelFailureAndVerifySending(
   // reconnect or an explicit retry after the rejected request is cancelled.
   final queued = 'Queued behind rejected $kind';
   await c.a('send', {'room': c.room, 'body': queued});
-  await c.a('cancel', {'room': c.room, 'transaction': transaction});
+  await c.recoverFailed(transaction);
   await c.waitMessage(c.bob, queued);
   final fresh = 'Sent after cancelling $kind';
   await c.a('send', {'room': c.room, 'body': fresh});

@@ -122,6 +122,8 @@ class ChatController {
   /// controller renders a restricted, independently numbered timeline view.
   ChatBackend get accountBackend => _parent?.accountBackend ?? backend;
   ValueNotifier<List<ChatRoom>> get rooms => _account.rooms;
+  ValueNotifier<Map<String, PendingChange>> get sendIssues =>
+      _account.sendIssues;
   final verificationOffers = ValueNotifier<List<DeviceVerificationOffer>>(
     const [],
   );
@@ -949,6 +951,31 @@ class ChatController {
         transactionId,
         () => backend.retryMessage(room, transactionId),
       );
+  Future<bool> recoverRoomSend(
+    String room,
+    PendingChange reviewed,
+    SendRecoveryAction action, {
+    String? waitingId,
+  }) async {
+    final recovery = accountBackend as RoomSendRecoveryBackend;
+    final token = reviewed.reviewToken;
+    if (token == null ||
+        (action == SendRecoveryAction.cancelWaiting) != (waitingId != null)) {
+      return false;
+    }
+    final transaction = waitingId ?? reviewed.transactionId;
+    var applied = false;
+    await runMessageAction(room, transaction, () async {
+      applied = await recovery.recoverRoomSend(
+        room,
+        transaction,
+        action,
+        token,
+      );
+    });
+    return applied;
+  }
+
   final _replyLoads = <(int, String, String), Future<void>>{};
   Future<void> fetchReplyDetails(String room, ChatMessage message) {
     final key = (_generation, room, message.eventId ?? message.id);
@@ -1079,6 +1106,11 @@ class ChatController {
         // A snapshot emitted before a completed membership command cannot undo
         // that command while its newer cached snapshot is crossing the bridge.
         if (update.actionRevision < _minimumRoomRevision) return;
+        final issues = update.sendIssues;
+        if (issues != null &&
+            (sendIssues.value.isNotEmpty || issues.isNotEmpty)) {
+          sendIssues.value = Map.unmodifiable(issues);
+        }
         _rawRooms = List.unmodifiable(update.rooms);
         if (update.status == ConnectionStatus.online) {
           if (selectedSpace.value != null &&

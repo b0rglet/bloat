@@ -617,7 +617,23 @@ class _RoomSidebarState extends State<RoomSidebar> {
     ];
   }
 
-  Widget _room(ChatRoom room, {AccountView? account, bool? isSelected}) {
+  Widget _room(ChatRoom room, {AccountView? account, bool? isSelected}) =>
+      ValueListenableBuilder(
+        valueListenable: (account?.controller ?? widget.controller).sendIssues,
+        builder: (context, issues, _) => _roomWithQueue(
+          room,
+          blocked: issues[room.id]?.failed == true,
+          account: account,
+          isSelected: isSelected,
+        ),
+      );
+
+  Widget _roomWithQueue(
+    ChatRoom room, {
+    required bool blocked,
+    AccountView? account,
+    bool? isSelected,
+  }) {
     final owner = account?.controller ?? widget.controller;
     final navigation = widget.navigation;
     final qualified = account != null && navigation?.multiple == true;
@@ -631,6 +647,20 @@ class _RoomSidebarState extends State<RoomSidebar> {
             (!qualified || navigation?.activeAccountId == account.id);
     final colors = BloatTheme.of(context).colors;
     final indicators = <({Widget child, double width})>[
+      if (blocked)
+        (
+          width: 15,
+          child: GlassTooltip(
+            message: 'Sending blocked. Review failed sends in Room details.',
+            child: Icon(
+              CupertinoIcons.exclamationmark_triangle_fill,
+              key: ValueKey('send-blocked-${room.id}'),
+              size: 15,
+              color: colors.error,
+              semanticLabel: 'Sending blocked',
+            ),
+          ),
+        ),
       if (owner.roomActions.value[room.id]?.busy == true ||
           _favouritePending.contains((owner, room.id)))
         (
