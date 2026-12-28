@@ -8,8 +8,8 @@ import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/features/threads/mobile_thread_header.dart';
 import 'package:bloat/features/timeline/windowed_timeline.dart';
-import 'package:duo_ui/duo_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fold_layout/fold_layout.dart';
 import 'package:glass/glass.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
@@ -36,17 +36,17 @@ void main() {
           ),
         ]);
       final geometry = ValueNotifier(
-        DuoLayout(
+        FoldLayout(
           viewSize: size,
           supportsReservedRegions: true,
-          hingeStatus: DuoHingeStatus.closed,
-          barEdge: DuoBarEdge.right,
+          hingeStatus: FoldHingeStatus.closed,
+          barEdge: FoldBarEdge.right,
           occlusions: const [Rect.fromLTWH(386, 0, 84, 140)],
         ),
       );
       await tester.pumpWidget(
         BloatApplication(
-          home: DuoLayoutScope(
+          home: FoldLayoutScope(
             source: geometry,
             child: MobileShell(
               controller: controller,
@@ -168,10 +168,10 @@ void main() {
           ),
         ]);
       final geometry = ValueNotifier(
-        DuoLayout(
+        FoldLayout(
           viewSize: open,
           supportsReservedRegions: true,
-          barEdge: DuoBarEdge.right,
+          barEdge: FoldBarEdge.right,
           occlusions: const [Rect.fromLTWH(867, 0, 84, 124)],
         ),
       );
@@ -179,7 +179,7 @@ void main() {
       backend.publish(controller, 'Room timeline');
       await tester.pumpWidget(
         BloatApplication(
-          home: DuoLayoutScope(
+          home: FoldLayoutScope(
             source: geometry,
             child: MobileShell(
               onSettings: (_, _, [_]) {},
@@ -319,7 +319,7 @@ void main() {
 
       // A wide iPad can fit the desktop inspector breakpoint, but on iOS the
       // active thread still owns the whole reading pane.
-      geometry.value = DuoLayout.empty;
+      geometry.value = FoldLayout.empty;
       tester.view.resetViewPadding();
       tester.view.physicalSize = const Size(1366, 1024);
       await tester.pumpAndSettle();
@@ -421,11 +421,11 @@ void main() {
       const outer = Size(470, 669);
       tester.view.physicalSize = outer;
       tester.view.viewPadding = const FakeViewPadding(right: 84, bottom: 34);
-      geometry.value = DuoLayout(
+      geometry.value = FoldLayout(
         viewSize: outer,
         supportsReservedRegions: true,
-        hingeStatus: DuoHingeStatus.closed,
-        barEdge: DuoBarEdge.right,
+        hingeStatus: FoldHingeStatus.closed,
+        barEdge: FoldBarEdge.right,
         occlusions: const [Rect.fromLTWH(386, 0, 84, 140)],
       );
       await tester.pumpAndSettle();

@@ -266,6 +266,15 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  fold_layout:
+    dependency: transitive
+    description:
+      path: "."
+      ref: b16b2a2b0b1ee5009b28bf752d0bb14f9d8c133e
+      resolved-ref: b16b2a2b0b1ee5009b28bf752d0bb14f9d8c133e
+      url: "https://github.com/b0rglet/fold_layout.git"
+    source: git
+    version: "0.1.0"
   frontend_server_client:
     dependency: transitive
     description:

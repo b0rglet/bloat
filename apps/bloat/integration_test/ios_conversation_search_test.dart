@@ -5,7 +5,7 @@ import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/features/search/cached_search_dialog.dart';
 import 'package:bloat/features/timeline/measured_timeline_row.dart';
 import 'package:bloat/features/timeline/windowed_timeline.dart';
-import 'package:duo_ui/duo_ui.dart';
+import 'package:fold_layout/fold_layout.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -44,14 +44,14 @@ void main() {
       tester.getCenter(title).dx,
       closeTo(tester.getCenter(viewport).dx, 1),
     );
-    final duo = DuoLayoutScope.of(tester.element(title));
+    final duo = FoldLayoutScope.of(tester.element(title));
     final media = MediaQueryData.fromView(tester.view);
     final singlePane = find
         .byType(CupertinoSearchTextField)
         .hitTestable()
         .evaluate()
         .isEmpty;
-    if (duo.hingeStatus == DuoHingeStatus.fullyOpen &&
+    if (duo.hingeStatus == FoldHingeStatus.fullyOpen &&
         media.orientation == Orientation.portrait &&
         singlePane) {
       final back = find

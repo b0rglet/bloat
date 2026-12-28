@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:duo_ui/duo_ui.dart';
+import 'package:fold_layout/fold_layout.dart';
 import 'package:glass/glass.dart';
 
 import '../../app/mobile_layout.dart';
@@ -55,7 +55,7 @@ class MobileMessageMenu extends PopupRoute<String> {
     final layout = MobileLayout.resolve(
       media.size,
       media,
-      DuoLayoutScope.of(context),
+      FoldLayoutScope.of(context),
       detailOpen: true,
     );
     final row = rowBounds();

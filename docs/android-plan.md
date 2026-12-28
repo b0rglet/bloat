@@ -90,7 +90,7 @@ merge that rebuilt every native target ([iOS guide](ios.md),
 
 ### App
 
-- **No Android project.** `apps/bloat`, `desktop_services` and `duo_ui` have
+- **No Android project.** `apps/bloat`, `desktop_services` and `fold_layout` have
   no `android/` directory.
 - **Touch means iOS.** About 40 checks of
   `defaultTargetPlatform == TargetPlatform.iOS` decide the touch UI, so
@@ -124,7 +124,7 @@ merge that rebuilt every native target ([iOS guide](ios.md),
   `dev.slopbot.desktop_services/methods` and `/events` channels, registered
   in its `pubspec.yaml`.
 - **Reusable as is.** The touch shell and layout (back navigation already
-  goes through `PopScope`), `duo_ui` (it reports an empty layout off iOS),
+  goes through `PopScope`), `fold_layout` (it reports an empty layout off iOS),
   the Dart push policy (its keys are named `apns`), and account data under
   the application support directory.
 - **Backups.** Android Auto Backup would restore the encrypted account store

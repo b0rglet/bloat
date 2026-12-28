@@ -1,7 +1,7 @@
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/features/auth/login_screen.dart';
-import 'package:duo_ui/duo_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fold_layout/fold_layout.dart';
 
 import 'support/glass_finders.dart';
 
@@ -9,7 +9,7 @@ Future<void> _show(
   WidgetTester tester, {
   required Future<bool> Function() browserAvailable,
   Size size = const Size(1100, 1000),
-  ValueNotifier<DuoLayout>? duo,
+  ValueNotifier<FoldLayout>? duo,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -19,7 +19,7 @@ Future<void> _show(
     BloatApplication(
       builder: duo == null
           ? null
-          : (_, child) => DuoLayoutScope(source: duo, child: child!),
+          : (_, child) => FoldLayoutScope(source: duo, child: child!),
       home: LoginScreen(
         signIn: ({
           required homeserver,
@@ -39,7 +39,7 @@ void main() {
     'Duo sign-in stays centered through rotation and keeps the entered username when folded',
     (tester) async {
       const portrait = Size(669, 951);
-      final geometry = ValueNotifier(DuoLayout.empty);
+      final geometry = ValueNotifier(FoldLayout.empty);
       addTearDown(geometry.dispose);
       tester.view.viewPadding = const FakeViewPadding(right: 84, bottom: 34);
       addTearDown(tester.view.resetViewPadding);
@@ -58,16 +58,16 @@ void main() {
       await tester.enterText(username, 'alice');
       final wide = portrait.flipped;
       tester.view.physicalSize = wide;
-      geometry.value = DuoLayout(
+      geometry.value = FoldLayout(
         viewSize: wide,
         supportsReservedRegions: true,
-        barEdge: DuoBarEdge.right,
+        barEdge: FoldBarEdge.right,
         occlusions: const [Rect.fromLTWH(852, 8, 82, 115)],
       );
       await tester.pumpAndSettle();
       expect(tester.getCenter(form), wide.center(Offset.zero));
       final fold = Rect.fromLTRB(470, 0, 480, wide.height);
-      geometry.value = DuoLayout(
+      geometry.value = FoldLayout(
         viewSize: wide,
         supportsReservedRegions: true,
         divisions: [fold],
@@ -76,14 +76,14 @@ void main() {
       expect(tester.getRect(form).right, lessThanOrEqualTo(fold.left));
       expect(find.text('alice'), findsOneWidget);
       expect(find.text('Continue in browser').hitTestable(), findsOneWidget);
-      geometry.value = DuoLayout(
+      geometry.value = FoldLayout(
         viewSize: wide,
         supportsReservedRegions: true,
         occlusions: [Offset.zero & wide],
       );
       await tester.pumpAndSettle();
       expect(find.text('Sign in').hitTestable(), findsNothing);
-      geometry.value = DuoLayout.empty;
+      geometry.value = FoldLayout.empty;
       await tester.pumpAndSettle();
       expect(find.text('alice'), findsOneWidget);
       expect(tester.takeException(), isNull);

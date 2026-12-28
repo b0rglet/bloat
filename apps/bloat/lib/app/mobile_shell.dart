@@ -1,4 +1,4 @@
-import 'package:duo_ui/duo_ui.dart';
+import 'package:fold_layout/fold_layout.dart';
 
 import '../core/account_backend.dart';
 import '../core/mobile_push.dart';
@@ -368,7 +368,7 @@ class _MobileShellState extends State<MobileShell> {
           !split &&
           display.size.shortestSide / display.devicePixelRatio < 600 &&
           layout.barAxis == Axis.horizontal &&
-          DuoLayoutScope.of(context).hingeStatus == DuoHingeStatus.unknown;
+          FoldLayoutScope.of(context).hingeStatus == FoldHingeStatus.unknown;
       // Let the edge gesture start at the glass edge in landscape. The
       // controls on both pages still sit inside the system's safe area.
       final leftInset = phoneDrawer ? layout.primary.left : 0.0;

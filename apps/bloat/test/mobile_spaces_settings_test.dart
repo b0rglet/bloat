@@ -6,9 +6,9 @@ import 'package:bloat/app/settings_panel.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/features/timeline/windowed_timeline.dart';
-import 'package:duo_ui/duo_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fold_layout/fold_layout.dart';
 
 class _SpaceAccount extends PreviewBackend {
   _SpaceAccount(this.owner, {this.extraSpaces = 0});
@@ -55,7 +55,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.reset);
-      const channel = EventChannel('duo_ui/layout');
+      const channel = EventChannel('fold_layout/layout');
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockStreamHandler(
         channel,
@@ -126,7 +126,7 @@ void main() {
       addTearDown(tester.view.display.resetSize);
       addTearDown(tester.view.reset);
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = EventChannel('duo_ui/layout');
+      const channel = EventChannel('fold_layout/layout');
       messenger.setMockStreamHandler(
         channel,
         MockStreamHandler.inline(onListen: (_, _) {}),
@@ -214,7 +214,7 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.view.display.resetSize);
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = EventChannel('duo_ui/layout');
+      const channel = EventChannel('fold_layout/layout');
       messenger.setMockStreamHandler(
         channel,
         MockStreamHandler.inline(onListen: (_, _) {}),
@@ -302,7 +302,7 @@ void main() {
       tester.view.physicalSize = const Size(951, 669);
       tester.view.viewPadding = const FakeViewPadding(right: 84, bottom: 34);
       addTearDown(tester.view.reset);
-      const channel = EventChannel('duo_ui/layout');
+      const channel = EventChannel('fold_layout/layout');
       final messenger = tester.binding.defaultBinaryMessenger;
       late MockStreamHandlerEventSink events;
       void geometry(bool wide) => events.success({
@@ -461,7 +461,7 @@ void main() {
       tester.view.viewPadding = const FakeViewPadding(right: 84, bottom: 34);
       addTearDown(tester.view.reset);
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = EventChannel('duo_ui/layout');
+      const channel = EventChannel('fold_layout/layout');
       messenger.setMockStreamHandler(
         channel,
         MockStreamHandler.inline(
@@ -573,7 +573,7 @@ void main() {
   testWidgets(
     'only a closed hinge requests portrait and reopening restores the system policy',
     (tester) async {
-      final source = ValueNotifier(DuoLayout.empty);
+      final source = ValueNotifier(FoldLayout.empty);
       addTearDown(source.dispose);
       final requests = <Object?>[];
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -589,14 +589,14 @@ void main() {
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(),
-          child: DuoLayoutScope(
+          child: FoldLayoutScope(
             source: source,
             child: const MobileDisplayFeatures(child: SizedBox()),
           ),
         ),
       );
-      Future<void> pose(DuoHingeStatus status, {double width = 400}) async {
-        source.value = DuoLayout(
+      Future<void> pose(FoldHingeStatus status, {double width = 400}) async {
+        source.value = FoldLayout(
           viewSize: Size(width, 650),
           supportsReservedRegions: true,
           hingeStatus: status,
@@ -604,17 +604,17 @@ void main() {
         await tester.pump();
       }
 
-      await pose(DuoHingeStatus.unknown);
-      await pose(DuoHingeStatus.fullyOpen);
+      await pose(FoldHingeStatus.unknown);
+      await pose(FoldHingeStatus.fullyOpen);
       expect(requests, isEmpty);
-      await pose(DuoHingeStatus.closed);
-      await pose(DuoHingeStatus.closed, width: 600);
-      await pose(DuoHingeStatus.partiallyOpen);
+      await pose(FoldHingeStatus.closed);
+      await pose(FoldHingeStatus.closed, width: 600);
+      await pose(FoldHingeStatus.partiallyOpen);
       expect(requests, [
         [DeviceOrientation.portraitUp.toString()],
         [],
       ]);
-      await pose(DuoHingeStatus.closed);
+      await pose(FoldHingeStatus.closed);
       await tester.pumpWidget(const SizedBox());
       expect(requests.last, isEmpty);
     },

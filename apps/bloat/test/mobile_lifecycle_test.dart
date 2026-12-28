@@ -25,7 +25,7 @@ void main() {
     'suspension flushes every pending draft and app settings before debounce',
     (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = EventChannel('duo_ui/layout');
+      const channel = EventChannel('fold_layout/layout');
       messenger.setMockStreamHandler(
         channel,
         MockStreamHandler.inline(onListen: (_, _) {}),

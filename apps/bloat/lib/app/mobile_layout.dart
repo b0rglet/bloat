@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
-import 'package:duo_ui/duo_ui.dart';
+import 'package:fold_layout/fold_layout.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show SystemChrome, DeviceOrientation;
 
@@ -25,7 +25,7 @@ class _MobileDisplayFeaturesState extends State<MobileDisplayFeatures> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final closed =
-        DuoLayoutScope.of(context).hingeStatus == DuoHingeStatus.closed;
+        FoldLayoutScope.of(context).hingeStatus == FoldHingeStatus.closed;
     if (closed == _portraitOnly) return;
     _portraitOnly = closed;
     unawaited(
@@ -46,7 +46,7 @@ class _MobileDisplayFeaturesState extends State<MobileDisplayFeatures> {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final duo = DuoLayoutScope.of(context);
+    final duo = FoldLayoutScope.of(context);
     final bounds = {
       for (final feature in media.displayFeatures) feature.bounds,
     };
@@ -103,7 +103,7 @@ class BloatOverlayAlignment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => mobilePlatform
-      ? DuoSafeAlign(
+      ? FoldSafeAlign(
           alignment: alignment,
           anchorPoint: anchorPoint,
           child: child,
@@ -150,7 +150,7 @@ class MobileLayout {
   factory MobileLayout.resolve(
     Size size,
     MediaQueryData media,
-    DuoLayout duo, {
+    FoldLayout duo, {
     bool navigation = true,
     bool detailOpen = false,
   }) {
@@ -176,11 +176,12 @@ class MobileLayout {
     // UIKit moves its bar to the bottom on the fully open portrait display.
     // Bloat keeps conversation navigation beside that pane across rotation.
     final openPortrait =
-        duo.hingeStatus == DuoHingeStatus.fullyOpen && size.height > size.width;
-    final edge = openPortrait && duo.barEdge == DuoBarEdge.bottom
-        ? DuoBarEdge.right
+        duo.hingeStatus == FoldHingeStatus.fullyOpen &&
+        size.height > size.width;
+    final edge = openPortrait && duo.barEdge == FoldBarEdge.bottom
+        ? FoldBarEdge.right
         : duo.barEdge;
-    final axis = edge == DuoBarEdge.bottom ? Axis.horizontal : Axis.vertical;
+    final axis = edge == FoldBarEdge.bottom ? Axis.horizontal : Axis.vertical;
     final thickness = axis == Axis.horizontal
         ? math.max(52.0, 30 + media.textScaler.scale(11) * 1.5)
         : sideControlExtent + 12;
@@ -226,19 +227,19 @@ class MobileLayout {
       }
       if (bar != null) {
         final content = switch (edge) {
-          DuoBarEdge.bottom => Rect.fromLTRB(
+          FoldBarEdge.bottom => Rect.fromLTRB(
             bounds.left,
             bounds.top,
             bounds.right,
             bar.top,
           ),
-          DuoBarEdge.left => Rect.fromLTRB(
+          FoldBarEdge.left => Rect.fromLTRB(
             math.max(bar.right, bounds.left),
             bounds.top,
             bounds.right,
             bounds.bottom,
           ),
-          DuoBarEdge.right => Rect.fromLTRB(
+          FoldBarEdge.right => Rect.fromLTRB(
             bounds.left,
             bounds.top,
             math.min(bar.left, bounds.right),
@@ -305,7 +306,7 @@ class MobileViewport extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final duo = DuoLayoutScope.of(context);
+    final duo = FoldLayoutScope.of(context);
     return ColoredBox(
       color: BloatTheme.of(context).colors.background,
       child: LayoutBuilder(

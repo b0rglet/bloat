@@ -2,7 +2,7 @@
 
 The iOS target lives in the same Flutter app as the desktop client. Sign in with the system browser or a Matrix username and password, then open a room. If the chat shows **Verify device…**, use it to verify this login or restore an existing recovery key. A new Matrix account can set up encryption and save its recovery key there. Once verified, the composer sends through the SDK’s durable queue. The Account tab provides account switching, sign-out, verification and key recovery. See the [iOS TODO](ios-todo.md) for outstanding features and device testing.
 
-On iPhone, Chats opens first. Tap a room and swipe back to the list. The compose button in Chats starts an encrypted direct message, joins a room by link or alias, or creates a room using the active account. Long-press a message for actions such as reply and react. A wide iPad window shows rooms and messages together, and a narrow window uses the phone flow. On Duo, active fold regions set pane boundaries and UIKit supplies the preferred bar edge. The mobile shell reserves space for the keyboard, camera, and home indicator. [Duo layout package](../packages/duo_ui/README.md)
+On iPhone, Chats opens first. Tap a room and swipe back to the list. The compose button in Chats starts an encrypted direct message, joins a room by link or alias, or creates a room using the active account. Long-press a message for actions such as reply and react. A wide iPad window shows rooms and messages together, and a narrow window uses the phone flow. On Duo, active fold regions set pane boundaries and UIKit supplies the preferred bar edge. The mobile shell reserves space for the keyboard, camera, and home indicator. [Fold layout package](https://github.com/b0rglet/fold_layout)
 
 On iPhone, swipe right from the left edge of Chats, or tap **Chats ⌄** or the current Space name, to reveal the Space avatars. Tap an avatar to filter rooms, including rooms in nested Spaces. The grid at the top restores all conversations. Swipe left or tap the dimmed list to dismiss the drawer. Touch and hold an avatar to see Space names and distinguish accounts with identically named Spaces.
 
@@ -101,7 +101,7 @@ The iPhone 17 simulator ran iOS 27.0 with Xcode 27.2. The offline tour covered
 Space selection, room and thread search, draft restoration, reactions, and
 selecting and copying part of a message. Rotating the simulator to landscape
 and back updated the native layout without remounting the view. The
-[layout package tests](../packages/duo_ui/README.md#running-the-tests) can repeat
+[layout package tests](https://github.com/b0rglet/fold_layout#tests) can repeat
 this check. The loopback homeserver run covered
 encrypted delivery, search-result navigation, restoring the account and missed
 messages, and receiving new messages after opening a simulated notification.

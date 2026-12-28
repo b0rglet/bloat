@@ -54,7 +54,7 @@ void main() {
         tester.view.viewPadding = const FakeViewPadding(top: 54, bottom: 34);
         addTearDown(tester.view.reset);
         final messenger = tester.binding.defaultBinaryMessenger;
-        const channel = EventChannel('duo_ui/layout');
+        const channel = EventChannel('fold_layout/layout');
         messenger.setMockStreamHandler(
           channel,
           MockStreamHandler.inline(onListen: (_, _) {}),

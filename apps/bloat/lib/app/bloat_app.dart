@@ -10,7 +10,7 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
-import 'package:duo_ui/duo_ui.dart';
+import 'package:fold_layout/fold_layout.dart';
 import 'package:flutter/foundation.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:glass/glass.dart' show GlassThemeData;
@@ -2213,7 +2213,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     final windows = widget.windows;
     if (windows == null) {
       return defaultTargetPlatform == TargetPlatform.iOS
-          ? DuoLayoutScope(child: main)
+          ? FoldLayoutScope(child: main)
           : main;
     }
     return windows.buildWindows(

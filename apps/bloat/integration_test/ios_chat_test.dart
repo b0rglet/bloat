@@ -11,7 +11,7 @@ import 'package:bloat/core/media_backend.dart';
 import 'package:bloat/features/search/cached_search_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
-import 'package:duo_ui/duo_ui.dart';
+import 'package:fold_layout/fold_layout.dart';
 import 'package:bloat/platform/account_registry.dart';
 import 'package:bloat/platform/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -501,7 +501,7 @@ void main() {
       final safe = visible
           .intersect(media.viewPadding.deflateRect(display))
           .inflate(.5);
-      final geometry = DuoLayoutScope.of(dialogContext);
+      final geometry = FoldLayoutScope.of(dialogContext);
       final obstacles = [...geometry.divisions, ...geometry.occlusions];
       expect(safe.intersect(box), box);
       expect(obstacles.any(box.overlaps), isFalse);

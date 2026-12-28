@@ -16,7 +16,10 @@ dependencies:
     sdk: flutter
   bloat_matrix: ^0.1.0
   desktop_services: ^0.1.0
-  duo_ui: ^0.1.0
+  fold_layout:
+    git:
+      url: https://github.com/b0rglet/fold_layout.git
+      ref: b16b2a2b0b1ee5009b28bf752d0bb14f9d8c133e
   glass: ^0.1.0
   flutter_secure_storage: 10.3.1
   html: 0.15.7

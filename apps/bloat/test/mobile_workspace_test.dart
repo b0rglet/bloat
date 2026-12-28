@@ -7,21 +7,21 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/account_navigation.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/preview_backend.dart';
-import 'package:duo_ui/duo_ui.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fold_layout/fold_layout.dart';
 import 'package:glass/glass.dart' show GlassSurface;
 
 void main() {
   const phone = Size(390, 844);
   const tablet = Size(1024, 768);
   const dual = Size(900, 650);
-  DuoLayout layout(
+  FoldLayout layout(
     List<Rect> divisions, {
-    DuoBarEdge barEdge = DuoBarEdge.right,
+    FoldBarEdge barEdge = FoldBarEdge.right,
     List<Rect> cameras = const [],
-  }) => DuoLayout(
+  }) => FoldLayout(
     viewSize: dual,
     supportsReservedRegions: true,
     divisions: divisions,
@@ -32,14 +32,14 @@ void main() {
     const media = MediaQueryData(
       viewPadding: EdgeInsets.fromLTRB(0, 54, 0, 34),
     );
-    final rooms = MobileLayout.resolve(phone, media, DuoLayout.empty);
+    final rooms = MobileLayout.resolve(phone, media, FoldLayout.empty);
     expect(rooms.primary, const Rect.fromLTRB(0, 54, 390, 758));
     expect(rooms.detail, isNull);
     expect(rooms.bar, const Rect.fromLTRB(0, 758, 390, 810));
     final chat = MobileLayout.resolve(
       phone,
       media.copyWith(viewInsets: const EdgeInsets.only(bottom: 310)),
-      DuoLayout.empty,
+      FoldLayout.empty,
       detailOpen: true,
     );
     expect(chat.primary, const Rect.fromLTRB(0, 54, 390, 534));
@@ -49,13 +49,13 @@ void main() {
     final wide = MobileLayout.resolve(
       tablet,
       const MediaQueryData(),
-      DuoLayout.empty,
+      FoldLayout.empty,
     );
     expect(wide.primary.right, wide.detail!.left);
     final narrow = MobileLayout.resolve(
       const Size(430, 768),
       const MediaQueryData(),
-      DuoLayout.empty,
+      FoldLayout.empty,
     );
     expect(narrow.detail, isNull);
   });
@@ -66,10 +66,10 @@ void main() {
       const media = MediaQueryData(
         viewPadding: EdgeInsets.only(right: 84, bottom: 34),
       );
-      final geometry = DuoLayout(
+      final geometry = FoldLayout(
         viewSize: outer,
         supportsReservedRegions: true,
-        barEdge: DuoBarEdge.right,
+        barEdge: FoldBarEdge.right,
         occlusions: const [Rect.fromLTWH(386, 0, 84, 140)],
       );
       final room = MobileLayout.resolve(
@@ -95,7 +95,7 @@ void main() {
         MobileLayout.resolve(
           phone,
           const MediaQueryData(),
-          DuoLayout.empty,
+          FoldLayout.empty,
           detailOpen: true,
         ).bar,
         isNull,
@@ -105,7 +105,11 @@ void main() {
   test('Duo keeps nav, rooms and composer outside fold and inner camera', () {
     const hinge = Rect.fromLTRB(424, 0, 462, 650);
     const camera = Rect.fromLTRB(845, 0, 900, 90);
-    for (final edge in [DuoBarEdge.left, DuoBarEdge.right, DuoBarEdge.bottom]) {
+    for (final edge in [
+      FoldBarEdge.left,
+      FoldBarEdge.right,
+      FoldBarEdge.bottom,
+    ]) {
       final result = MobileLayout.resolve(
         dual,
         const MediaQueryData(),
@@ -153,17 +157,17 @@ void main() {
         ]);
       addTearDown(nav.dispose);
       final geometry = ValueNotifier(
-        DuoLayout(
+        FoldLayout(
           viewSize: size,
           supportsReservedRegions: true,
-          barEdge: DuoBarEdge.right,
+          barEdge: FoldBarEdge.right,
           occlusions: const [Rect.fromLTWH(867, 0, 84, 124)],
         ),
       );
       addTearDown(geometry.dispose);
       await tester.pumpWidget(
         BloatApplication(
-          home: DuoLayoutScope(
+          home: FoldLayoutScope(
             source: geometry,
             child: MobileShell(
               onSettings: (_, _, [_]) {},
@@ -227,10 +231,10 @@ void main() {
       const portrait = Size(669, 951);
       tester.view.physicalSize = portrait;
       tester.view.viewPadding = const FakeViewPadding(top: 82, bottom: 34);
-      geometry.value = DuoLayout(
+      geometry.value = FoldLayout(
         viewSize: portrait,
         supportsReservedRegions: true,
-        hingeStatus: DuoHingeStatus.fullyOpen,
+        hingeStatus: FoldHingeStatus.fullyOpen,
         occlusions: const [Rect.fromLTWH(525, 0, 144, 82)],
       );
       await tester.pumpAndSettle();
@@ -313,7 +317,7 @@ void main() {
     addTearDown(geometry.dispose);
     await tester.pumpWidget(
       BloatApplication(
-        builder: (context, child) => DuoLayoutScope(
+        builder: (context, child) => FoldLayoutScope(
           source: geometry,
           child: MobileDisplayFeatures(child: child!),
         ),
@@ -364,7 +368,7 @@ void main() {
       addTearDown(geometry.dispose);
       final open = find.text('Open dialog');
       await tester.pumpWidget(
-        DuoLayoutScope(
+        FoldLayoutScope(
           source: geometry,
           child: BloatApplication(
             builder: (_, child) => MobileDisplayFeatures(child: child!),
@@ -468,11 +472,11 @@ void main() {
             controller: controller,
           ),
         ]);
-      final geometry = ValueNotifier(DuoLayout.empty);
+      final geometry = ValueNotifier(FoldLayout.empty);
       try {
         await tester.pumpWidget(
           BloatApplication(
-            home: DuoLayoutScope(
+            home: FoldLayoutScope(
               source: geometry,
               child: MobileShell(
                 onSettings: (_, _, [_]) {},

@@ -6,7 +6,6 @@ workspace:
   - apps/bloat
   - packages/bloat_matrix
   - packages/desktop_services
-  - packages/duo_ui
   - packages/glass
   - packages/glass/example
 dev_dependencies:
