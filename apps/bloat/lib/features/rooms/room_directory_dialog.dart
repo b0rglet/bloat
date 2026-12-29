@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../app/loading_overlay.dart';
 import '../../app/native_widgets.dart';
 
+import '../../app/account_navigation_scope.dart';
 import '../../app/glass_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/chat_backend.dart';
@@ -97,6 +98,41 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
       }
     }
   }
+
+  /// Opens the direct conversation with [user], starting one if needed, and
+  /// closes this dialog on the way there.
+  Future<void> _message(ChatController controller, String user) async {
+    if (_busy) return;
+    final finish = widget.onBeginOperation?.call();
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await controller.startDirectMessage(user);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error is ChatFailure
+              ? error.message
+              : 'Could not open a conversation with $user. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      finish?.call();
+    }
+  }
+
+  /// The signed-in user of this dialog's account, whose own row has no
+  /// Message button.
+  String? get _ownUserId =>
+      AccountNavigationScope.maybeOf(context)?.accounts
+          .where((account) => identical(account.controller, widget.controller))
+          .firstOrNull
+          ?.userId;
 
   Future<void> _change(Future<void> Function() action, String notice) async {
     if (_busy) return;
@@ -347,6 +383,18 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                                       ],
                                     ),
                                   ),
+                                  if (widget.controller case final controller?
+                                      when person.membership == 'join' &&
+                                          controller.canManageRooms &&
+                                          person.id != _ownUserId)
+                                    BloatTextButton(
+                                      key: ValueKey('message-${person.id}'),
+                                      onPressed: _busy
+                                          ? null
+                                          : () =>
+                                                _message(controller, person.id),
+                                      child: const Text('Message'),
+                                    ),
                                   if (person.membership == 'join' &&
                                       canVerifyUser(accountBackend, person.id))
                                     BloatTextButton(

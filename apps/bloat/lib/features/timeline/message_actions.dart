@@ -230,6 +230,15 @@ class _MessageActionsState extends State<MessageActions> {
         const BloatMenuItem(value: 'pins', child: Text('Pinned messages…')),
     ]);
     addGroup([
+      // Opens the existing direct conversation with the sender, or starts
+      // one, without copying their ID into New conversation.
+      if (controller.canManageRooms &&
+          !message.isOwn &&
+          message.senderId.startsWith('@'))
+        BloatMenuItem(
+          value: 'message-sender',
+          child: Text('Message ${message.senderName}'),
+        ),
       if (controller.accountBackend is RoomAdministrationBackend &&
           !message.isOwn) ...[
         const BloatMenuItem(
@@ -374,6 +383,8 @@ class _MessageActionsState extends State<MessageActions> {
             message: message,
           ),
         );
+      } else if (action == 'message-sender') {
+        await _run(() => controller.startDirectMessage(message.senderId));
       } else if (action == 'select') {
         setState(() => _selecting = true);
       } else if (action == 'copy-selection' && selection != null) {

@@ -811,6 +811,11 @@ loading until restart (`downloads_waiting_on_a_paused_refresh_give_their_slots_b
 `packages/bloat_matrix/tool/preview_stall_probe.dart IMAGE` sends a photo
 from a peer on the local fixture and times every preview load.
 
+To message someone from a group conversation, choose **Message NAME** in a
+message's menu, or **Message** beside a joined member in the member list.
+Both open the existing direct conversation with them or start one
+(`startDirectMessage`).
+
 **Settings → Appearance → Show deleted messages** is off by default, as the
 Matrix specification expects clients to discard removed content. While it is
 on, the patched SDK keeps what a message showed when its removal arrives (its
