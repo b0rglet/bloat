@@ -28,36 +28,76 @@ class ChatColors {
   final SendKey sendKey;
 }
 
-GlassThemeData bloatGlassTheme(AppearancePreferences preferences) =>
-    GlassThemeData(
-      brightness: preferences.palette == BloatPalette.light
-          ? Brightness.light
-          : Brightness.dark,
-      palette: switch (preferences.palette) {
-        BloatPalette.light => GlassPalette.light.copyWith(
-          background: const Color(0xfffdfdfd),
-          surface: const Color(0xffffffff),
-          material: const Color(0xfff0f0f3),
-          foreground: const Color(0xff1d1d1f),
-          secondaryForeground: const Color(0xff6e6e73),
-          border: const Color(0xffd1d1d6),
-        ),
-        BloatPalette.dark => GlassPalette.dark.copyWith(
-          background: const Color(0xff1c1c1e),
-          surface: const Color(0xff242426),
-          material: const Color(0xff2b2b2e),
-          foreground: const Color(0xffe7e7eb),
-          secondaryForeground: const Color(0xffa6a6ad),
-          border: const Color(0xff48484c),
-          accent: const Color(0xff419cff),
-        ),
-        BloatPalette.oneDarkVivid => GlassPalette.oneDarkVivid,
-        BloatPalette.green => GlassPalette.green,
-        BloatPalette.orange => GlassPalette.orange,
-      },
-      reduceTransparency: preferences.reduceTransparency,
-      reduceMotion: preferences.reduceMotion,
-    );
+/// Mountain light after sunset: deep violet panels, pink accents and an
+/// orange focus ring.
+const alpenglowPalette = GlassPalette(
+  background: Color(0xff1d1433),
+  surface: Color(0xff281d47),
+  material: Color(0xff352760),
+  foreground: Color(0xfff8f2ff),
+  secondaryForeground: Color(0xffcdbdea),
+  disabledForeground: Color(0xff9483b8),
+  border: Color(0xff5c4888),
+  highlight: Color(0xff7a5fb3),
+  shadow: Color(0xff110a21),
+  accent: Color(0xffff6fb8),
+  focusRing: Color(0xffffa45c),
+);
+
+/// The window behind Alpenglow's chrome and conversations: night violet at
+/// the top left, turning rose from the middle of the window to the bottom
+/// right.
+const alpenglowGradient = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [
+    Color(0xff181030),
+    Color(0xff2a1949),
+    Color(0xff481e56),
+    Color(0xff6a2652),
+  ],
+  stops: [0, .32, .5, 1],
+);
+
+GlassThemeData bloatGlassTheme(AppearancePreferences preferences) {
+  return GlassThemeData(
+    brightness: preferences.palette == BloatPalette.light
+        ? Brightness.light
+        : Brightness.dark,
+    palette: switch (preferences.palette) {
+      BloatPalette.light => GlassPalette.light.copyWith(
+        background: const Color(0xfffdfdfd),
+        surface: const Color(0xffffffff),
+        material: const Color(0xfff0f0f3),
+        foreground: const Color(0xff1d1d1f),
+        secondaryForeground: const Color(0xff6e6e73),
+        border: const Color(0xffd1d1d6),
+      ),
+      BloatPalette.dark => GlassPalette.dark.copyWith(
+        background: const Color(0xff1c1c1e),
+        surface: const Color(0xff242426),
+        material: const Color(0xff2b2b2e),
+        foreground: const Color(0xffe7e7eb),
+        secondaryForeground: const Color(0xffa6a6ad),
+        border: const Color(0xff48484c),
+        accent: const Color(0xff419cff),
+      ),
+      BloatPalette.oneDarkVivid => GlassPalette.oneDarkVivid,
+      BloatPalette.green => GlassPalette.green,
+      BloatPalette.orange => GlassPalette.orange,
+      BloatPalette.alpenglow => alpenglowPalette,
+    },
+    reduceTransparency: preferences.reduceTransparency,
+    reduceMotion: preferences.reduceMotion,
+  );
+}
+
+/// The gradient painted behind the whole window for [preferences], if any.
+Gradient? bloatBackgroundGradient(AppearancePreferences preferences) {
+  return preferences.palette == BloatPalette.alpenglow
+      ? alpenglowGradient
+      : null;
+}
 
 @immutable
 class BloatColors {
@@ -125,6 +165,15 @@ class BloatThemeData {
   final GlassThemeData glass;
   final AppearancePreferences preferences;
   BloatColors get colors => BloatColors(glass);
+
+  /// Painted once behind the whole window when the palette has one.
+  Gradient? get backgroundGradient => bloatBackgroundGradient(preferences);
+
+  /// The fill of areas that sit directly on the window, such as the
+  /// conversation: clear when a gradient shows through, otherwise the
+  /// palette's solid background.
+  Color get windowFill =>
+      backgroundGradient == null ? colors.background : const Color(0x00000000);
   BloatTextStyles get text => BloatTextStyles(colors);
   ChatColors get chat => ChatColors(
     fontSize: preferences.messageTextSize,

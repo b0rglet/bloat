@@ -1086,7 +1086,7 @@ class _ConversationViewState extends State<ConversationView> {
       },
       child: ClipRect(
         child: ColoredBox(
-          color: GlassTheme.of(context).palette.background,
+          color: BloatTheme.of(context).windowFill,
           child: Stack(
             children: [
               Positioned.fill(
@@ -1136,7 +1136,7 @@ class _ConversationViewState extends State<ConversationView> {
     final room = state.room;
     if (room == null) {
       return ColoredBox(
-        color: colors.background,
+        color: BloatTheme.of(context).windowFill,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1350,7 +1350,7 @@ class _ConversationViewState extends State<ConversationView> {
         Expanded(
           child: ColoredBox(
             color: BloatChromeScope.isMacOSOf(context)
-                ? colors.background
+                ? BloatTheme.of(context).windowFill
                 : CupertinoColors.transparent,
             child: Column(
               children: [
@@ -1550,7 +1550,7 @@ class _ConversationViewState extends State<ConversationView> {
                 else ...[
                   Expanded(
                     child: ColoredBox(
-                      color: GlassTheme.of(context).palette.background,
+                      color: BloatTheme.of(context).windowFill,
                       child: _buildTimeline(context),
                     ),
                   ),

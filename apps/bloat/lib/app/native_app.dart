@@ -165,10 +165,19 @@ class _WindowChromeState extends State<_WindowChrome> {
                 selectionColor: data.colors.accent.withValues(alpha: .22),
                 cursorColor: data.colors.accent,
                 child: BloatNoticeHost(
-                  child: Builder(
-                    builder: (context) =>
-                        widget.builder?.call(context, widget.child) ??
-                        widget.child,
+                  child: DecoratedBox(
+                    // A palette's gradient sits behind every page; pages that
+                    // would fill with the solid background leave it clear.
+                    decoration: BoxDecoration(
+                      gradient: widget.nativeBackdrop
+                          ? null
+                          : data.backgroundGradient,
+                    ),
+                    child: Builder(
+                      builder: (context) =>
+                          widget.builder?.call(context, widget.child) ??
+                          widget.child,
+                    ),
                   ),
                 ),
               ),

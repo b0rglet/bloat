@@ -549,7 +549,9 @@ class _DesktopShellState extends State<DesktopShell> {
         desktopShortcut(LogicalKeyboardKey.comma): _accountSettings,
     },
     child: CupertinoPageScaffold(
-      backgroundColor: BloatChromeScope.nativeBackdropOf(context)
+      backgroundColor:
+          BloatChromeScope.nativeBackdropOf(context) ||
+              BloatTheme.of(context).backgroundGradient != null
           ? CupertinoColors.transparent
           : null,
       child: Column(

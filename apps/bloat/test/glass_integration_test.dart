@@ -249,6 +249,7 @@ void main() {
         'One Dark Vivid': BloatPalette.oneDarkVivid,
         'Green': BloatPalette.green,
         'Orange': BloatPalette.orange,
+        'Alpenglow': BloatPalette.alpenglow,
         'Dark': BloatPalette.dark,
       }.entries) {
         await tester.tap(find.text(entry.key));

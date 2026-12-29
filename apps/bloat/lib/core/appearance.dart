@@ -7,7 +7,8 @@ enum BloatPalette {
   dark('Dark'),
   oneDarkVivid('One Dark Vivid'),
   green('Green'),
-  orange('Orange');
+  orange('Orange'),
+  alpenglow('Alpenglow');
 
   const BloatPalette(this.label);
   final String label;

@@ -27,7 +27,7 @@ class ConversationSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (mobileHeader case final header?) {
       return ColoredBox(
-        color: BloatTheme.of(context).colors.background,
+        color: BloatTheme.of(context).windowFill,
         child: Column(
           children: [
             if (!floatingHeader) header,

@@ -307,8 +307,12 @@ class MobileViewport extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final duo = FoldLayoutScope.of(context);
-    return ColoredBox(
-      color: BloatTheme.of(context).colors.background,
+    final theme = BloatTheme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.windowFill,
+        gradient: theme.backgroundGradient,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final layout = MobileLayout.resolve(

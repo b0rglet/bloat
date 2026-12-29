@@ -188,7 +188,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
                   final count = BloatPalette.values.length;
                   final width =
                       ((bounds.maxWidth - spacing * (count - 1)) / count).clamp(
-                        92.0,
+                        76.0,
                         108.0,
                       );
                   return Wrap(
