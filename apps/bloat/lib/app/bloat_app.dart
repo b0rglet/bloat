@@ -2201,6 +2201,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                             palette: glass.isDark
                                 ? BloatPalette.light
                                 : BloatPalette.dark,
+                            customThemeId: () => null,
                           ),
                         ),
                       )

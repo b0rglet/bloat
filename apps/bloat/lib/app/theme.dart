@@ -59,7 +59,62 @@ const alpenglowGradient = LinearGradient(
   stops: [0, .32, .5, 1],
 );
 
+/// The background of a custom theme with a glow: its background color until
+/// the middle of the window, then warming to the glow at the bottom right.
+LinearGradient customThemeGradient(CustomTheme theme) {
+  final background = Color(theme.background), glow = Color(theme.glow!);
+  return LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [
+      background,
+      Color.lerp(background, glow, .08)!,
+      Color.lerp(background, glow, .35)!,
+      glow,
+    ],
+    stops: const [0, .32, .5, 1],
+  );
+}
+
+bool _isLight(Color color) => color.computeLuminance() > .4;
+
+/// The full palette of a custom theme, derived from its few colors.
+GlassPalette customThemePalette(CustomTheme theme) {
+  final background = Color(theme.background),
+      panel = Color(theme.panel),
+      text = Color(theme.text),
+      accent = Color(theme.accent);
+  final light = _isLight(background);
+  Color mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+  return GlassPalette(
+    background: background,
+    surface: panel,
+    material: mix(panel, text, .05),
+    foreground: text,
+    secondaryForeground: mix(text, panel, .3),
+    disabledForeground: mix(text, panel, .5),
+    border: mix(panel, text, .2),
+    highlight: light ? const Color(0xffffffff) : mix(panel, text, .35),
+    shadow: light
+        ? const Color(0xff0e1729)
+        : mix(background, const Color(0xff000000), .55),
+    accent: accent,
+    focusRing: accent,
+  );
+}
+
 GlassThemeData bloatGlassTheme(AppearancePreferences preferences) {
+  final custom = preferences.customTheme;
+  if (custom != null) {
+    return GlassThemeData(
+      brightness: _isLight(Color(custom.background))
+          ? Brightness.light
+          : Brightness.dark,
+      palette: customThemePalette(custom),
+      reduceTransparency: preferences.reduceTransparency,
+      reduceMotion: preferences.reduceMotion,
+    );
+  }
   return GlassThemeData(
     brightness: preferences.palette == BloatPalette.light
         ? Brightness.light
@@ -94,6 +149,9 @@ GlassThemeData bloatGlassTheme(AppearancePreferences preferences) {
 
 /// The gradient painted behind the whole window for [preferences], if any.
 Gradient? bloatBackgroundGradient(AppearancePreferences preferences) {
+  if (preferences.customTheme case final custom?) {
+    return custom.glow == null ? null : customThemeGradient(custom);
+  }
   return preferences.palette == BloatPalette.alpenglow
       ? alpenglowGradient
       : null;
@@ -180,8 +238,9 @@ class BloatThemeData {
     rowPadding: preferences.rowPadding,
     sendKey: preferences.sendKey,
     senderColor:
-        preferences.palette == BloatPalette.green ||
-            preferences.palette == BloatPalette.orange
+        preferences.customTheme == null &&
+            (preferences.palette == BloatPalette.green ||
+                preferences.palette == BloatPalette.orange)
         ? glass.accent
         : null,
   );

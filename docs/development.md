@@ -830,6 +830,21 @@ is animated, or would not get smaller is sent unchanged. GIF and SVG are never
 compressed. `image` is pinned to 4.8.0 because 4.11.0 calls an `archive` API
 newer than the workspace's `archive` 4.0.9.
 
+**Settings → Appearance → Theme → New custom theme…** saves a theme on this
+device, in the appearance preferences (at most 24). A theme stores five opaque
+colors: background, panels, text, accent and an optional glow. The rest of the
+Glass palette (material, secondary text, borders, shadow, focus ring) is
+derived from them in `customThemePalette`, and the brightness follows the
+background's luminance. With a glow, the window background is a diagonal
+gradient that stays near the background color until the middle of the window
+and reaches the glow at the bottom right, like Alpenglow's. A new theme starts
+from the theme in use. The editor's picker (`BloatColorPicker`) has a
+saturation/brightness square, a hue bar and a hex field, and the editor warns
+when text has less than 4.5:1 contrast with the background or panels. Saved
+themes that a build cannot read are dropped rather than failing the whole
+preferences file, and a chosen theme that is missing falls back to the
+built-in palette.
+
 **Settings → Appearance → Show deleted messages** is off by default, as the
 Matrix specification expects clients to discard removed content. While it is
 on, the patched SDK keeps what a message showed when its removal arrives (its

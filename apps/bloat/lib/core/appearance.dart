@@ -22,6 +22,108 @@ enum BloatPalette {
   };
 }
 
+/// A theme the user made from a few colors and saved on this device. The
+/// colors are 32-bit ARGB values; the rest of the palette is derived from them.
+@immutable
+class CustomTheme {
+  const CustomTheme({
+    required this.id,
+    required this.name,
+    required this.background,
+    required this.panel,
+    required this.text,
+    required this.accent,
+    this.glow,
+  });
+
+  static const maxCount = 24;
+  static const maxNameLength = 40;
+
+  final String id, name;
+  final int background, panel, text, accent;
+
+  /// The color the window background warms to toward the bottom right, or
+  /// null for a plain background.
+  final int? glow;
+
+  CustomTheme copyWith({
+    String? name,
+    int? background,
+    int? panel,
+    int? text,
+    int? accent,
+    int? Function()? glow,
+  }) => CustomTheme(
+    id: id,
+    name: name ?? this.name,
+    background: background ?? this.background,
+    panel: panel ?? this.panel,
+    text: text ?? this.text,
+    accent: accent ?? this.accent,
+    glow: glow == null ? this.glow : glow(),
+  );
+
+  Map<String, Object> toJson() => {
+    'id': id,
+    'name': name,
+    'background': background,
+    'panel': panel,
+    'text': text,
+    'accent': accent,
+    'glow': ?glow,
+  };
+
+  /// Null when [value] is not a valid theme. Colors are always opaque.
+  static CustomTheme? tryParse(Object? value) {
+    if (value is! Map) return null;
+    int? color(Object? value) =>
+        value is int && value >= 0 && value <= 0xffffffff
+        ? value | 0xff000000
+        : null;
+    final id = value['id'], name = value['name'];
+    final background = color(value['background']),
+        panel = color(value['panel']),
+        text = color(value['text']),
+        accent = color(value['accent']);
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 64 ||
+        name is! String ||
+        name.trim().isEmpty ||
+        name.length > maxNameLength ||
+        background == null ||
+        panel == null ||
+        text == null ||
+        accent == null) {
+      return null;
+    }
+    return CustomTheme(
+      id: id,
+      name: name,
+      background: background,
+      panel: panel,
+      text: text,
+      accent: accent,
+      glow: color(value['glow']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CustomTheme &&
+      other.id == id &&
+      other.name == name &&
+      other.background == background &&
+      other.panel == panel &&
+      other.text == text &&
+      other.accent == accent &&
+      other.glow == glow;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, background, panel, text, accent, glow);
+}
+
 enum MessageDensity { compact, comfortable }
 
 enum SendKey { enter, modifiedEnter }
@@ -73,6 +175,8 @@ class AppearancePreferences {
     this.shareTimeZone = false,
     this.compressImages = false,
     this.askToCompressImages = true,
+    this.customThemes = const [],
+    this.customThemeId,
   }) : assert(messageTextSize >= 11 && messageTextSize <= 22);
 
   final BloatPalette palette;
@@ -106,6 +210,20 @@ class AppearancePreferences {
   /// Ask whether to compress when sending images, until the user says not to.
   final bool askToCompressImages;
 
+  /// Themes the user saved on this device.
+  final List<CustomTheme> customThemes;
+
+  /// The saved theme in use instead of [palette], or null.
+  final String? customThemeId;
+
+  /// The custom theme in use, or null when a built-in palette is.
+  CustomTheme? get customTheme => customThemeId == null
+      ? null
+      : customThemes.where((theme) => theme.id == customThemeId).firstOrNull;
+
+  /// The name of the theme in use.
+  String get themeLabel => customTheme?.name ?? palette.label;
+
   double get rowPadding => density == MessageDensity.compact ? 3 : 6;
 
   AppearancePreferences copyWith({
@@ -127,6 +245,8 @@ class AppearancePreferences {
     bool? shareTimeZone,
     bool? compressImages,
     bool? askToCompressImages,
+    List<CustomTheme>? customThemes,
+    String? Function()? customThemeId,
   }) => AppearancePreferences(
     palette: palette ?? this.palette,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
@@ -147,6 +267,8 @@ class AppearancePreferences {
     shareTimeZone: shareTimeZone ?? this.shareTimeZone,
     compressImages: compressImages ?? this.compressImages,
     askToCompressImages: askToCompressImages ?? this.askToCompressImages,
+    customThemes: customThemes ?? this.customThemes,
+    customThemeId: customThemeId == null ? this.customThemeId : customThemeId(),
   );
 
   Map<String, Object> toJson() => {
@@ -171,6 +293,8 @@ class AppearancePreferences {
     'shareTimeZone': shareTimeZone,
     'compressImages': compressImages,
     'askToCompressImages': askToCompressImages,
+    'customThemes': [for (final theme in customThemes) theme.toJson()],
+    'customThemeId': ?customThemeId,
   };
 
   factory AppearancePreferences.fromJson(Map<String, dynamic> value) {
@@ -221,6 +345,18 @@ class AppearancePreferences {
       shareTimeZone: value['shareTimeZone'] as bool? ?? false,
       compressImages: value['compressImages'] as bool? ?? false,
       askToCompressImages: value['askToCompressImages'] as bool? ?? true,
+      // Themes this build cannot read are dropped rather than refused.
+      customThemes: List.unmodifiable([
+        if (value['customThemes'] case final List<Object?> themes)
+          ...themes
+              .map(CustomTheme.tryParse)
+              .nonNulls
+              .take(CustomTheme.maxCount),
+      ]),
+      customThemeId: switch (value['customThemeId']) {
+        final String id => id,
+        _ => null,
+      },
     );
   }
 }

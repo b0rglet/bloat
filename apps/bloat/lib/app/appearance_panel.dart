@@ -9,6 +9,7 @@ import '../core/appearance.dart';
 import '../core/message_history_backend.dart';
 import '../features/composer/image_compression.dart';
 import '../features/timeline/message_action_icons.dart';
+import 'custom_theme_editor.dart';
 import 'glass_widgets.dart';
 import 'mobile_sheet.dart';
 import 'settings_form.dart';
@@ -161,6 +162,106 @@ class _AppearanceContentState extends State<AppearanceContent> {
     );
   }
 
+  Future<void> _newCustomTheme() async {
+    final taken = {for (final theme in _preferences.customThemes) theme.name};
+    var number = _preferences.customThemes.length + 1;
+    while (taken.contains('Custom $number')) {
+      number++;
+    }
+    await _editCustomTheme(
+      customThemeFrom(_preferences, name: 'Custom $number'),
+    );
+  }
+
+  Future<void> _editCustomTheme(CustomTheme theme) async {
+    final edited = await showBloatDialog<CustomTheme>(
+      context: context,
+      builder: (_) => CustomThemeEditor(theme: theme),
+    );
+    if (!mounted || edited == null) return;
+    final themes = _preferences.customThemes;
+    final exists = themes.any((saved) => saved.id == edited.id);
+    _change(
+      _preferences.copyWith(
+        customThemes: List.unmodifiable(
+          exists
+              ? [
+                  for (final saved in themes)
+                    saved.id == edited.id ? edited : saved,
+                ]
+              : [...themes, edited],
+        ),
+        customThemeId: () => edited.id,
+      ),
+    );
+  }
+
+  Future<void> _deleteCustomTheme(CustomTheme theme) async {
+    final confirmed = await showBloatDialog<bool>(
+      context: context,
+      builder: (dialog) => BloatDialog(
+        title: Text('Delete “${theme.name}”?'),
+        content: const Text(
+          'The theme is removed from this device. Bloat switches to Dark.',
+        ),
+        actions: [
+          BloatTextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          BloatButton(
+            key: const ValueKey('custom-theme-delete-confirm'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final deletingCurrent = _preferences.customThemeId == theme.id;
+    _change(
+      _preferences.copyWith(
+        customThemes: List.unmodifiable([
+          for (final saved in _preferences.customThemes)
+            if (saved.id != theme.id) saved,
+        ]),
+        palette: deletingCurrent ? BloatPalette.dark : null,
+        customThemeId: deletingCurrent ? () => null : null,
+      ),
+    );
+  }
+
+  Widget _customThemeActions() {
+    final custom = _preferences.customTheme;
+    final full = _preferences.customThemes.length >= CustomTheme.maxCount;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          BloatButton(
+            key: const ValueKey('custom-theme-new'),
+            onPressed: full ? null : _newCustomTheme,
+            child: const Text('New custom theme…'),
+          ),
+          if (custom != null) ...[
+            BloatButton(
+              key: const ValueKey('custom-theme-edit'),
+              onPressed: () => _editCustomTheme(custom),
+              child: Text('Edit “${custom.name}”…'),
+            ),
+            BloatTextButton(
+              key: const ValueKey('custom-theme-delete'),
+              onPressed: () => _deleteCustomTheme(custom),
+              child: const Text('Delete'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => GlassTheme(
     platform: GlassTheme.platformOf(context),
@@ -173,13 +274,24 @@ class _AppearanceContentState extends State<AppearanceContent> {
           title: 'Theme',
           children: [
             if (isMobilePlatform(GlassTheme.platformOf(context)))
-              _choice<BloatPalette>(
+              _choice<Object>(
                 key: const ValueKey('mobile-theme-picker'),
                 label: 'Color scheme',
-                selected: _preferences.palette,
-                options: {for (final p in BloatPalette.values) p: p.label},
-                onChanged: (palette) =>
-                    _change(_preferences.copyWith(palette: palette)),
+                selected: _preferences.customTheme?.id ?? _preferences.palette,
+                options: {
+                  for (final p in BloatPalette.values) p: p.label,
+                  for (final theme in _preferences.customThemes)
+                    theme.id: theme.name,
+                },
+                onChanged: (choice) => _change(switch (choice) {
+                  final BloatPalette palette => _preferences.copyWith(
+                    palette: palette,
+                    customThemeId: () => null,
+                  ),
+                  _ => _preferences.copyWith(
+                    customThemeId: () => choice as String,
+                  ),
+                }),
               )
             else
               LayoutBuilder(
@@ -191,6 +303,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
                         76.0,
                         108.0,
                       );
+                  final custom = _preferences.customTheme;
                   return Wrap(
                     spacing: spacing,
                     runSpacing: 12,
@@ -199,10 +312,40 @@ class _AppearanceContentState extends State<AppearanceContent> {
                         SizedBox(
                           width: width,
                           child: _ThemeChoice(
-                            palette: palette,
-                            selected: _preferences.palette == palette,
+                            key: ValueKey('theme-${palette.name}'),
+                            label: palette.label,
+                            colors: bloatGlassTheme(
+                              AppearancePreferences(palette: palette),
+                            ).palette,
+                            gradient: bloatBackgroundGradient(
+                              AppearancePreferences(palette: palette),
+                            ),
+                            selected:
+                                custom == null &&
+                                _preferences.palette == palette,
                             onSelected: () => _change(
-                              _preferences.copyWith(palette: palette),
+                              _preferences.copyWith(
+                                palette: palette,
+                                customThemeId: () => null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      for (final theme in _preferences.customThemes)
+                        SizedBox(
+                          width: width,
+                          child: _ThemeChoice(
+                            key: ValueKey('theme-custom-${theme.id}'),
+                            label: theme.name,
+                            colors: customThemePalette(theme),
+                            gradient: theme.glow == null
+                                ? null
+                                : customThemeGradient(theme),
+                            selected: custom?.id == theme.id,
+                            onSelected: () => _change(
+                              _preferences.copyWith(
+                                customThemeId: () => theme.id,
+                              ),
                             ),
                           ),
                         ),
@@ -210,6 +353,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
                   );
                 },
               ),
+            _customThemeActions(),
           ],
         ),
         if (widget.onGroupingChanged != null)
@@ -471,7 +615,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
               title: const Text('Reduce transparency'),
               subtitle: Text(
                 _solidPalette
-                    ? '${_preferences.palette.label} uses solid surfaces.'
+                    ? '${_preferences.themeLabel} uses solid surfaces.'
                     : 'Use solid surfaces instead of backdrop blur.',
               ),
               value: _solidPalette || _preferences.reduceTransparency,
@@ -560,18 +704,21 @@ class _AppearanceContentState extends State<AppearanceContent> {
 
 class _ThemeChoice extends StatelessWidget {
   const _ThemeChoice({
-    required this.palette,
+    super.key,
+    required this.label,
+    required this.colors,
+    required this.gradient,
     required this.selected,
     required this.onSelected,
   });
-  final BloatPalette palette;
+  final String label;
+  final GlassPalette colors;
+  final Gradient? gradient;
   final bool selected;
   final VoidCallback onSelected;
 
   @override
   Widget build(BuildContext context) {
-    final colors = bloatGlassTheme(AppearancePreferences(palette: palette))
-        .palette;
     final current = BloatTheme.of(context).colors;
     return Semantics(
       selected: selected,
@@ -590,6 +737,7 @@ class _ThemeChoice extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: colors.background,
+                  gradient: gradient,
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
                     color: selected ? current.accent : current.border,
@@ -641,7 +789,9 @@ class _ThemeChoice extends StatelessWidget {
             ),
             const SizedBox(height: 7),
             Text(
-              palette.label,
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
