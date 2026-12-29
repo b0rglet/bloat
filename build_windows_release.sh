@@ -18,27 +18,27 @@ esac
 
 missing=()
 
-# MSBuild cannot write past Windows' 260-character path limit, and the deepest
-# C++ build files sit about 195 characters inside the checkout. A longer
-# checkout is built through a temporary drive letter mapped to it with subst:
-# the first one Windows does not report, from Z: down to D: (as in
-# tool/validate_windows.dart).
+# The app is always built through a temporary drive letter mapped to the
+# checkout with subst: the first one Windows does not report, from Z: down to
+# D: (as in tool/validate_windows.dart). The compiled Dart code records the
+# absolute path of a generated file (flutter/flutter#140558), so building from
+# the checkout's own path would ship that path, which usually includes the
+# Windows user name. The short path also keeps MSBuild under Windows'
+# 260-character path limit.
 checkout=$(cygpath -w "$PWD")
 build_drive=
-if (( ${#checkout} > 60 )); then
-  if used=$(powershell.exe -NoLogo -NoProfile -NonInteractive -Command '[Environment]::GetLogicalDrives() -join ""'); then
-    for letter in Z Y X W V U T S R Q P O N M L K J I H G F E D; do
-      if [[ $used != *"$letter:"* ]]; then
-        build_drive="$letter:"
-        break
-      fi
-    done
-    if [[ -z $build_drive ]]; then
-      missing+=("A free drive letter or a shorter checkout path: $checkout has ${#checkout} characters, more than 60, and every letter from D to Z is in use. Free a drive letter, or use a checkout such as C:\\src\\bloat")
+if used=$(powershell.exe -NoLogo -NoProfile -NonInteractive -Command '[Environment]::GetLogicalDrives() -join ""'); then
+  for letter in Z Y X W V U T S R Q P O N M L K J I H G F E D; do
+    if [[ $used != *"$letter:"* ]]; then
+      build_drive="$letter:"
+      break
     fi
-  else
-    missing+=('Windows PowerShell (powershell.exe), to find a free drive letter for this long checkout path')
+  done
+  if [[ -z $build_drive ]]; then
+    missing+=("A free drive letter: every letter from D to Z is in use. The build runs through one so that the checkout path $checkout is not recorded in the app")
   fi
+else
+  missing+=('Windows PowerShell (powershell.exe), to find a free drive letter to build through')
 fi
 
 # Generated build state that records the path a build ran from: CMake's cache
@@ -139,21 +139,17 @@ fi
 
 echo "Building Bloat for Windows $arch. The first build compiles the Matrix library and can take a while."
 "${flutter[@]}" --suppress-analytics pub get --enforce-lockfile
-if [[ -z $build_drive ]]; then
-  (cd apps/bloat && "${flutter[@]}" --suppress-analytics build windows --release --target=lib/main.dart)
-else
-  echo "The checkout path has ${#checkout} characters, so the build runs through the temporary drive $build_drive."
-  if ! MSYS_NO_PATHCONV=1 subst "$build_drive" "$checkout"; then
-    echo "Could not map the temporary drive $build_drive to $checkout with subst." >&2
-    exit 1
-  fi
-  # Only the mapping made here is removed, also when the build fails.
-  trap 'status=$?; finish_drive_build; exit $status' EXIT
-  remove_path_build_state
-  (cd "$build_drive/apps/bloat" && "${flutter[@]}" --suppress-analytics build windows --release --target=lib/main.dart)
-  trap - EXIT
-  finish_drive_build
+echo "The build runs through the temporary drive $build_drive, so the checkout path is not recorded in the app."
+if ! MSYS_NO_PATHCONV=1 subst "$build_drive" "$checkout"; then
+  echo "Could not map the temporary drive $build_drive to $checkout with subst." >&2
+  exit 1
 fi
+# Only the mapping made here is removed, also when the build fails.
+trap 'status=$?; finish_drive_build; exit $status' EXIT
+remove_path_build_state
+(cd "$build_drive/apps/bloat" && "${flutter[@]}" --suppress-analytics build windows --release --target=lib/main.dart)
+trap - EXIT
+finish_drive_build
 
 bundle="apps/bloat/build/windows/$cpu/runner/Release"
 if [[ ! -d "$bundle" ]]; then

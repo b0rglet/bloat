@@ -130,17 +130,26 @@ need it at runtime.
 
 For a one-step build, run `./build_windows_release.sh` in Git Bash. It checks
 these prerequisites, runs the commands below for the PC's CPU, and prints the
-new output directory under `.tools/windows-release/`. A checkout path longer
-than 60 characters is built through a temporary drive letter (see
-[the path limit](windows-support.md#build-and-install-on-each-windows-architecture)).
+new output directory under `.tools/windows-release/`. It always builds through
+a temporary drive letter mapped to the checkout, because the compiled Dart code
+records the absolute path of a generated file, and a build from the checkout's
+own path would ship that path, which usually contains the Windows user name
+(see [the build path](windows-support.md#build-and-install-on-each-windows-architecture)).
+The packager refuses a bundle that records any other path.
 
-The installed Flutter SDK selects the native host architecture. Build from the
-app directory, then return to the repository root:
+The installed Flutter SDK selects the native host architecture. To build by
+hand, map a free drive letter (here `Z:`) to the repository root, remove build
+state recorded from another path, build from the app directory on that drive,
+then remove the mapping and return to the repository root:
 
 ```powershell
-cd apps/bloat
+$root = (Get-Location).Path
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue apps/bloat/build, apps/bloat/windows/flutter/ephemeral, apps/bloat/.dart_tool/flutter_build, .dart_tool/flutter_build, .dart_tool/hooks_runner
+subst Z: $root
+cd Z:\apps\bloat
 fvm flutter build windows --release --target=lib/main.dart
-cd ../..
+cd $root
+subst Z: /D
 ```
 
 For x64, audit and package the resulting bundle:
@@ -177,7 +186,9 @@ bytes.
 
 The audit checks CPU consistency, the locked Matrix DLL, required assets and
 dependencies, license assets, and absence of development/fixture artifacts.
-It also requires `bloat.exe`'s version resource to match the version in
+It rejects an `app.so` that records a build path other than a drive letter
+mapped to the checkout (`<letter>:/apps/bloat/...`). It also requires
+`bloat.exe`'s version resource to match the version in
 `apps/bloat/pubspec.yaml`, so a stale bundle cannot be labeled as a new
 release. It does not sign or execute the application, the setup or the
 uninstaller. Authenticode and clean-machine runtime acceptance remain separate

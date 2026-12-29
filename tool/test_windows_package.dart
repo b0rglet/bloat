@@ -647,6 +647,56 @@ void main() {
         expect(compiler.stages, isEmpty);
       },
     );
+    test(
+      'an AOT snapshot that records the checkout path is rejected',
+      () async {
+        const registrant =
+            '.dart_tool/flutter_build/dart_plugin_registrant.dart';
+        // The strings as the snapshot keeps them: NUL-terminated, among others.
+        Uint8List withStrings(List<String> strings) => aot()
+          ..setAll(128, [
+            for (final value in strings) ...[...latin1.encode(value), 0],
+          ]);
+        final leaked =
+            'file:///C:/Users/someone/projects/bloat/apps/bloat/$registrant';
+        final throughDrive = 'file:///Z:/apps/bloat/$registrant';
+        expect(windowsAotCheckoutPaths(withStrings(['file:///', leaked])), [
+          leaked,
+        ]);
+        expect(
+          windowsAotCheckoutPaths(withStrings(['file:///', throughDrive])),
+          isEmpty,
+        );
+        expect(
+          windowsAotCheckoutPaths(
+            withStrings(['file:///z:/apps/bloat/$registrant']),
+          ),
+          isEmpty,
+        );
+        expect(
+          windowsAotCheckoutPaths(
+            withStrings(['file:///D:/src/other/apps/bloat/$registrant']),
+          ),
+          ['file:///D:/src/other/apps/bloat/$registrant'],
+        );
+
+        await File('${root.path}/data/app.so')
+            .writeAsBytes(withStrings(['file:///', leaked]));
+        await expectLater(
+          audit('x86_64'),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('records the build path'), contains(leaked)),
+            ),
+          ),
+        );
+        await File('${root.path}/data/app.so')
+            .writeAsBytes(withStrings(['file:///', throughDrive]));
+        expect((await audit('x86_64'))['architecture'], 'x86_64');
+      },
+    );
     for (final arch in ['x86_64', 'arm64']) {
       test(
         '$arch ZIP and NSIS setup share a complete verifiable receipt',

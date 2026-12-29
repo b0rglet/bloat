@@ -1,7 +1,8 @@
 // Native Windows acceptance preparation. Runs local fixtures and builds an
 // unsigned candidate; never starts Bloat, installs it, or changes registrations.
-// A checkout path too long for MSBuild is built through a temporary subst
-// drive letter, which is removed again after the build.
+// The Release build, and native fixtures whose build paths are too long for
+// MSBuild, run through a temporary subst drive letter, which is removed again
+// afterwards.
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -184,12 +185,6 @@ Future<List<Map<String, Object>>> _fixtures(
   ];
 }
 
-/// MSBuild cannot write past Windows' 260-character path limit, and the
-/// deepest C++ build files sit about 195 characters inside the checkout
-/// (the same limit as build_windows_release.sh). A longer checkout is built
-/// through a temporary drive letter mapped to it with subst.
-const windowsReleaseCheckoutLimit = 60;
-
 /// MSBuild refuses to write a path of this many characters or more (error
 /// MSB3491) unless Windows long-path support is on.
 const windowsMsbuildPathLimit = 260;
@@ -308,7 +303,6 @@ Future<void> _removePathBuildState(Directory root, {String? keepBundle}) async {
 Future<Directory> validateWindows({
   required BuildTools tools,
   required WindowsValidationHost host,
-  int releaseCheckoutLimit = windowsReleaseCheckoutLimit,
   int msbuildPathLimit = windowsMsbuildPathLimit,
   Set<String> Function() driveLetters = windowsDriveLetters,
 }) async {
@@ -583,22 +577,23 @@ Future<Directory> validateWindows({
           '--release',
         ];
         final log = File('${output.path}/release-build.log');
-        final checkout = p.normalize(p.absolute(tools.root.path));
-        if (checkout.length <= releaseCheckoutLimit) {
-          await tools.logged(build, log, cwd: app);
-          return;
-        }
+        // Always built through a drive letter mapped to the checkout root.
+        // The Dart AOT snapshot records the absolute path of the generated
+        // plugin registrant (flutter/flutter#140558), so a build from the
+        // checkout's own path would ship that path, which usually includes
+        // the Windows user name. The short path also keeps MSBuild under
+        // Windows' 260-character limit.
         await throughDrive(
           task: 'Release build',
-          reason: '$checkout has ${checkout.length} characters',
+          reason:
+              'the build path is recorded in the app and must not include '
+              'the checkout path',
           reportKey: 'release_build_drive',
           unavailable:
-              'The Release build needs a checkout path of '
-              '$releaseCheckoutLimit characters or fewer, or a free drive '
-              'letter to build through; $checkout has ${checkout.length} '
-              "and every letter from D to Z is in use. MSBuild cannot write "
-              "past Windows' 260-character path limit. Free a drive letter, "
-              r'or use a shorter checkout, such as C:\src\bloat.',
+              'The Release build needs a free drive letter to build through, '
+              'and every letter from D to Z is in use. Building from the '
+              "checkout's own path would record that path in the app. Free a "
+              'drive letter.',
           action: (drive, _) async {
             await _removePathBuildState(tools.root);
             await tools.logged(

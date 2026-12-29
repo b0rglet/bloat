@@ -338,6 +338,23 @@ int inspectWindowsAot(Uint8List bytes) {
   return machine;
 }
 
+/// Absolute Windows `file:` URIs recorded in a Flutter AOT snapshot that do
+/// not start at the root of a drive mapped to the checkout. The snapshot keeps
+/// the absolute path of the generated plugin registrant
+/// (flutter/flutter#140558). A release built through a drive letter mapped to
+/// the checkout records `file:///Z:/apps/bloat/...`; one built from the
+/// checkout's own path records that path, usually with the Windows user name.
+List<String> windowsAotCheckoutPaths(List<int> bytes) {
+  final text = latin1.decode(bytes);
+  return {
+    for (final match in RegExp(
+      r'file:///[A-Za-z]:/[\x21-\x7e]*',
+    ).allMatches(text))
+      if (!RegExp(r'^file:///[A-Za-z]:/apps/bloat/').hasMatch(match[0]!))
+        match[0]!,
+  }.toList()..sort();
+}
+
 Future<Map<String, Object>> auditWindowsBundle(
   Directory bundle,
   String architecture,
@@ -385,6 +402,15 @@ Future<Map<String, Object>> auditWindowsBundle(
       }
       if (containsFixtureEntrypoint(bytes)) {
         _fail('A fixture entry point is present in the Windows release.');
+      }
+      final leaked = windowsAotCheckoutPaths(bytes);
+      if (leaked.isNotEmpty) {
+        _fail(
+          'The Flutter AOT snapshot records the build path ${leaked.first}. '
+          'Build the release with build_windows_release.sh or '
+          'tool/validate_windows.dart, which build through a drive letter '
+          'mapped to the checkout.',
+        );
       }
     } else if (lower.endsWith('.dll') || lower.endsWith('.exe')) {
       final image = inspectWindowsImage(bytes);

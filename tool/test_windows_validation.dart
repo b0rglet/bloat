@@ -202,7 +202,7 @@ void main() {
       () async {
         final tools = FixtureTools(root: root, machine: arm ? 0xaa64 : 0x8664);
         final output = await validateWindows(
-          releaseCheckoutLimit: 4096,
+          driveLetters: () => {'C'},
           msbuildPathLimit: 4096,
           tools: tools,
           host: host(arm: arm),
@@ -260,7 +260,7 @@ void main() {
       for (final abi in [Abi.macosArm64, Abi.windowsX64]) {
         await expectLater(
           validateWindows(
-            releaseCheckoutLimit: 4096,
+            driveLetters: () => {'C'},
             msbuildPathLimit: 4096,
             tools: tools,
             host: WindowsValidationHost(
@@ -281,7 +281,7 @@ void main() {
     final tools = FixtureTools(root: root)..missingWsl = true;
     await expectLater(
       validateWindows(
-        releaseCheckoutLimit: 4096,
+        driveLetters: () => {'C'},
         msbuildPathLimit: 4096,
         tools: tools,
         host: host(),
@@ -299,7 +299,7 @@ void main() {
       if (fault == 'wrong-cpu') tools.wrongMachine = 0xaa64;
       await expectLater(
         validateWindows(
-          releaseCheckoutLimit: 4096,
+          driveLetters: () => {'C'},
           msbuildPathLimit: 4096,
           tools: tools,
           host: host(),
@@ -319,7 +319,7 @@ void main() {
     final tools = FixtureTools(root: root)..failStage = 'wsl-rebuild';
     await expectLater(
       validateWindows(
-        releaseCheckoutLimit: 4096,
+        driveLetters: () => {'C'},
         msbuildPathLimit: 4096,
         tools: tools,
         host: host(),
@@ -334,7 +334,6 @@ void main() {
     expect(value['wsl_source_rebuild_verified'], isFalse);
     expect(value['flutter_release_built'], isFalse);
   });
-  // A limit of 10 makes the temporary checkout too long for MSBuild.
   String checkout() => p.normalize(p.absolute(root.path));
   Future<void> writeStaleState() async {
     for (final path in [
@@ -387,14 +386,15 @@ void main() {
     );
   }
 
-  test('a checkout too long for MSBuild builds through a free drive letter '
-      'and removes it afterwards', () async {
+  // The app records the absolute path of a generated file, so the Release
+  // build never runs from the checkout's own path, however short it is.
+  test('the Release build always runs through a free drive letter and '
+      'removes it afterwards', () async {
     await writeStaleState();
     final tools = FixtureTools(root: root);
     await validateWindows(
       tools: tools,
       host: host(),
-      releaseCheckoutLimit: 10,
       msbuildPathLimit: 4096,
       driveLetters: () => {'C', 'Z'},
     );
@@ -429,7 +429,6 @@ void main() {
       validateWindows(
         tools: tools,
         host: host(),
-        releaseCheckoutLimit: 10,
         msbuildPathLimit: 4096,
         driveLetters: () => {'C'},
       ),
@@ -458,7 +457,6 @@ void main() {
         validateWindows(
           tools: tools,
           host: host(),
-          releaseCheckoutLimit: 10,
           msbuildPathLimit: 4096,
           driveLetters: () => {'C'},
         ),
@@ -474,15 +472,13 @@ void main() {
       expect((await report())['flutter_release_built'], isFalse);
     },
   );
-  test('without a free drive letter a long checkout fails the Release build '
-      'clearly', () async {
+  test('without a free drive letter the Release build fails clearly', () async {
     await writeStaleState();
     final tools = FixtureTools(root: root);
     await expectLater(
       validateWindows(
         tools: tools,
         host: host(),
-        releaseCheckoutLimit: 10,
         msbuildPathLimit: 4096,
         driveLetters: () => {
           for (var code = 0x41; code <= 0x5a; code++) String.fromCharCode(code),
@@ -493,9 +489,8 @@ void main() {
           (error) => error.message,
           'message',
           allOf(
-            contains('10 characters or fewer'),
-            contains('free drive letter'),
-            contains(r'C:\src\bloat'),
+            contains('needs a free drive letter'),
+            contains('would record that path in the app'),
           ),
         ),
       ),
@@ -508,24 +503,26 @@ void main() {
     // Nothing was built, so earlier build state is left alone.
     expect(files('.dart_tool/hooks_runner'), ['stale']);
   });
-  test('a short checkout builds in place without a drive letter', () async {
+  test('native fixtures within the MSBuild limit build in place, but the '
+      'Release build still uses a drive letter', () async {
     await writeStaleState();
     final tools = FixtureTools(root: root);
     await validateWindows(
       tools: tools,
       host: host(),
-      releaseCheckoutLimit: 4096,
       msbuildPathLimit: 4096,
-      driveLetters: () => throw StateError('Drive letters were listed.'),
+      driveLetters: () => {'C'},
     );
-    expect(tools.buildDirectory, '${root.path}/apps/bloat');
-    expect(substs(tools), isEmpty);
-    expect(tools.stateAtBuild, windowsPathBuildState);
-    expect(files('.dart_tool/hooks_runner'), ['build-state', 'stale']);
     expect(tools.nativeTestsOutput, startsWith(root.path));
+    expect(tools.drivesAtNativeTests, isEmpty);
+    expect(tools.buildDirectory, r'Z:\apps\bloat');
+    expect(substs(tools), [
+      ['subst', 'Z:', checkout()],
+      ['subst', 'Z:', '/D'],
+    ]);
     final value = await report();
     expect(value['status'], 'passed');
-    expect(value.containsKey('release_build_drive'), isFalse);
+    expect(value['release_build_drive'], 'Z:');
     expect(value.containsKey('native_tests_drive'), isFalse);
   });
   // The native fixtures build under .tools\windows-validation\<cpu>-<up to
@@ -569,7 +566,6 @@ void main() {
     final output = await validateWindows(
       tools: tools,
       host: host(),
-      releaseCheckoutLimit: 4096,
       msbuildPathLimit: 10,
       driveLetters: () => {'C', 'Z'},
     );
@@ -578,21 +574,23 @@ void main() {
       tools.nativeTestsOutput,
       'Y:\\${p.relative(output.path, from: checkout())}/native-tests',
     );
+    // The fixtures' drive is removed before the Release build maps its own.
     expect(substs(tools), [
+      ['subst', 'Y:', checkout()],
+      ['subst', 'Y:', '/D'],
       ['subst', 'Y:', checkout()],
       ['subst', 'Y:', '/D'],
     ]);
     expect(tools.drives, isEmpty);
-    // The Release build, within its own limit, ran in place.
-    expect(tools.buildDirectory, '${root.path}/apps/bloat');
-    expect(tools.drivesAtBuild, isEmpty);
+    expect(tools.buildDirectory, r'Y:\apps\bloat');
+    expect(tools.drivesAtBuild, {'Y:': checkout()});
     final value = await report();
     expect(value['status'], 'passed');
     // The fixtures built through the drive are found at the real path.
     expect(value['native_fixtures_executed'], isTrue);
     expect(value['native_fixtures'], hasLength(windowsFixtures.length));
     expect(value['native_tests_drive'], 'Y:');
-    expect(value.containsKey('release_build_drive'), isFalse);
+    expect(value['release_build_drive'], 'Y:');
   });
   test('a failed drive-letter fixture build still removes the drive', () async {
     final tools = FixtureTools(root: root)..failStage = 'native-tests';
@@ -600,7 +598,6 @@ void main() {
       validateWindows(
         tools: tools,
         host: host(),
-        releaseCheckoutLimit: 4096,
         msbuildPathLimit: 10,
         driveLetters: () => {'C'},
       ),
@@ -627,7 +624,6 @@ void main() {
       validateWindows(
         tools: tools,
         host: host(),
-        releaseCheckoutLimit: 4096,
         msbuildPathLimit: 10,
         driveLetters: () => {'C'},
       ),
@@ -652,7 +648,6 @@ void main() {
       validateWindows(
         tools: tools,
         host: host(),
-        releaseCheckoutLimit: 4096,
         msbuildPathLimit: 10,
         driveLetters: () => {
           for (var code = 0x41; code <= 0x5a; code++) String.fromCharCode(code),
@@ -686,7 +681,7 @@ void main() {
       final tools = FixtureTools(root: root)..failStage = failure;
       await expectLater(
         validateWindows(
-          releaseCheckoutLimit: 4096,
+          driveLetters: () => {'C'},
           msbuildPathLimit: 4096,
           tools: tools,
           host: host(),
@@ -706,7 +701,7 @@ void main() {
     );
     final tools = FixtureTools(root: root);
     await validateWindows(
-      releaseCheckoutLimit: 4096,
+      driveLetters: () => {'C'},
       msbuildPathLimit: 4096,
       tools: tools,
       host: host(),
@@ -727,7 +722,7 @@ void main() {
         ..corruptSetup = fault == 'corrupt setup';
       await expectLater(
         validateWindows(
-          releaseCheckoutLimit: 4096,
+          driveLetters: () => {'C'},
           msbuildPathLimit: 4096,
           tools: tools,
           host: host(),

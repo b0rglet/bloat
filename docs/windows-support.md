@@ -335,12 +335,17 @@ disabled in this app's Windows CMake configuration: JNI arrives transitively
 through Android's path provider, and Bloat's Windows implementation has no Java
 runtime dependency. Installing a JDK must not change the Windows bundle.
 
-Unless Windows long-path support is enabled, a repository root longer than
-about 60 characters makes the Release build fail with MSBuild error MSB3491,
-because a build file of that same plugin then exceeds 260 characters. A git
-worktree in a deep folder is the usual cause. `build_windows_release.sh` and
-`tool/validate_windows.dart` therefore build a checkout longer than 60
-characters through a temporary drive letter: they map the first letter Windows
+The Release build always runs through a temporary drive letter, for two
+reasons. The compiled Dart code (`data/app.so`) records the absolute path of
+the generated plugin registrant
+([flutter/flutter#140558](https://github.com/flutter/flutter/issues/140558)),
+so a build from the checkout's own path ships that path, which usually
+contains the Windows user name; through a drive letter it records only
+`file:///Z:/apps/bloat/...`. And unless Windows long-path support is enabled,
+a repository root longer than about 60 characters makes the Release build fail
+with MSBuild error MSB3491, because a build file of that same plugin then
+exceeds 260 characters. `build_windows_release.sh` and
+`tool/validate_windows.dart` therefore map the first letter Windows
 does not report, from `Z:` down to `D:`, to the checkout with `subst`, build
 from `<letter>:\apps\bloat`, and remove that mapping afterwards, also when the
 build fails. They never reuse or remove a mapping they did not make. Generated
@@ -353,8 +358,9 @@ recreates them. The bundle is packaged from the checkout's own path, because
 WSL, which compiles the NSIS setup, cannot see a subst drive. For the same
 reason, the native build hook builds the Matrix library in WSL from a private
 folder in the Windows temporary directory, not from the checkout. If every
-letter is in use, both stop and say so: free a drive letter or use a shorter
-checkout, such as `C:\src\bloat`. An interrupted run can leave its drive
+letter is in use, both stop and say so: free a drive letter. The packager
+rejects a bundle whose `app.so` records a path other than
+`<letter>:/apps/bloat/...`. An interrupted run can leave its drive
 mapped; both print the letter, and `subst <letter>: /D` removes it. A directory
 junction does not help, because the build tools resolve it to the long path.
 
@@ -401,9 +407,13 @@ report. A checkout lock prevents overlapping validation runs. Running the
 command on one CPU does not validate the other. GUI, account, signing and
 installer acceptance remain explicitly unperformed.
 
-From `apps/bloat`, run `flutter build windows --release`. CMake bundles the
-selected MSVC runtime from the local toolchain; the Matrix hook verifies its
-source-built DLL. From the repository root, audit/package the resulting bundle:
+To build by hand, map a free drive letter to the repository root with `subst`
+and run `flutter build windows --release` from `<letter>:\apps\bloat`, as
+[the release guide](releases.md#windows-build-and-package-on-each-cpu) shows;
+a bundle built from the checkout's own path is rejected by the packager. CMake
+bundles the selected MSVC runtime from the local toolchain; the Matrix hook
+verifies its source-built DLL. From the repository root, audit/package the
+resulting bundle:
 
 ```sh
 dart tool/package_windows.dart --bundle apps/bloat/build/windows/x64/runner/Release --arch x86_64 --output .tools/windows-candidate-x64
@@ -411,7 +421,8 @@ dart tool/package_windows.dart --bundle apps/bloat/build/windows/x64/runner/Rele
 
 For ARM64 use its actual `arm64/runner/Release` directory, `--arch arm64`, and a
 separate output directory. The tool rejects mixed CPUs, missing assets, modified
-Matrix DLLs, development artifacts, links and unresolved non-system DLL imports.
+Matrix DLLs, development artifacts, links, unresolved non-system DLL imports and
+an `app.so` that records the checkout's own path.
 Executables/DLLs are checked as PE32+; Flutter's `data/app.so` is checked as a
 bounded ELF64 AOT snapshot with the matching CPU, as used by Dart's Windows ELF
 loader. Treating the snapshot as a PE DLL would incorrectly reject valid builds.
