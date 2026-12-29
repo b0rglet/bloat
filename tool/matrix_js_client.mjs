@@ -47,6 +47,19 @@ async function command(a){
     } finally { encrypted.free(); }
     return true;
   }
+  case 'media_image': {
+    // An encrypted m.image read from a fixture file, as phones send photos.
+    const {readFile}=await import('node:fs/promises');
+    const {Attachment}=await import(new URL('../.tools/matrix-js-interop/node_modules/@matrix-org/matrix-sdk-crypto-wasm/node.mjs',import.meta.url));
+    const bytes=new Uint8Array(await readFile(a.path));
+    const encrypted=Attachment.encrypt(bytes);
+    try {
+      const info=JSON.parse(encrypted.mediaEncryptionInfo);
+      const uploaded=await client.uploadContent(encrypted.encryptedData,{type:'application/octet-stream',name:a.name});
+      mediaFixtures.set(a.label,{msgtype:'m.image',body:a.name,file:{...info,url:uploaded.content_uri},info:{mimetype:a.mimetype??'image/jpeg',size:bytes.length,w:a.w,h:a.h}});
+    } finally { encrypted.free(); }
+    return bytes.length;
+  }
   case 'media_variant': {
     const original=mediaFixtures.get(a.source);if(!original)throw Error('Unknown media fixture');
     const content=structuredClone(original);

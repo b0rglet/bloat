@@ -201,6 +201,28 @@ async fn expired_media_token_refreshes_via_sdk_and_retries_once() {
     ));
 }
 
+/// Inline previews once stayed "loading" until restart: both download slots
+/// were held by requests that could wait without limit after their HTTP
+/// timeout, such as on a token refresh, so later uncached previews queued
+/// forever. A slot must be given back after its deadline.
+#[tokio::test]
+async fn downloads_waiting_on_a_paused_refresh_give_their_slots_back() {
+    let (fixture, client) = fixture(Mode::Refresh, 2, true).await;
+    // Bloat pauses rotation like this while it saves the session record.
+    let paused = client.lock_session_refresh().await;
+    let (first, second) = tokio::time::timeout(MEDIA_SLOT_DEADLINE * 3, async {
+        tokio::join!(download(&client), download(&client))
+    })
+    .await
+    .expect("downloads stuck behind a paused refresh never gave up their slots");
+    assert!(first.is_err() && second.is_err());
+    assert_eq!(fixture.refreshes.load(Ordering::SeqCst), 0);
+    drop(paused);
+    // The freed slots serve the next preview, which refreshes and succeeds.
+    assert_eq!(download(&client).await.unwrap(), b"bounded media payload");
+    assert_eq!(fixture.refreshes.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn concurrent_expired_media_downloads_share_successful_refresh() {
     let (fixture, client) = fixture(Mode::Refresh, 2, true).await;

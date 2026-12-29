@@ -799,6 +799,18 @@ timeline would not apply is left out, as the SDK's
 cleartext one of an encrypted message, which a server could add. A time beyond
 what Dart can hold shows as the epoch rather than stopping the list.
 
+Inline image previews keep their checked bytes in memory per account, up to
+48 MiB, keyed by room, row and content revision, so returning to a conversation
+shows them without another download or core call; decoded images are still
+released with their rows. A preview load that has not finished after two
+minutes shows the load error and **Load preview**. In the core, a media
+download holds one of the account's two download slots for at most 150
+seconds, including waits outside its HTTP timeout such as a paused token
+refresh; before that limit, two stuck downloads left every uncached preview
+loading until restart (`downloads_waiting_on_a_paused_refresh_give_their_slots_back`).
+`packages/bloat_matrix/tool/preview_stall_probe.dart IMAGE` sends a photo
+from a peer on the local fixture and times every preview load.
+
 **Settings → Appearance → Show deleted messages** is off by default, as the
 Matrix specification expects clients to discard removed content. While it is
 on, the patched SDK keeps what a message showed when its removal arrives (its

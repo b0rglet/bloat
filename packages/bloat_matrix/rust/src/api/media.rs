@@ -34,6 +34,15 @@ use super::{client_setup::transport_client_builder, session::ChatSession, types:
 mod edit_filter;
 
 pub const MAX_MEDIA_BYTES: usize = 16 * 1024 * 1024;
+/// The longest one download may hold a download slot, including waits that
+/// its HTTP timeout does not cover, such as a token refresh. With both slots
+/// held, every uncached preview would otherwise wait until restart.
+pub(super) const MEDIA_SLOT_DEADLINE: Duration = if cfg!(test) {
+    Duration::from_secs(6)
+} else {
+    Duration::from_secs(150)
+};
+
 fn media_error() -> Error {
     std::io::Error::other("Media is unavailable or exceeds the 16 MiB download limit.").into()
 }
@@ -239,8 +248,24 @@ impl BoundedMediaFetcher {
         request: &MediaRequestParameters,
         file_limit: usize,
     ) -> Result<Vec<u8>, Error> {
+        let _permit = self.slots.acquire().await.map_err(|_| media_error())?;
+        // The HTTP timeout covers only the request; a refresh or other wait
+        // in between could otherwise keep this slot until restart.
+        tokio::time::timeout(
+            MEDIA_SLOT_DEADLINE,
+            self.fetch_in_slot(client, request, file_limit),
+        )
+        .await
+        .map_err(|_| media_error())?
+    }
+
+    async fn fetch_in_slot(
+        &self,
+        client: &Client,
+        request: &MediaRequestParameters,
+        file_limit: usize,
+    ) -> Result<Vec<u8>, Error> {
         {
-            let _permit = self.slots.acquire().await.map_err(|_| media_error())?;
             let uri = match &request.source {
                 MediaSource::Plain(uri) => uri,
                 MediaSource::Encrypted(file) => &file.url,

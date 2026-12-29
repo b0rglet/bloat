@@ -19,6 +19,51 @@ import 'image_viewer.dart';
 
 const _maxPreviewBytes = 16 * 1024 * 1024;
 
+/// A preview that has not arrived by then shows an error and Load preview,
+/// rather than loading forever.
+const previewLoadTimeout = Duration(minutes: 2);
+
+/// Identifies a timeline attachment's preview across rebuilds of its row.
+class PreviewCacheKey {
+  const PreviewCacheKey(this.owner, this.room, this.message, this.revision);
+
+  /// The backend that loaded it; its previews go with it.
+  final Object owner;
+  final String room, message, revision;
+}
+
+/// Preview bytes already downloaded and checked, per backend, so returning to
+/// a conversation shows its images without loading them again. Decoded images
+/// are still released with their rows.
+class _PreviewCache {
+  static const maxBytes = 48 * 1024 * 1024;
+  static final _caches = Expando<_PreviewCache>('previews');
+  static _PreviewCache of(Object owner) => _caches[owner] ??= _PreviewCache();
+
+  final _entries = <(String, String, String), (Uint8List, bool)>{};
+  int _bytes = 0;
+
+  (Uint8List, bool)? get(PreviewCacheKey key) {
+    final id = (key.room, key.message, key.revision);
+    final entry = _entries.remove(id);
+    if (entry != null) _entries[id] = entry;
+    return entry;
+  }
+
+  void put(PreviewCacheKey key, Uint8List bytes, bool original) {
+    if (bytes.length > maxBytes ~/ 4) return;
+    final id = (key.room, key.message, key.revision);
+    final old = _entries.remove(id);
+    if (old != null) _bytes -= old.$1.length;
+    _entries[id] = (bytes, original);
+    _bytes += bytes.length;
+    while (_bytes > maxBytes && _entries.isNotEmpty) {
+      final first = _entries.keys.first;
+      _bytes -= _entries.remove(first)!.$1.length;
+    }
+  }
+}
+
 const _changedWhileSaving =
     'This attachment changed while it was being saved. Try again.';
 const _noLongerShown =
@@ -38,6 +83,7 @@ class AttachmentView extends StatefulWidget {
     this.sticker = false,
     this.loadThumbnail,
     this.onForward,
+    this.previewCacheKey,
   }) : attribution = null,
        timestampLabel = null,
        warning = null,
@@ -62,7 +108,8 @@ class AttachmentView extends StatefulWidget {
   }) : quoted = false,
        sticker = false,
        onForward = null,
-       loadThumbnail = null;
+       loadThumbnail = null,
+       previewCacheKey = null;
   final Attachment attachment;
   final SendStatus status;
   final Future<Uint8List> Function()? load;
@@ -76,6 +123,9 @@ class AttachmentView extends StatefulWidget {
   final VoidCallback? onShowMessage;
   final VoidCallback? onShowSecurityDetails;
   final Future<void> Function()? onForward;
+
+  /// Keeps this preview's bytes after the row goes, such as on a room switch.
+  final PreviewCacheKey? previewCacheKey;
   @override
   State<AttachmentView> createState() => _AttachmentViewState();
 }
@@ -150,10 +200,33 @@ class _AttachmentViewState extends State<AttachmentView> {
       return;
     }
     _pendingPreview = false;
+    final key = widget.previewCacheKey;
+    final cached =
+        key != null && key.revision == widget.attachment.contentRevision
+        ? _PreviewCache.of(key.owner).get(key)
+        : null;
+    if (cached case (final bytes, final original)) {
+      // Already checked when it was first loaded. Show it in this frame so a
+      // returning row neither flickers nor reserves a loading box.
+      _showPreview(bytes, original);
+      if (mounted) setState(() {});
+      return;
+    }
     if (widget.loadThumbnail != null ||
         widget.attachment.size <= _maxPreviewBytes) {
       _download(preview: true);
     }
+  }
+
+  void _showPreview(Uint8List bytes, bool original) {
+    _preview = bytes;
+    _previewIsOriginal = original;
+    _image = ResizeImage(
+      MemoryImage(bytes),
+      width: widget.quoted ? 192 : 512,
+      height: widget.quoted ? 144 : 384,
+      policy: ResizeImagePolicy.fit,
+    );
   }
 
   @override
@@ -201,6 +274,11 @@ class _AttachmentViewState extends State<AttachmentView> {
         contentGeneration = _contentGeneration;
     final attachment = widget.attachment, load = widget.load!;
     final desktop = widget.desktop;
+    final cacheKey =
+        preview &&
+            widget.previewCacheKey?.revision == attachment.contentRevision
+        ? widget.previewCacheKey
+        : null;
     final viewId =
         !preview && !playback && defaultTargetPlatform == TargetPlatform.macOS
         ? View.of(context).viewId
@@ -271,7 +349,7 @@ class _AttachmentViewState extends State<AttachmentView> {
       final thumbnailLoader = widget.loadThumbnail;
       if (preview && thumbnailLoader != null) {
         try {
-          thumbnail = await thumbnailLoader();
+          thumbnail = await thumbnailLoader().timeout(previewLoadTimeout);
         } on ChatFailure {
           // Some homeservers cannot generate thumbnails. Use the same bounded
           // original-image path as an inline attachment when it fits.
@@ -285,7 +363,9 @@ class _AttachmentViewState extends State<AttachmentView> {
           return false;
         }
       }
-      final bytes = thumbnail ?? await load();
+      final bytes =
+          thumbnail ??
+          await (preview ? load().timeout(previewLoadTimeout) : load());
       if (!mounted ||
           contentGeneration != _contentGeneration ||
           preview && generation != _previewGeneration) {
@@ -297,16 +377,11 @@ class _AttachmentViewState extends State<AttachmentView> {
         if (mounted &&
             contentGeneration == _contentGeneration &&
             generation == _previewGeneration) {
-          setState(() {
-            _preview = bytes;
-            _previewIsOriginal = thumbnail == null;
-            _image = ResizeImage(
-              MemoryImage(bytes),
-              width: widget.quoted ? 192 : 512,
-              height: widget.quoted ? 144 : 384,
-              policy: ResizeImagePolicy.fit,
-            );
-          });
+          setState(() => _showPreview(bytes, thumbnail == null));
+          if (cacheKey != null) {
+            _PreviewCache.of(cacheKey.owner)
+                .put(cacheKey, bytes, thumbnail == null);
+          }
           return true;
         }
       } else if (playback) {
@@ -1084,6 +1159,12 @@ Widget? attachmentViewFor(
           )
         : null,
     onForward: onForward,
+    previewCacheKey: PreviewCacheKey(
+      backend,
+      roomId,
+      message.id,
+      attachment.contentRevision,
+    ),
     load: backend is MediaBackend
         ? () => downloadMessageAttachment(backend, roomId, message)
         : null,
