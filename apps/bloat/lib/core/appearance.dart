@@ -70,6 +70,8 @@ class AppearancePreferences {
     this.showDeletedMessages = false,
     this.showLocalTimes = true,
     this.shareTimeZone = false,
+    this.compressImages = false,
+    this.askToCompressImages = true,
   }) : assert(messageTextSize >= 11 && messageTextSize <= 22);
 
   final BloatPalette palette;
@@ -95,6 +97,14 @@ class AppearancePreferences {
   /// local time of people who share theirs. Off, as it tells others roughly
   /// where the user is.
   final bool shareTimeZone;
+
+  /// Scale photos down and re-encode them before sending. Off, so files are
+  /// sent as they are unless the user chooses otherwise.
+  final bool compressImages;
+
+  /// Ask whether to compress when sending images, until the user says not to.
+  final bool askToCompressImages;
+
   double get rowPadding => density == MessageDensity.compact ? 3 : 6;
 
   AppearancePreferences copyWith({
@@ -114,6 +124,8 @@ class AppearancePreferences {
     bool? showDeletedMessages,
     bool? showLocalTimes,
     bool? shareTimeZone,
+    bool? compressImages,
+    bool? askToCompressImages,
   }) => AppearancePreferences(
     palette: palette ?? this.palette,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
@@ -132,6 +144,8 @@ class AppearancePreferences {
     showDeletedMessages: showDeletedMessages ?? this.showDeletedMessages,
     showLocalTimes: showLocalTimes ?? this.showLocalTimes,
     shareTimeZone: shareTimeZone ?? this.shareTimeZone,
+    compressImages: compressImages ?? this.compressImages,
+    askToCompressImages: askToCompressImages ?? this.askToCompressImages,
   );
 
   Map<String, Object> toJson() => {
@@ -154,6 +168,8 @@ class AppearancePreferences {
     'showDeletedMessages': showDeletedMessages,
     'showLocalTimes': showLocalTimes,
     'shareTimeZone': shareTimeZone,
+    'compressImages': compressImages,
+    'askToCompressImages': askToCompressImages,
   };
 
   factory AppearancePreferences.fromJson(Map<String, dynamic> value) {
@@ -202,6 +218,8 @@ class AppearancePreferences {
       showDeletedMessages: value['showDeletedMessages'] as bool? ?? false,
       showLocalTimes: value['showLocalTimes'] as bool? ?? true,
       shareTimeZone: value['shareTimeZone'] as bool? ?? false,
+      compressImages: value['compressImages'] as bool? ?? false,
+      askToCompressImages: value['askToCompressImages'] as bool? ?? true,
     );
   }
 }

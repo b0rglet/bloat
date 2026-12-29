@@ -160,11 +160,17 @@ void main() {
         find.byKey(const ValueKey('mobile-settings-appearance')),
       );
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Message spacing'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Message spacing'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Comfortable'));
       await tester.pumpAndSettle();
       expect(find.text('Comfortable'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('mobile-theme-picker')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('mobile-theme-picker')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Light'));

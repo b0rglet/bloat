@@ -1,4 +1,5 @@
 import 'account_navigation_scope.dart';
+import 'appearance_updates.dart';
 import '../core/conversation_cache.dart';
 import '../core/warm_rooms_backend.dart';
 import '../core/message_history_backend.dart';
@@ -2085,7 +2086,13 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                AccountNavigationScope(navigation: _navigation, child: child!),
+                AccountNavigationScope(
+                  navigation: _navigation,
+                  child: AppearanceUpdates(
+                    onChanged: _setAppearance,
+                    child: child!,
+                  ),
+                ),
                 if (_preferenceWarning != null && !_exitPending)
                   _preferenceNotice(),
                 if (_reopening)

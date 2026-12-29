@@ -7,6 +7,7 @@ import 'package:glass/glass.dart';
 
 import '../core/appearance.dart';
 import '../core/message_history_backend.dart';
+import '../features/composer/image_compression.dart';
 import '../features/timeline/message_action_icons.dart';
 import 'glass_widgets.dart';
 import 'mobile_sheet.dart';
@@ -314,6 +315,29 @@ class _AppearanceContentState extends State<AppearanceContent> {
               value: _preferences.showDeletedMessages,
               onChanged: (value) =>
                   _change(_preferences.copyWith(showDeletedMessages: value)),
+            ),
+            BloatSwitchTile(
+              key: const ValueKey('compress-images'),
+              dense: true,
+              title: const Text('Compress images before sending'),
+              subtitle: const Text(
+                'Scale photos to at most $compressedImageMaxEdge pixels on '
+                'the longest side and send them as JPEG, or PNG if they have '
+                'transparency. This also removes metadata such as location. '
+                'Images Bloat can’t read, animations, and images that would '
+                'not get smaller are sent as they are.',
+              ),
+              value: _preferences.compressImages,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(compressImages: value)),
+            ),
+            BloatSwitchTile(
+              key: const ValueKey('ask-to-compress-images'),
+              dense: true,
+              title: const Text('Ask before sending images'),
+              value: _preferences.askToCompressImages,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(askToCompressImages: value)),
             ),
             BloatSettingsRow(
               label: 'Message text size',

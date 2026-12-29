@@ -7,6 +7,7 @@ import '../../app/mobile_sheet.dart';
 import '../../app/symbols.dart';
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../../app/native_widgets.dart';
 
@@ -21,6 +22,9 @@ import '../../core/media_backend.dart';
 import '../../core/room_directory_backend.dart';
 import '../../core/time_command.dart';
 import '../media/attachment_view.dart';
+import '../../app/appearance_updates.dart';
+import 'compress_images_dialog.dart';
+import 'image_compression.dart';
 import 'mention_query.dart';
 import 'poll_dialog.dart';
 import 'expression_picker.dart';
@@ -378,6 +382,7 @@ class _MessageComposerState extends State<MessageComposer> {
   final _attachments = <DesktopFile>[];
   StreamSubscription<DesktopEvent>? _desktopEvents;
   bool _queuingAttachments = false;
+  bool _askingToCompress = false;
   int _editRequest = 0;
 
   Future<void> _editLast() async {
@@ -567,6 +572,7 @@ class _MessageComposerState extends State<MessageComposer> {
         !widget.active ||
         _composition != null ||
         _queuingAttachments ||
+        _askingToCompress ||
         widget.controller.roomActions.value[widget.room.id]?.blocksSending ==
             true ||
         values.isEmpty) {
@@ -593,7 +599,7 @@ class _MessageComposerState extends State<MessageComposer> {
       (widget.threadRootId == null ||
           widget.controller.backend is ThreadMediaBackend);
 
-  Future<bool> _queueAttachments(String body) async {
+  Future<bool> _queueAttachments(String body, {required bool compress}) async {
     final controller = widget.controller,
         room = widget.room.id,
         root = widget.threadRootId;
@@ -607,18 +613,31 @@ class _MessageComposerState extends State<MessageComposer> {
             controller.roomActions.value[room]?.blocksSending == true) {
           return false;
         }
+        _transferringAttachment = attachment;
+        final compressed =
+            compress && canCompressImage(attachment.mime, attachment.size)
+            ? await _compressed(attachment)
+            : null;
+        if (!mounted ||
+            !controller.acceptingSends ||
+            controller.roomActions.value[room]?.blocksSending == true) {
+          return false;
+        }
         final caption =
             identical(attachment, files.last) && body.trim().isNotEmpty
             ? body
             : null;
-        _transferringAttachment = attachment;
+        final name = compressed?.name ?? attachment.name;
+        final mime = compressed?.mime ?? attachment.mime;
         if (backend is MediaTransferBackend) {
           await (backend as MediaTransferBackend).sendAttachmentStream(
             room,
-            attachment.name,
-            attachment.mime,
-            attachment.size,
-            attachment.openRead(),
+            name,
+            mime,
+            compressed?.bytes.length ?? attachment.size,
+            compressed == null
+                ? attachment.openRead()
+                : Stream.value(compressed.bytes),
             threadRoot: root,
             caption: caption,
           );
@@ -626,17 +645,17 @@ class _MessageComposerState extends State<MessageComposer> {
           await (backend as ThreadMediaBackend).sendThreadAttachment(
             room,
             root,
-            attachment.name,
-            attachment.mime,
-            attachment.bytes,
+            name,
+            mime,
+            compressed?.bytes ?? attachment.bytes,
             caption: caption,
           );
         } else {
           await (backend as MediaBackend).sendAttachment(
             room,
-            attachment.name,
-            attachment.mime,
-            attachment.bytes,
+            name,
+            mime,
+            compressed?.bytes ?? attachment.bytes,
             caption: caption,
           );
         }
@@ -652,6 +671,65 @@ class _MessageComposerState extends State<MessageComposer> {
       _transferringAttachment = null;
       if (mounted) setState(() => _queuingAttachments = false);
     }
+  }
+
+  /// Null sends the original: the image could not be read or compressed, or
+  /// would not get smaller.
+  Future<CompressedImage?> _compressed(DesktopFile attachment) async {
+    try {
+      final Uint8List bytes;
+      if (attachment.isStreamed) {
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in attachment.openRead()) {
+          builder.add(chunk);
+        }
+        bytes = builder.takeBytes();
+      } else {
+        bytes = attachment.bytes;
+      }
+      return await compressImage(bytes, attachment.name);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether to compress the images among the attachments: the saved choice,
+  /// or the user's answer while Bloat still asks. Null cancels the send.
+  Future<bool?> _compressionChoice() async {
+    final images = _attachments
+        .where((file) => canCompressImage(file.mime, file.size))
+        .length;
+    final preferences = BloatTheme.of(context).preferences;
+    if (images == 0 || !preferences.askToCompressImages) {
+      return preferences.compressImages;
+    }
+    final owner = widget.controller, destination = _draftKey;
+    setState(() => _askingToCompress = true);
+    final CompressImagesChoice? choice;
+    try {
+      choice = await showBloatDialog<CompressImagesChoice>(
+        context: context,
+        builder: (_) => CompressImagesDialog(count: images),
+      );
+    } finally {
+      if (mounted) setState(() => _askingToCompress = false);
+    }
+    if (choice == null ||
+        !mounted ||
+        !widget.active ||
+        widget.controller != owner ||
+        _draftKey != destination) {
+      return null;
+    }
+    if (choice.remember) {
+      AppearanceUpdates.maybeOf(context)?.call(
+        BloatTheme.of(context).preferences.copyWith(
+          compressImages: choice.compress,
+          askToCompressImages: false,
+        ),
+      );
+    }
+    return choice.compress;
   }
 
   @override
@@ -856,15 +934,23 @@ class _MessageComposerState extends State<MessageComposer> {
       (_composition?.kind == CompositionKind.edit &&
           _composition?.target.attachment != null);
 
+  bool get _canSend =>
+      widget.active &&
+      !_sending &&
+      !_queuingAttachments &&
+      !_askingToCompress &&
+      !_invalidTarget &&
+      widget.controller.roomActions.value[widget.room.id]?.blocksSending !=
+          true &&
+      _hasContent;
+
   Future<void> _send() async {
-    if (!widget.active ||
-        _sending ||
-        _queuingAttachments ||
-        _invalidTarget ||
-        widget.controller.roomActions.value[widget.room.id]?.blocksSending ==
-            true ||
-        !_hasContent) {
-      return;
+    if (!_canSend) return;
+    var compress = false;
+    if (_hasFiles) {
+      final choice = await _compressionChoice();
+      if (choice == null || !mounted || !_canSend) return;
+      compress = choice;
     }
     final body = _text.text;
     // Return from the send button now. A queue acknowledgement may arrive
@@ -878,7 +964,7 @@ class _MessageComposerState extends State<MessageComposer> {
           widget.room.id,
           _draftKey,
           body,
-          () => _queueAttachments(body),
+          () => _queueAttachments(body, compress: compress),
           threadRoot: widget.threadRootId,
         );
       } else if (_composition == null &&

@@ -1,6 +1,7 @@
 import 'support/glass_finders.dart';
 
 import 'package:bloat/app/glass_widgets.dart';
+import 'package:bloat/core/appearance.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -490,6 +491,13 @@ void main() {
       });
       await tester.pumpWidget(
         BloatApplication(
+          // This covers captions; image_compression_test covers the question.
+          theme: bloatTheme(
+            Brightness.dark,
+            preferences: const AppearancePreferences(
+              askToCompressImages: false,
+            ),
+          ),
           home: MessageComposer(
             controller: controller,
             room: firstRoom,

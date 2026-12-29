@@ -816,6 +816,20 @@ message's menu, or **Message** beside a joined member in the member list.
 Both open the existing direct conversation with them or start one
 (`startDirectMessage`).
 
+**Settings → Appearance → Compress images before sending** is off by default,
+so attachments are sent as the original file. Until the user turns on **Don't
+ask again** in the question shown when sending images, or turns off **Ask before
+sending images**, the composer asks each time it sends a JPEG, PNG, WebP, HEIC,
+HEIF or BMP up to 64 MiB; the answer covers that send, and with Don't ask again
+it becomes the setting. Compression happens in the app before the SDK's send
+queue: Flutter's decoder scales the image to at most 2048 pixels on the longest
+side (applying EXIF rotation), and the pure-Dart `image` package encodes it in
+a background isolate as JPEG at quality 85, or PNG if any pixel is transparent.
+Re-encoding drops metadata such as location. An image that cannot be decoded,
+is animated, or would not get smaller is sent unchanged. GIF and SVG are never
+compressed. `image` is pinned to 4.8.0 because 4.11.0 calls an `archive` API
+newer than the workspace's `archive` 4.0.9.
+
 **Settings → Appearance → Show deleted messages** is off by default, as the
 Matrix specification expects clients to discard removed content. While it is
 on, the patched SDK keeps what a message showed when its removal arrives (its
