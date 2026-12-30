@@ -148,6 +148,7 @@ class _WindowChromeState extends State<_WindowChrome> {
   @override
   Widget build(BuildContext context) {
     final data = widget.theme;
+    final gradient = data.backgroundGradient;
     return BloatTheme(
       data: data,
       child: GlassTheme(
@@ -155,7 +156,7 @@ class _WindowChromeState extends State<_WindowChrome> {
         data: data.glass.copyWith(windowActive: _active),
         child: BloatChromeScope(
           active: _active,
-          nativeBackdrop: widget.nativeBackdrop,
+          nativeBackdrop: widget.nativeBackdrop && gradient == null,
           alwaysShowScrollbars: widget.alwaysShowScrollbars,
           child: DefaultTextStyle(
             style: data.text.body,
@@ -166,13 +167,9 @@ class _WindowChromeState extends State<_WindowChrome> {
                 cursorColor: data.colors.accent,
                 child: BloatNoticeHost(
                   child: DecoratedBox(
-                    // A palette's gradient sits behind every page; pages that
-                    // would fill with the solid background leave it clear.
-                    decoration: BoxDecoration(
-                      gradient: widget.nativeBackdrop
-                          ? null
-                          : data.backgroundGradient,
-                    ),
+                    // Pages with a gradient leave their background clear.
+                    // Paint it even while the native backdrop is changing.
+                    decoration: BoxDecoration(gradient: gradient),
                     child: Builder(
                       builder: (context) =>
                           widget.builder?.call(context, widget.child) ??

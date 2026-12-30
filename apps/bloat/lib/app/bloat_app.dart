@@ -1878,6 +1878,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         defaultTargetPlatform == TargetPlatform.macOS &&
         _displayPreferences != null &&
         !theme.reduceTransparency &&
+        bloatBackgroundGradient(_appearance) == null &&
         !theme.palette.opaqueSurfaces;
     final generation = ++_windowAppearanceGeneration;
     // Cover the native layer before disabling it, and reveal it only after the

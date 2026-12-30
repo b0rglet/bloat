@@ -234,6 +234,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(BloatChromeScope.nativeBackdropOf(tester.element(shell)), isFalse);
       expect(find.byType(BackdropFilter), findsNothing);
+
+      tester.widget<DesktopShell>(shell).onAppearanceChanged!(
+        const AppearancePreferences(palette: BloatPalette.alpenglow),
+      );
+      await tester.pumpAndSettle();
+      expect(windows.materials.last, isFalse);
+      expect(BloatChromeScope.nativeBackdropOf(tester.element(shell)), isFalse);
+      tester.widget<DesktopShell>(shell).onAppearanceChanged!(
+        const AppearancePreferences(palette: BloatPalette.dark),
+      );
+      await tester.pumpAndSettle();
+      expect(windows.materials.last, isTrue);
+      expect(BloatChromeScope.nativeBackdropOf(tester.element(shell)), isTrue);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     },

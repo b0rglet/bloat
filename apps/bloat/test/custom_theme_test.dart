@@ -126,6 +126,41 @@ void main() {
     return () => current;
   }
 
+  genericTestWidgets('window gradients cover native glass behind clear pages', (
+    tester,
+  ) async {
+    for (final preferences in const [
+      AppearancePreferences(palette: BloatPalette.alpenglow),
+      AppearancePreferences(customThemes: [_sunset], customThemeId: 'sunset'),
+    ]) {
+      final theme = bloatTheme(
+        Brightness.dark,
+        glass: bloatGlassTheme(preferences),
+        preferences: preferences,
+      );
+      await tester.pumpWidget(
+        BloatApplication(
+          nativeBackdrop: true,
+          theme: theme,
+          home: ColoredBox(color: theme.windowFill),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(theme.windowFill.a, 0);
+      final gradient = theme.backgroundGradient!;
+      expect(gradient.colors.map((color) => color.a), everyElement(1));
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).gradient == gradient,
+        ),
+        findsOneWidget,
+      );
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   genericTestWidgets('a new theme is saved, chosen, edited and deleted', (
     tester,
   ) async {
