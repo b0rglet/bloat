@@ -60,25 +60,19 @@ void main() {
       tester.view.physicalSize = wide;
       geometry.value = FoldLayout(
         viewSize: wide,
-        supportsReservedRegions: true,
         barEdge: FoldBarEdge.right,
         occlusions: const [Rect.fromLTWH(852, 8, 82, 115)],
       );
       await tester.pumpAndSettle();
       expect(tester.getCenter(form), wide.center(Offset.zero));
       final fold = Rect.fromLTRB(470, 0, 480, wide.height);
-      geometry.value = FoldLayout(
-        viewSize: wide,
-        supportsReservedRegions: true,
-        divisions: [fold],
-      );
+      geometry.value = FoldLayout(viewSize: wide, divisions: [fold]);
       await tester.pumpAndSettle();
       expect(tester.getRect(form).right, lessThanOrEqualTo(fold.left));
       expect(find.text('alice'), findsOneWidget);
       expect(find.text('Continue in browser').hitTestable(), findsOneWidget);
       geometry.value = FoldLayout(
         viewSize: wide,
-        supportsReservedRegions: true,
         occlusions: [Offset.zero & wide],
       );
       await tester.pumpAndSettle();

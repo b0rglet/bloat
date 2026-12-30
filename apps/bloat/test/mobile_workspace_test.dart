@@ -23,7 +23,6 @@ void main() {
     List<Rect> cameras = const [],
   }) => FoldLayout(
     viewSize: dual,
-    supportsReservedRegions: true,
     divisions: divisions,
     occlusions: cameras,
     barEdge: barEdge,
@@ -68,7 +67,6 @@ void main() {
       );
       final geometry = FoldLayout(
         viewSize: outer,
-        supportsReservedRegions: true,
         barEdge: FoldBarEdge.right,
         occlusions: const [Rect.fromLTWH(386, 0, 84, 140)],
       );
@@ -159,7 +157,6 @@ void main() {
       final geometry = ValueNotifier(
         FoldLayout(
           viewSize: size,
-          supportsReservedRegions: true,
           barEdge: FoldBarEdge.right,
           occlusions: const [Rect.fromLTWH(867, 0, 84, 124)],
         ),
@@ -233,7 +230,6 @@ void main() {
       tester.view.viewPadding = const FakeViewPadding(top: 82, bottom: 34);
       geometry.value = FoldLayout(
         viewSize: portrait,
-        supportsReservedRegions: true,
         hingeStatus: FoldHingeStatus.fullyOpen,
         occlusions: const [Rect.fromLTWH(525, 0, 144, 82)],
       );
@@ -319,7 +315,7 @@ void main() {
       BloatApplication(
         builder: (context, child) => FoldLayoutScope(
           source: geometry,
-          child: MobileDisplayFeatures(child: child!),
+          child: MobileOrientationLock(child: child!),
         ),
         home: Builder(
           builder: (context) => Align(
@@ -371,7 +367,7 @@ void main() {
         FoldLayoutScope(
           source: geometry,
           child: BloatApplication(
-            builder: (_, child) => MobileDisplayFeatures(child: child!),
+            builder: (_, child) => MobileOrientationLock(child: child!),
             home: Align(
               alignment: Alignment.centerRight,
               child: Builder(

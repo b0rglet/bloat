@@ -1,24 +1,24 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:fold_layout/fold_layout.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart' show SystemChrome, DeviceOrientation;
 
 import 'theme.dart';
 import '../platform/mobile_platform.dart';
 
-/// Flutter's popup routes select a sub-screen from the root MediaQuery.
-/// Supply UIKit's regions to those routes as well as to the chat layout.
-class MobileDisplayFeatures extends StatefulWidget {
-  const MobileDisplayFeatures({super.key, required this.child});
+/// Holds the app upright while the phone is closed.
+class MobileOrientationLock extends StatefulWidget {
+  const MobileOrientationLock({super.key, required this.child});
   final Widget child;
   @override
-  State<MobileDisplayFeatures> createState() => _MobileDisplayFeaturesState();
+  State<MobileOrientationLock> createState() => _MobileOrientationLockState();
 }
 
-class _MobileDisplayFeaturesState extends State<MobileDisplayFeatures> {
+class _MobileOrientationLockState extends State<MobileOrientationLock> {
   bool _portraitOnly = false;
 
   @override
@@ -44,33 +44,7 @@ class _MobileDisplayFeaturesState extends State<MobileDisplayFeatures> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final duo = FoldLayoutScope.of(context);
-    final bounds = {
-      for (final feature in media.displayFeatures) feature.bounds,
-    };
-    final extra = [
-      for (final (rect, type) in [
-        for (final r in duo.divisions) (r, DisplayFeatureType.hinge),
-        for (final r in duo.occlusions) (r, DisplayFeatureType.cutout),
-      ])
-        if (duo.matchesView(media.size) && bounds.add(rect))
-          DisplayFeature(
-            bounds: rect,
-            type: type,
-            state: DisplayFeatureState.unknown,
-          ),
-    ];
-    return MediaQuery(
-      data: extra.isEmpty
-          ? media
-          : media.copyWith(
-              displayFeatures: [...media.displayFeatures, ...extra],
-            ),
-      child: widget.child,
-    );
-  }
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// A standalone page whose panel can use the middle of the display even
@@ -167,7 +141,7 @@ class MobileLayout {
     }
     // Rotation can deliver Flutter metrics and the matching UIKit snapshot on
     // adjacent frames. Geometry from the previous orientation has another origin.
-    duo = duo.forViewport(size, media.displayFeatures);
+    duo = duo.forViewport(size);
     List<Rect> panes(Rect area) => [
       for (final pane in duo.panesIn(area))
         if (duo.clearRectsIn(pane) case final clear when clear.isNotEmpty)
@@ -176,12 +150,13 @@ class MobileLayout {
     // UIKit moves its bar to the bottom on the fully open portrait display.
     // Bloat keeps conversation navigation beside that pane across rotation.
     final openPortrait =
+        defaultTargetPlatform == TargetPlatform.iOS &&
         duo.hingeStatus == FoldHingeStatus.fullyOpen &&
         size.height > size.width;
     final edge = openPortrait && duo.barEdge == FoldBarEdge.bottom
         ? FoldBarEdge.right
         : duo.barEdge;
-    final axis = edge == FoldBarEdge.bottom ? Axis.horizontal : Axis.vertical;
+    final axis = edge.axis;
     final thickness = axis == Axis.horizontal
         ? math.max(52.0, 30 + media.textScaler.scale(11) * 1.5)
         : sideControlExtent + 12;
@@ -226,27 +201,7 @@ class MobileLayout {
         bar = null;
       }
       if (bar != null) {
-        final content = switch (edge) {
-          FoldBarEdge.bottom => Rect.fromLTRB(
-            bounds.left,
-            bounds.top,
-            bounds.right,
-            bar.top,
-          ),
-          FoldBarEdge.left => Rect.fromLTRB(
-            math.max(bar.right, bounds.left),
-            bounds.top,
-            bounds.right,
-            bounds.bottom,
-          ),
-          FoldBarEdge.right => Rect.fromLTRB(
-            bounds.left,
-            bounds.top,
-            math.min(bar.left, bounds.right),
-            bounds.bottom,
-          ),
-        };
-        regions = panes(content);
+        regions = panes(edge.beside(bar, bounds));
       }
     }
     MobileLayout finish(Rect primary, Rect? detail) {

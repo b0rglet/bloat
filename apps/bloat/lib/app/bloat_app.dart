@@ -2112,7 +2112,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           ),
         );
         return defaultTargetPlatform == TargetPlatform.iOS
-            ? MobileDisplayFeatures(child: content)
+            ? MobileOrientationLock(child: content)
             : content;
       },
       home: ExcludeFocus(

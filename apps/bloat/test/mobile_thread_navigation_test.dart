@@ -38,7 +38,6 @@ void main() {
       final geometry = ValueNotifier(
         FoldLayout(
           viewSize: size,
-          supportsReservedRegions: true,
           hingeStatus: FoldHingeStatus.closed,
           barEdge: FoldBarEdge.right,
           occlusions: const [Rect.fromLTWH(386, 0, 84, 140)],
@@ -170,7 +169,6 @@ void main() {
       final geometry = ValueNotifier(
         FoldLayout(
           viewSize: open,
-          supportsReservedRegions: true,
           barEdge: FoldBarEdge.right,
           occlusions: const [Rect.fromLTWH(867, 0, 84, 124)],
         ),
@@ -423,7 +421,6 @@ void main() {
       tester.view.viewPadding = const FakeViewPadding(right: 84, bottom: 34);
       geometry.value = FoldLayout(
         viewSize: outer,
-        supportsReservedRegions: true,
         hingeStatus: FoldHingeStatus.closed,
         barEdge: FoldBarEdge.right,
         occlusions: const [Rect.fromLTWH(386, 0, 84, 140)],

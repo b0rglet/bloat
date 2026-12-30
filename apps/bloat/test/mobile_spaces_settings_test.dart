@@ -597,14 +597,13 @@ void main() {
           data: const MediaQueryData(),
           child: FoldLayoutScope(
             source: source,
-            child: const MobileDisplayFeatures(child: SizedBox()),
+            child: const MobileOrientationLock(child: SizedBox()),
           ),
         ),
       );
       Future<void> pose(FoldHingeStatus status, {double width = 400}) async {
         source.value = FoldLayout(
           viewSize: Size(width, 650),
-          supportsReservedRegions: true,
           hingeStatus: status,
         );
         await tester.pump();
