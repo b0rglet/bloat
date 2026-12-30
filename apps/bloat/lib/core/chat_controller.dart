@@ -2983,14 +2983,23 @@ class ChatController {
     return room;
   }
 
-  Future<void> startDirectMessage(String user) =>
-      _parent?.startDirectMessage(user) ??
+  Future<void> startDirectMessage(String user, {bool fromMembers = false}) =>
+      _parent?.startDirectMessage(user, fromMembers: fromMembers) ??
       _runRoomAction(
         'new-dm/${user.trim()}',
         'Starting conversation',
         () async {
           final change = await _roomBackend.startDirectMessage(user.trim());
-          if (!_disposed) await selectRoom(_joined(change));
+          if (_disposed) return;
+          final room = _joined(change);
+          // Ordinary room switches keep the member list open. Following a
+          // member's Message action should reveal the conversation instead.
+          if (fromMembers &&
+              threadSidebarOpen.value &&
+              inspectorPage.value == ConversationInspectorPage.members) {
+            _hideInspector(room);
+          }
+          await selectRoom(room);
         },
         retainResult: false,
       );

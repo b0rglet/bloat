@@ -1,8 +1,11 @@
+import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/room_directory_backend.dart';
 import 'package:bloat/core/room_management_backend.dart';
+import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/features/rooms/room_directory_dialog.dart';
 import 'package:bloat/features/timeline/message_actions.dart';
@@ -11,10 +14,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
 import 'support/generic_platform.dart';
+import 'support/glass_finders.dart';
 import 'support/room_backend.dart';
 import 'thread_panes_test.dart' show settleController;
 
-class _Backend extends RoomTestBackend implements RoomDirectoryBackend {
+class _Backend extends RoomTestBackend
+    implements RoomDirectoryBackend, ConcurrentTimelineBackend {
+  @override
+  Future<ChatBackend> createTimelineView() async => _Backend();
+
   @override
   Future<RoomDirectory> roomDirectory(
     String roomId, {
@@ -139,4 +147,34 @@ void main() {
     expect(find.byType(RoomDirectoryDialog), findsNothing);
     expect(controller.selection.value?.id, directRoom.id);
   });
+
+  genericTestWidgets(
+    'messaging from the embedded member list keeps the shell open',
+    (tester) async {
+      tester.view.physicalSize = const Size(1320, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (backend, controller) = await start(tester);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: DesktopShell(
+            controller: controller,
+            onLogout: () async {},
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(findGlassTooltip('Room details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('room-info-members')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message-@alice:test')));
+      await tester.pumpAndSettle();
+      expect(backend.actions, ['dm:@alice:test']);
+      expect(controller.selection.value?.id, directRoom.id);
+      expect(controller.threadSidebarOpen.value, isFalse);
+      expect(find.byType(DesktopShell), findsOneWidget);
+    },
+  );
 }

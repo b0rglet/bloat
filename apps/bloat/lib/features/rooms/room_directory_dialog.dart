@@ -110,8 +110,12 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
       _notice = null;
     });
     try {
-      await controller.startDirectMessage(user);
-      if (mounted) Navigator.pop(context);
+      await controller.startDirectMessage(user, fromMembers: widget.embedded);
+      if (mounted &&
+          !widget.embedded &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
     } catch (error) {
       if (mounted) {
         setState(
