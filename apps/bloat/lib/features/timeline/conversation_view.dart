@@ -771,6 +771,8 @@ class _ConversationViewState extends State<ConversationView> {
                                         ),
                                         room.id,
                                         message,
+                                        account:
+                                            widget.controller.accountBackend,
                                         onForward:
                                             message.attachment != null &&
                                                 widget.controller

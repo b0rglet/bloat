@@ -5,6 +5,7 @@ import '../../app/native_widgets.dart';
 import '../../app/glass_widgets.dart';
 import '../../core/maintenance_backend.dart';
 import '../../core/models.dart';
+import '../media/attachment_view.dart' show clearAttachmentPreviews;
 
 String _message(Object error) => error is ChatFailure
     ? error.message
@@ -65,7 +66,9 @@ class _StoragePanelState extends State<StoragePanel> {
       _error = null;
     });
     try {
-      final usage = await widget.backend.clearDownloadedMedia();
+      final backend = widget.backend;
+      final usage = await backend.clearDownloadedMedia();
+      clearAttachmentPreviews(backend);
       PaintingBinding.instance.imageCache.clear();
       if (mounted) setState(() => _usage = usage);
     } catch (error) {

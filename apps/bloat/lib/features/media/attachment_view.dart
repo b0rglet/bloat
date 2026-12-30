@@ -25,11 +25,22 @@ const previewLoadTimeout = Duration(minutes: 2);
 
 /// Identifies a timeline attachment's preview across rebuilds of its row.
 class PreviewCacheKey {
-  const PreviewCacheKey(this.owner, this.room, this.message, this.revision);
+  const PreviewCacheKey(
+    this.owner,
+    this.room,
+    this.message,
+    this.revision, {
+    Object? account,
+  }) : account = account ?? owner;
 
-  /// The backend that loaded it; its previews go with it.
-  final Object owner;
+  /// Message handles belong to a timeline backend. Storage belongs to the
+  /// account, which can have several independent timeline backends.
+  final Object owner, account;
   final String room, message, revision;
+}
+
+void clearAttachmentPreviews(Object account) {
+  _PreviewCache._accounts[account] = null;
 }
 
 /// Preview bytes already downloaded and checked, per backend, so returning to
@@ -37,8 +48,13 @@ class PreviewCacheKey {
 /// are still released with their rows.
 class _PreviewCache {
   static const maxBytes = 48 * 1024 * 1024;
-  static final _caches = Expando<_PreviewCache>('previews');
-  static _PreviewCache of(Object owner) => _caches[owner] ??= _PreviewCache();
+  static final _accounts = Expando<Expando<_PreviewCache>>('preview accounts');
+  static _PreviewCache of(PreviewCacheKey key) {
+    final caches = _accounts[key.account] ??= Expando<_PreviewCache>(
+      'previews',
+    );
+    return caches[key.owner] ??= _PreviewCache();
+  }
 
   final _entries = <(String, String, String), (Uint8List, bool)>{};
   int _bytes = 0;
@@ -69,7 +85,7 @@ const _changedWhileSaving =
 const _noLongerShown =
     'This attachment is no longer shown. Save it from the conversation.';
 
-/// Preview bytes belong only to a mounted, visible row. The SDK owns disk cache.
+/// Decoded previews belong to the visible row. The SDK owns the disk cache.
 class AttachmentView extends StatefulWidget {
   const AttachmentView({
     super.key,
@@ -203,7 +219,7 @@ class _AttachmentViewState extends State<AttachmentView> {
     final key = widget.previewCacheKey;
     final cached =
         key != null && key.revision == widget.attachment.contentRevision
-        ? _PreviewCache.of(key.owner).get(key)
+        ? _PreviewCache.of(key).get(key)
         : null;
     if (cached case (final bytes, final original)) {
       // Already checked when it was first loaded. Show it in this frame so a
@@ -279,6 +295,8 @@ class _AttachmentViewState extends State<AttachmentView> {
             widget.previewCacheKey?.revision == attachment.contentRevision
         ? widget.previewCacheKey
         : null;
+    // A download begun before Clear must never populate the new cache.
+    final cache = cacheKey == null ? null : _PreviewCache.of(cacheKey);
     final viewId =
         !preview && !playback && defaultTargetPlatform == TargetPlatform.macOS
         ? View.of(context).viewId
@@ -378,10 +396,7 @@ class _AttachmentViewState extends State<AttachmentView> {
             contentGeneration == _contentGeneration &&
             generation == _previewGeneration) {
           setState(() => _showPreview(bytes, thumbnail == null));
-          if (cacheKey != null) {
-            _PreviewCache.of(cacheKey.owner)
-                .put(cacheKey, bytes, thumbnail == null);
-          }
+          if (cacheKey != null) cache!.put(cacheKey, bytes, thumbnail == null);
           return true;
         }
       } else if (playback) {
@@ -1140,6 +1155,7 @@ Widget? attachmentViewFor(
   String roomId,
   ChatMessage message, {
   required bool autoPreview,
+  Object? account,
   Future<void> Function()? onForward,
 }) {
   final attachment = message.attachment;
@@ -1164,6 +1180,7 @@ Widget? attachmentViewFor(
       roomId,
       message.id,
       attachment.contentRevision,
+      account: account,
     ),
     load: backend is MediaBackend
         ? () => downloadMessageAttachment(backend, roomId, message)
