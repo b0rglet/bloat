@@ -616,12 +616,21 @@ class _MessageComposerState extends State<MessageComposer> {
       for (final attachment in files) {
         if (!mounted || !canContinue()) return false;
         _transferringAttachment = attachment;
-        // This file was already submitted to the captured room. It can finish
-        // after navigation, but only this composer can start another file.
-        final compressed =
-            compress && canCompressImage(attachment.mime, attachment.size)
-            ? await _compressed(attachment)
-            : null;
+        CompressedImage? compressed;
+        if (compress && canCompressImage(attachment.mime, attachment.size)) {
+          compressed = await _compressed(attachment);
+          // This file was already submitted to the captured room. It can
+          // finish after navigation, but only this composer can start another
+          // file, or ask for a different send while it is showing.
+          if (compressed == null) {
+            if (!mounted || !widget.active || !canContinue()) return false;
+            final confirmed = await showBloatDialog<bool>(
+              context: context,
+              builder: (_) => SendOriginalDialog(name: attachment.name),
+            );
+            if (confirmed != true || !mounted || !canContinue()) return false;
+          }
+        }
         final backend = controller.pendingAttachmentBackend(room);
         if (backend == null) return false;
         final caption =
@@ -674,8 +683,6 @@ class _MessageComposerState extends State<MessageComposer> {
     }
   }
 
-  /// Null sends the original: the image could not be read or compressed, or
-  /// would not get smaller.
   Future<CompressedImage?> _compressed(DesktopFile attachment) async {
     try {
       final Uint8List bytes;

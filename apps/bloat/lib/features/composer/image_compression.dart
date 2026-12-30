@@ -39,8 +39,8 @@ class CompressedImage {
 /// Scales the image to fit [maxEdge] and re-encodes it: JPEG for opaque
 /// images, PNG when any pixel is transparent. Re-encoding drops the
 /// original's metadata, such as location. Returns null when the image cannot
-/// be decoded, is animated, or the result would not be smaller, so the caller
-/// sends the original.
+/// be decoded, is animated, or the result would not be smaller. Sending the
+/// original in that case requires separate consent.
 Future<CompressedImage?> compressImage(
   Uint8List bytes,
   String name, {

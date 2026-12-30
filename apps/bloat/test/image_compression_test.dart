@@ -336,6 +336,55 @@ void main() {
       compressImages: true,
       askToCompressImages: false,
     );
+    final confirmOriginal = find.byKey(const ValueKey('confirm-send-original'));
+
+    genericTestWidgets(
+      'an already small JPEG with GPS needs separate consent',
+      (tester) async {
+        final source = _photo(64, 64);
+        source.exif.gpsIfd.setGpsLocation(latitude: 50.05, longitude: 10.20);
+        final bytes = img.encodeJpg(source, quality: 10);
+        expect(img.decodeJpg(bytes)!.exif.gpsIfd[1], isNotNull);
+        final (backend, _) = await stage(
+          tester,
+          file: DesktopFile(name: 'gps.jpg', mime: 'image/jpeg', bytes: bytes),
+        );
+        await send(tester);
+        await tester.tap(find.byKey(const ValueKey('send-compressed-images')));
+        await waitFor(tester, () => confirmOriginal.evaluate().isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.textContaining('your location'), findsOneWidget);
+        expect(backend.sent, isEmpty);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.text('gps.jpg'), findsOneWidget);
+        expect(backend.sent, isEmpty);
+      },
+    );
+
+    genericTestWidgets(
+      'automatic compression asks before sending unreadable image bytes',
+      (tester) async {
+        final bytes = Uint8List.fromList([1, 2, 3]);
+        final (backend, changes) = await stage(
+          tester,
+          preferences: automatic,
+          file: DesktopFile(
+            name: 'invalid.jpg',
+            mime: 'image/jpeg',
+            bytes: bytes,
+          ),
+        );
+        await send(tester, asks: false);
+        await waitFor(tester, () => confirmOriginal.evaluate().isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(backend.sent, isEmpty);
+        await tester.tap(confirmOriginal);
+        await untilSent(tester, backend);
+        expect(backend.sent.single.bytes, same(bytes));
+        expect(changes, isEmpty);
+      },
+    );
 
     genericTestWidgets(
       'a file compressing during navigation goes to the original room',
@@ -446,6 +495,31 @@ void main() {
       await waitFor(tester, () => backend.sent.length == 2);
       expect(backend.sent.first.name, 'photo.jpg');
       expect(backend.sent.last.name, 'notes.txt');
+    });
+
+    genericTestWidgets('a covered chat keeps an image it cannot compress', (
+      tester,
+    ) async {
+      final file = _DelayedPhoto(Uint8List.fromList([1, 2, 3]));
+      final active = ValueNotifier(true);
+      final (backend, _) = await stage(
+        tester,
+        preferences: automatic,
+        file: file,
+        active: active,
+      );
+      final controller = tester
+          .widget<MessageComposer>(find.byType(MessageComposer))
+          .controller;
+      await send(tester, asks: false);
+      active.value = false;
+      await tester.pump();
+      file.ready.complete();
+      await waitFor(tester, () => controller.pendingSubmissions.value.isEmpty);
+      await tester.pumpAndSettle();
+      expect(confirmOriginal, findsNothing);
+      expect(backend.sent, isEmpty);
+      expect(find.text('photo.png'), findsOneWidget);
     });
 
     genericTestWidgets('quitting while compressing prevents a new upload', (

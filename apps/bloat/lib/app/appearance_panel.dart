@@ -468,8 +468,9 @@ class _AppearanceContentState extends State<AppearanceContent> {
                 'Scale photos to at most $compressedImageMaxEdge pixels on '
                 'the longest side and send them as JPEG, or PNG if they have '
                 'transparency. This also removes metadata such as location. '
-                'Images Bloat can’t read, animations, and images that would '
-                'not get smaller are sent as they are.',
+                'If compression fails or won’t save space, Bloat asks before '
+                'sending the original. GIF, SVG and files over 64 MiB are '
+                'sent unchanged.',
               ),
               value: _preferences.compressImages,
               onChanged: (value) =>

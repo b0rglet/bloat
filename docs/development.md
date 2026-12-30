@@ -825,9 +825,11 @@ it becomes the setting. Compression happens in the app before the SDK's send
 queue: Flutter's decoder scales the image to at most 2048 pixels on the longest
 side (applying EXIF rotation), and the pure-Dart `image` package encodes it in
 a background isolate as JPEG at quality 85, or PNG if any pixel is transparent.
-Re-encoding drops metadata such as location. An image that cannot be decoded,
-is animated, or would not get smaller is sent unchanged. GIF and SVG are never
-compressed. `image` is pinned to 4.8.0 because 4.11.0 calls an `archive` API
+Re-encoding drops metadata such as location. If compression was requested but
+the image cannot be decoded, is animated, or would not get smaller, Bloat asks
+before sending the original with its metadata. Cancelling keeps that file
+staged. GIF, SVG and files over 64 MiB are sent unchanged.
+`image` is pinned to 4.8.0 because 4.11.0 calls an `archive` API
 newer than the workspace's `archive` 4.0.9.
 
 **Settings → Appearance → Theme → New custom theme…** saves a theme on this

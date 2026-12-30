@@ -39,9 +39,8 @@ class _CompressImagesDialogState extends State<CompressImagesDialog> {
             Text(
               'Compressing scales ${one ? 'it' : 'them'} to at most '
               '$compressedImageMaxEdge pixels on the longest side and removes '
-              'metadata such as location, so ${one ? 'it sends' : 'they send'} '
-              'faster and ${one ? 'fits' : 'fit'} servers with lower upload '
-              'limits. The original keeps full quality.',
+              'metadata such as location. If an image can’t be compressed, '
+              'Bloat will ask before sending the original.',
             ),
             const SizedBox(height: 16),
             BloatSwitchTile(
@@ -78,4 +77,36 @@ class _CompressImagesDialogState extends State<CompressImagesDialog> {
       ],
     );
   }
+}
+
+class SendOriginalDialog extends StatelessWidget {
+  const SendOriginalDialog({super.key, required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => BloatDialog(
+    scrollable: true,
+    title: const Text('Send the original image?'),
+    content: SizedBox(
+      width: 400,
+      child: Text(
+        'Bloat couldn’t make a smaller copy of “$name”. '
+        'The original may include metadata such as your location.',
+      ),
+    ),
+    actions: [
+      BloatButton(
+        autofocus: true,
+        onPressed: () => Navigator.pop(context, false),
+        child: const Text('Cancel'),
+      ),
+      BloatButton(
+        key: const ValueKey('confirm-send-original'),
+        style: GlassButtonStyle.tinted,
+        onPressed: () => Navigator.pop(context, true),
+        child: const Text('Send original'),
+      ),
+    ],
+  );
 }
