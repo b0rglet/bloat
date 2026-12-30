@@ -118,6 +118,25 @@ void main() {
       });
     });
 
+    genericTestWidgets('keeps the color of translucent PNG pixels', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final source = img.Image(width: 128, height: 128, numChannels: 4);
+        img.fill(source, color: img.ColorRgba8(240, 80, 20, 128));
+        final result = await compressImage(
+          img.encodePng(source, level: 0),
+          'alpha.png',
+          maxEdge: 64,
+        );
+        final pixel = img.decodePng(result!.bytes)!.getPixel(5, 5);
+        expect(pixel.a, 128);
+        expect(pixel.r, closeTo(240, 2));
+        expect(pixel.g, closeTo(80, 2));
+        expect(pixel.b, closeTo(20, 2));
+      });
+    });
+
     genericTestWidgets('leaves unreadable or already small images alone', (
       tester,
     ) async {

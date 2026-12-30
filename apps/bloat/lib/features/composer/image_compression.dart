@@ -64,7 +64,10 @@ Future<CompressedImage?> compressImage(
     if (codec.frameCount != 1) return null;
     image = (await codec.getNextFrame()).image;
     final width = image.width, height = image.height;
-    final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    // The PNG encoder expects RGB channels independent of alpha.
+    final rgba = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
     if (rgba == null) return null;
     final pixels = rgba.buffer.asUint8List(
       rgba.offsetInBytes,
