@@ -601,28 +601,29 @@ class _MessageComposerState extends State<MessageComposer> {
 
   Future<bool> _queueAttachments(String body, {required bool compress}) async {
     final controller = widget.controller,
+        destination = _draftKey,
         room = widget.room.id,
         root = widget.threadRootId;
-    final backend = controller.backend;
     final files = List.of(_attachments);
+    // A thread or the room details covering this chat do not stop it.
+    bool canContinue() =>
+        widget.controller == controller &&
+        _draftKey == destination &&
+        controller.acceptingSends &&
+        controller.pendingAttachmentBackend(room) != null;
     setState(() => _queuingAttachments = true);
     try {
       for (final attachment in files) {
-        if (!mounted ||
-            !controller.acceptingSends ||
-            controller.roomActions.value[room]?.blocksSending == true) {
-          return false;
-        }
+        if (!mounted || !canContinue()) return false;
         _transferringAttachment = attachment;
+        // This file was already submitted to the captured room. It can finish
+        // after navigation, but only this composer can start another file.
         final compressed =
             compress && canCompressImage(attachment.mime, attachment.size)
             ? await _compressed(attachment)
             : null;
-        if (!mounted ||
-            !controller.acceptingSends ||
-            controller.roomActions.value[room]?.blocksSending == true) {
-          return false;
-        }
+        final backend = controller.pendingAttachmentBackend(room);
+        if (backend == null) return false;
         final caption =
             identical(attachment, files.last) && body.trim().isNotEmpty
             ? body

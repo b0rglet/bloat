@@ -8,6 +8,7 @@ import 'package:bloat/app/theme.dart';
 import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/media_backend.dart';
+import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/features/composer/image_compression.dart';
 import 'package:bloat/features/composer/message_composer.dart';
 import 'package:bloat/platform/desktop_services.dart';
@@ -16,7 +17,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
+import 'chat_controller_test.dart'
+    show ControlledBackend, firstRoom, secondRoom;
+import 'media_test.dart' show ThreadMediaFixture;
 import 'support/generic_platform.dart';
 import 'support/glass_finders.dart';
 import 'thread_panes_test.dart' show settleController;
@@ -50,9 +53,10 @@ Future<(int, int)> _size(Uint8List bytes) async {
 }
 
 class _Sent {
-  const _Sent(this.name, this.mime, this.bytes);
-  final String name, mime;
+  const _Sent(this.roomId, this.name, this.mime, this.bytes, this.caption);
+  final String roomId, name, mime;
   final Uint8List bytes;
+  final String? caption;
 }
 
 class _MediaBackend extends ControlledBackend implements MediaBackend {
@@ -64,11 +68,32 @@ class _MediaBackend extends ControlledBackend implements MediaBackend {
     String mime,
     Uint8List bytes, {
     String? caption,
-  }) async => sent.add(_Sent(name, mime, bytes));
+  }) async => sent.add(_Sent(roomId, name, mime, bytes, caption));
 
   @override
   Future<Uint8List> downloadAttachment(String roomId, String id) async =>
       Uint8List(1);
+}
+
+class _DelayedPhoto extends DesktopFile {
+  _DelayedPhoto(Uint8List bytes)
+    : super(name: 'photo.png', mime: 'image/png', bytes: bytes);
+
+  final ready = Completer<void>();
+  bool closed = false;
+
+  @override
+  bool get isStreamed => true;
+
+  @override
+  Stream<Uint8List> openRead() async* {
+    await ready.future;
+    if (closed) throw StateError('File already closed');
+    yield bytes;
+  }
+
+  @override
+  Future<void> close() async => closed = true;
 }
 
 class _Desktop extends DesktopServices {
@@ -188,13 +213,13 @@ void main() {
     Future<(_MediaBackend, List<AppearancePreferences>)> stage(
       WidgetTester tester, {
       AppearancePreferences preferences = const AppearancePreferences(),
-      String name = 'photo.png',
-      String mime = 'image/png',
+      DesktopFile? file,
+      List<DesktopFile> others = const [],
+      ValueListenable<bool>? active,
     }) async {
       final backend = _MediaBackend();
-      final desktop = _Desktop([
-        DesktopFile(name: name, mime: mime, bytes: photo),
-      ]);
+      file ??= DesktopFile(name: 'photo.png', mime: 'image/png', bytes: photo);
+      final desktop = _Desktop([file, ...others]);
       final changes = <AppearancePreferences>[];
       final controller = ChatController(backend)..start();
       addTearDown(() async {
@@ -209,10 +234,14 @@ void main() {
           home: AppearanceUpdates(
             onChanged: changes.add,
             child: CupertinoPageScaffold(
-              child: MessageComposer(
-                controller: controller,
-                room: firstRoom,
-                desktop: desktop,
+              child: ValueListenableBuilder(
+                valueListenable: active ?? ValueNotifier(true),
+                builder: (_, active, _) => MessageComposer(
+                  controller: controller,
+                  room: firstRoom,
+                  desktop: desktop,
+                  active: active,
+                ),
               ),
             ),
           ),
@@ -221,17 +250,22 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(findGlassTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(find.text(name), findsOneWidget);
+      expect(find.text(file.name), findsOneWidget);
       return (backend, changes);
     }
 
-    Future<void> untilSent(WidgetTester tester, _MediaBackend backend) async {
-      for (var i = 0; i < 200 && backend.sent.isEmpty; i++) {
+    Future<void> waitFor(WidgetTester tester, bool Function() done) async {
+      for (var i = 0; i < 300 && !done(); i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
         await tester.pump();
       }
+      expect(done(), isTrue);
+    }
+
+    Future<void> untilSent(WidgetTester tester, _MediaBackend backend) async {
+      await waitFor(tester, () => backend.sent.isNotEmpty);
       await tester.pumpAndSettle();
     }
 
@@ -290,8 +324,7 @@ void main() {
     genericTestWidgets('other files are sent without asking', (tester) async {
       final (backend, _) = await stage(
         tester,
-        name: 'notes.txt',
-        mime: 'text/plain',
+        file: DesktopFile(name: 'notes.txt', mime: 'text/plain', bytes: photo),
       );
       await send(tester, asks: false);
       expect(find.text('Compress this image?'), findsNothing);
@@ -299,16 +332,150 @@ void main() {
       expect(backend.sent.single.name, 'notes.txt');
     });
 
+    const automatic = AppearancePreferences(
+      compressImages: true,
+      askToCompressImages: false,
+    );
+
+    genericTestWidgets(
+      'a file compressing during navigation goes to the original room',
+      (tester) async {
+        final file = _DelayedPhoto(_png(256, 128));
+        final (backend, _) = await stage(
+          tester,
+          preferences: automatic,
+          file: file,
+        );
+        final composer = tester.widget<MessageComposer>(
+          find.byType(MessageComposer),
+        );
+        final controller = composer.controller;
+        await tester.enterText(find.byType(EditableText), 'Original caption');
+        await send(tester, asks: false);
+        expect(controller.pendingSubmissions.value, contains(firstRoom.id));
+        await controller.selectRoom(secondRoom);
+        await tester.pumpWidget(
+          BloatApplication(
+            home: MessageComposer(
+              controller: controller,
+              room: secondRoom,
+              desktop: composer.desktop,
+            ),
+          ),
+        );
+        expect(file.closed, isFalse);
+        file.ready.complete();
+        await waitFor(
+          tester,
+          () => controller.pendingSubmissions.value.isEmpty,
+        );
+        expect(file.closed, isTrue);
+        expect(backend.sent.single.roomId, firstRoom.id);
+        expect(backend.sent.single.name, 'photo.jpg');
+        expect(backend.sent.single.caption, 'Original caption');
+      },
+    );
+
+    genericTestWidgets(
+      'closing a thread while compressing preserves its destination',
+      (tester) async {
+        const root = r'$root';
+        final backend = ThreadMediaFixture();
+        final controller = ChatController(backend)..start();
+        final file = _DelayedPhoto(_png(256, 128));
+        final desktop = _Desktop([file]);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settleController(tester, controller.dispose());
+          await desktop.changes.close();
+        });
+        await controller.selectRoom(firstRoom);
+        await controller.openThread(firstRoom, root);
+        final key = conversationKey(firstRoom.id, root);
+        await tester.pumpWidget(
+          BloatApplication(
+            theme: bloatTheme(Brightness.dark, preferences: automatic),
+            home: CupertinoPageScaffold(
+              child: MessageComposer(
+                controller: controller.threadPanel.value!,
+                room: firstRoom,
+                threadRootId: root,
+                draftKey: key,
+                desktop: desktop,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(findGlassTooltip('Attach files'));
+        await tester.pumpAndSettle();
+        await send(tester, asks: false);
+        expect(controller.pendingSubmissions.value, contains(key));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, controller.closeThread());
+        file.ready.complete();
+        await waitFor(
+          tester,
+          () => controller.pendingSubmissions.value.isEmpty,
+        );
+        expect(backend.uploads, [(root, 'photo.jpg')]);
+        expect(backend.view.uploads, isEmpty);
+        expect(file.closed, isTrue);
+      },
+    );
+
+    // A thread or the room details over a narrow chat keep its composer, but
+    // it is no longer active.
+    genericTestWidgets('a covered chat still sends its other files', (
+      tester,
+    ) async {
+      final file = _DelayedPhoto(_png(256, 128)), active = ValueNotifier(true);
+      final (backend, _) = await stage(
+        tester,
+        preferences: automatic,
+        file: file,
+        others: [
+          DesktopFile(name: 'notes.txt', mime: 'text/plain', bytes: photo),
+        ],
+        active: active,
+      );
+      await send(tester, asks: false);
+      active.value = false;
+      await tester.pump();
+      file.ready.complete();
+      await waitFor(tester, () => backend.sent.length == 2);
+      expect(backend.sent.first.name, 'photo.jpg');
+      expect(backend.sent.last.name, 'notes.txt');
+    });
+
+    genericTestWidgets('quitting while compressing prevents a new upload', (
+      tester,
+    ) async {
+      final file = _DelayedPhoto(_png(256, 128));
+      final (backend, _) = await stage(
+        tester,
+        preferences: automatic,
+        file: file,
+      );
+      final controller = tester
+          .widget<MessageComposer>(find.byType(MessageComposer))
+          .controller;
+      await send(tester, asks: false);
+      expect(controller.pendingSubmissions.value, contains(firstRoom.id));
+      await tester.runAsync(
+        () => controller.prepareWorkspaceShutdown(waitForSends: false),
+      );
+      file.ready.complete();
+      await waitFor(tester, () => controller.pendingSubmissions.value.isEmpty);
+      expect(backend.sent, isEmpty);
+      expect(find.text('photo.png'), findsOneWidget);
+      controller.cancelWorkspaceShutdown();
+    });
+
     genericTestWidgets('a saved choice to compress applies without asking', (
       tester,
     ) async {
-      final (backend, changes) = await stage(
-        tester,
-        preferences: const AppearancePreferences(
-          compressImages: true,
-          askToCompressImages: false,
-        ),
-      );
+      final (backend, changes) = await stage(tester, preferences: automatic);
       await send(tester, asks: false);
       expect(find.text('Compress this image?'), findsNothing);
       await untilSent(tester, backend);

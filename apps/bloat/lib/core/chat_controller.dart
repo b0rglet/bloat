@@ -553,6 +553,17 @@ class ChatController {
     );
   });
 
+  /// Compression can outlive a thread view. An already submitted file has
+  /// explicit room and thread IDs, so its account can finish queuing it even
+  /// after that view closes. Account shutdown and room blocks still win.
+  ChatBackend? pendingAttachmentBackend(String room) {
+    if (!_account.acceptingChanges ||
+        roomActions.value[room]?.blocksSending == true) {
+      return null;
+    }
+    return _disposed ? _parent?.backend : backend;
+  }
+
   Future<void> _withSubmission(
     String key,
     Future<void> Function() action,
