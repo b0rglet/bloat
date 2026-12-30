@@ -152,6 +152,24 @@ void main() {
     }
   });
 
+  final targets = (readNativeJson(File('dnix.json'))['targets'] as List)
+      .cast<String>();
+  test('the native lock covers every declared library and symbol file', () {
+    final lock = readNativeJson(File('dnix.lock'));
+    final files = lock['files'] as Map<String, dynamic>;
+    expect(lock['release'], releaseId(files));
+    expect(
+      files.keys,
+      unorderedEquals([
+        for (final target in targets) ...[
+          '$target/${libraryName(target)}',
+          if (hasSymbols(target)) symbolsKey(target),
+        ],
+      ]),
+    );
+    expect(files.values, everyElement(matches(RegExp(r'^[a-f0-9]{64}$'))));
+  });
+
   test('native relative names survive trailing separators and Unicode', () {
     final trailing = Directory('${root.path}/');
     final input = File('${trailing.path}/rust/src/é space.rs');
@@ -161,6 +179,59 @@ void main() {
       throwsA(isA<NativeBuildFailure>()),
     );
   });
+
+  // Android has separate coverage below for its two outputs.
+  for (final target in targets.where((target) => !hasSymbols(target))) {
+    test(
+      '$target rejects a stale hash after shared Rust source changes',
+      () async {
+        final source = File('${root.path}/rust/src/lib.rs')
+          ..createSync(recursive: true);
+        source.writeAsStringSync('original');
+        for (final name in ['dnix.json', 'flake.nix', 'flake.lock']) {
+          File('${root.path}/$name').writeAsStringSync('fixture');
+        }
+        final key = '$target/${libraryName(target)}';
+        void lock() {
+          final files = {
+            key: sha256.convert(source.readAsBytesSync()).toString(),
+          };
+          File('${root.path}/dnix.lock').writeAsStringSync(
+            jsonEncode({'release': releaseId(files), 'files': files}),
+          );
+        }
+
+        Future<File> build() => buildVerified(
+          root,
+          target,
+          root,
+          sourceBuilder: (
+            root,
+            target,
+            output, {
+            bool rebuild = false,
+            Object? wslDistributionName,
+          }) async => source,
+        );
+
+        lock();
+        await build();
+        source.writeAsStringSync('changed');
+        await expectLater(
+          build(),
+          throwsA(
+            isA<NativeBuildFailure>().having(
+              (e) => e.message,
+              'message',
+              contains('reproducibility check failed for $key'),
+            ),
+          ),
+        );
+        lock();
+        expect(await (await build()).readAsString(), 'changed');
+      },
+    );
+  }
 
   test(
     'source output must match the lock on both Windows architectures',
@@ -439,14 +510,7 @@ void main() {
     },
   );
 
-  for (final target in [
-    'x86_64-unknown-linux-gnu',
-    'aarch64-unknown-linux-gnu',
-    'x86_64-pc-windows-msvc',
-    'aarch64-pc-windows-msvc',
-    'aarch64-linux-android',
-    'x86_64-linux-android',
-  ]) {
+  for (final target in targets) {
     test('$target needs its own verified hash', () async {
       final files = <String, String>{};
       File('${root.path}/dnix.lock').writeAsStringSync(
