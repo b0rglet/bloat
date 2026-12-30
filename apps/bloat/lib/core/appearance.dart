@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'conversation_cache.dart';
 
@@ -90,7 +91,7 @@ class CustomTheme {
         id.length > 64 ||
         name is! String ||
         name.trim().isEmpty ||
-        name.length > maxNameLength ||
+        name.characters.length > maxNameLength ||
         background == null ||
         panel == null ||
         text == null ||

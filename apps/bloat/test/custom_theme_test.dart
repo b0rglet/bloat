@@ -126,6 +126,33 @@ void main() {
     return () => current;
   }
 
+  genericTestWidgets(
+    'theme names use the editor’s character limit when restored',
+    (tester) async {
+      final current = await open(tester);
+      await tester.tap(find.byKey(const ValueKey('custom-theme-new')));
+      await tester.pumpAndSettle();
+      final label = '🌅' * CustomTheme.maxNameLength;
+      await tester.enterText(
+        find.byKey(const ValueKey('custom-theme-name')),
+        label,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('custom-theme-save')));
+      await tester.pumpAndSettle();
+      final saved = current();
+      expect(saved.customTheme?.name, label);
+      expect(
+        AppearancePreferences.fromJson(saved.toJson()).customTheme,
+        saved.customTheme,
+      );
+      expect(
+        CustomTheme.tryParse(_sunset.copyWith(name: '${label}x').toJson()),
+        isNull,
+      );
+    },
+  );
+
   genericTestWidgets('window gradients cover native glass behind clear pages', (
     tester,
   ) async {
